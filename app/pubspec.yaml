@@ -51,10 +51,10 @@ dependencies:
   desktop_drop: ^0.8.4
   flutter_secure_storage: ^10.3.1
   pool: ^1.5.3
-  archive: ^4.0.9
+  archive: ^4.7.1
   # Pure-Dart decode/resize/encode, so cover thumbnails can be made in a
   # background isolate (dart:ui's codecs only run on the UI isolate).
-  image: ^4.12.0
+  image: ^4.13.1
   xml: ^7.1.0
   flutter_widget_from_html_core: ^0.17.4
   share_plus: ^12.0.2
@@ -65,7 +65,7 @@ dependencies:
   # the XDG desktop portal for the accent colour with a blocking D-Bus call on
   # the UI thread and the default 25 s timeout, so where the portal is slow or
   # stuck the first shelf frame waits 25 s. 2.0.2 reads GTK's colour, as 1.9 did.
-  dynamic_color: 2.0.2
+  dynamic_color: 2.1.0
   flutter_localizations:
     sdk: flutter
   intl: ^0.20.3
@@ -75,7 +75,7 @@ dependencies:
   flutter_local_notifications: ^22.3.3
   # Already pulled in by flutter_local_notifications; named here because loan
   # reminders build TZDateTimes themselves.
-  timezone: ^0.11.1
+  timezone: ^0.11.2
   google_mlkit_translation: ^0.15.1
   google_mlkit_language_id: ^0.15.1
   flutter_zxing: ^2.3.0
@@ -98,7 +98,7 @@ dependencies:
   audio_service_mpris: ^0.2.1
   # Windows system media controls (SMTC): the federated Windows half of
   # audio_service. Exact pin: it is young (0.0.x).
-  audio_service_win: 0.0.6
+  audio_service_win: 0.1.0
   audio_session: ^0.2.4
 
 dev_dependencies:
