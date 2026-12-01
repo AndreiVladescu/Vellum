@@ -61,7 +61,7 @@ hmac = "0.13"
 sha1 = "0.11"
 # The enrolment QR code, rendered server-side as SVG so the console needs no
 # CDN and no vendored JS encoder. SVG only: no image backend, no dependencies.
-qrcode = { version = "0.14.1", default-features = false, features = ["svg"] }
+qrcode = { version = "0.15.0", default-features = false, features = ["svg"] }
 
 # Used only to apply setrlimit resource caps to the PDF-render subprocesses on
 # Unix (see blobs.rs). Unused on other platforms.
