@@ -38,7 +38,7 @@ image = { version = "0.25", default-features = false, features = [
 zip = { version = "9.0.5", default-features = false, features = ["deflate-flate2"] }
 # TLS for the sync server (opt-in via VELLUM_TLS). ring backend everywhere to
 # avoid the aws-lc-rs C/cmake build and keep one crypto provider.
-axum-server = { version = "0.8", default-features = false, features = ["tls-rustls-no-provider"] }
+axum-server = { version = "0.9", default-features = false, features = ["tls-rustls-no-provider"] }
 rcgen = { version = "0.14", default-features = false, features = ["pem", "ring"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
 tar = "0.4"
