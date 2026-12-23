@@ -4,37 +4,10 @@ import 'package:material_ui/material_ui.dart';
 
 import 'page_insets.dart';
 
-/// The Material 3 window-size classes, by width.
-///
-/// Three, because the app has three layouts and no more: a phone held upright
-/// (*compact*), a phone on its side or a tablet held upright (*medium*), and a
-/// tablet on its side or a desktop window (*expanded*). The numbers are
-/// Material's own, so a tablet lands where every other app on it does.
-enum WindowSize {
-  /// Under 600: the bottom navigation bar and a modal drawer.
-  compact,
-
-  /// 600 to 840: a navigation rail down the side; the drawer stays modal.
-  medium,
-
-  /// 840 and over: the drawer is always open beside the content.
-  expanded;
-
-  static const double mediumFrom = 600;
-  static const double expandedFrom = 840;
-
-  static WindowSize ofWidth(double width) => width < mediumFrom
-      ? compact
-      : width < expandedFrom
-          ? medium
-          : expanded;
-
-  /// For a widget that fills the window — the shell, a pushed page. Uses
-  /// `sizeOf` rather than `of` so only a size change rebuilds the caller, not
-  /// every keyboard inset or text-scale change.
-  static WindowSize of(BuildContext context) =>
-      ofWidth(MediaQuery.sizeOf(context).width);
-}
+/// The width from which a page has room for two columns side by side (Material's
+/// "expanded" size): a book's page and Preferences. The main screen doesn't use
+/// it — that has one layout at every width.
+const double wideFrom = 840;
 
 /// How wide a list or settings page grows before it stops and centres itself.
 ///
@@ -105,12 +78,11 @@ class TwoColumnList extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // The space this page actually has, not the window: correct even if the
-    // page is ever shown in a pane rather than as a whole route.
+    // The space this page actually has, not the window.
     return LayoutBuilder(builder: (context, constraints) {
       final width = constraints.maxWidth;
       final base = pageInsets(context, padding);
-      if (WindowSize.ofWidth(width) != WindowSize.expanded) {
+      if (width < wideFrom) {
         return ListView(
           padding: base + _centring(width, narrowMaxWidth),
           children: [...lead, ...rest],

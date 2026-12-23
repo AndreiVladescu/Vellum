@@ -9,19 +9,15 @@ import 'player_page.dart';
 /// reopens the player — the way back to a book whose page was left while it
 /// kept playing. Nothing (zero height) when no audiobook is loaded.
 ///
-/// It is the shell's `bottomNavigationBar` (above the navigation bar on a
-/// phone, alone on a rail or drawer layout), not a layer over the content, so
-/// it never covers the last row of the shelf, and the floating buttons ride
-/// above it.
+/// It is part of the shell's `bottomNavigationBar`, above the navigation bar,
+/// not a layer over the content, so it never covers the last row of the shelf,
+/// and the floating buttons ride above it. The navigation bar below is also
+/// what keeps clear of the system's bottom bar.
 class NowPlayingBar extends StatelessWidget {
-  NowPlayingBar({super.key, PlaybackHost? host, this.padBottom = false})
+  NowPlayingBar({super.key, PlaybackHost? host})
       : host = host ?? PlaybackHost.instance;
 
   final PlaybackHost host;
-
-  /// Whether to keep clear of the system's bottom bar. Off when a
-  /// `NavigationBar` sits below, which does that itself.
-  final bool padBottom;
 
   @override
   Widget build(BuildContext context) {
@@ -31,15 +27,14 @@ class NowPlayingBar extends StatelessWidget {
         final player = host.player;
         final repository = host.repository;
         if (player == null || repository == null) return const SizedBox.shrink();
-        return _Bar(host: host, player: player, padBottom: padBottom);
+        return _Bar(host: host, player: player);
       },
     );
   }
 }
 
 class _Bar extends StatelessWidget {
-  const _Bar({required this.host, required this.player, required this.padBottom});
-  final bool padBottom;
+  const _Bar({required this.host, required this.player});
   final PlaybackHost host;
   final AudiobookPlayer player;
 
@@ -54,7 +49,7 @@ class _Bar extends StatelessWidget {
       color: theme.colorScheme.secondaryContainer,
       child: SafeArea(
         top: false,
-        bottom: padBottom,
+        bottom: false,
         child: ListenableBuilder(
           listenable: player,
           builder: (context, _) {

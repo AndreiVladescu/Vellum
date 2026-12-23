@@ -6,6 +6,18 @@ follow [semantic versioning](https://semver.org/).
 
 ---
 
+## Unreleased
+
+### Changed
+
+- **One layout at every window size.** The main window has the bottom Shelf /
+  Physical bar again, a little slimmer, and the ☰ menu. The always-open side
+  menu is gone.
+- **Books open as their own page.** A book no longer opens in a pane beside the
+  shelf on wide windows.
+
+---
+
 ## v1.6.0 — 2026-11-20
 
 Vellum in Romanian, KOReader in both directions, and audiobooks that don't

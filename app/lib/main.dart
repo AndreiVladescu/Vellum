@@ -15,7 +15,6 @@ import 'add_book/add_book_page.dart';
 import 'add_book/scan_page.dart';
 import 'app_drawer.dart';
 import 'audio/audio_formats.dart';
-import 'widgets/adaptive.dart';
 import 'loans/loan_reminders.dart';
 import 'loans/loans_page.dart';
 import 'book_detail/book_detail_page.dart';
@@ -54,7 +53,6 @@ import 'settings/wallpaper.dart';
 import 'shelf/shelf_target_sheet.dart';
 import 'shelf/book_list_view.dart';
 import 'shelf/command_palette.dart';
-import 'shelf/detail_pane.dart';
 import 'shelf/content_search.dart';
 import 'shelf/library_header.dart';
 import 'shelf/shelf_grouping.dart';
@@ -331,16 +329,6 @@ class _LibraryPageState extends State<LibraryPage> {
   StreamSubscription<String>? _reminderTapSub;
 
   LibraryRepository get repository => widget.repository;
-
-  /// The book shown in the wide layout's side pane. Its own notifier, not
-  /// state of this widget: selecting a book must not rebuild the shelf.
-  final _pane = DetailPaneController();
-
-  /// Whether the window was wide enough for the pane at the last build, and the
-  /// page pushed to carry the pane's book when the window narrowed — so
-  /// widening again can fold it back into the pane.
-  bool _wasWide = false;
-  Route<void>? _demotedRoute;
 
   /// Switches section, remembering where we were so the mouse's back button can
   /// undo it. Every tab change goes through here — one that didn't would leave
@@ -684,7 +672,6 @@ class _LibraryPageState extends State<LibraryPage> {
 
   @override
   void dispose() {
-    _pane.dispose();
     _searchDebounce?.cancel();
     _searchController.dispose();
     _searchFocus.removeListener(_onSearchFocusChanged);
@@ -824,58 +811,16 @@ class _LibraryPageState extends State<LibraryPage> {
     ));
   }
 
-  /// A book's page: the same widget whether it is a route or sits in the pane
-  /// (then [onClose] is set and it draws a close button).
-  Widget _detailPage(Book book, {VoidCallback? onClose}) => BookDetailPage(
+  void _openBook(Book book) {
+    Navigator.of(context).push(MaterialPageRoute(
+      builder: (_) => BookDetailPage(
         book: book,
         repository: repository,
         settings: widget.settings,
         connection: widget.connection,
         onGenreTap: _applyGenreFilter,
-        onClose: onClose,
-      );
-
-  void _openBook(Book book) {
-    // On a wide window the book opens beside the shelf, not over it.
-    if (_pane.enabled) {
-      _pane.select(book);
-      return;
-    }
-    Navigator.of(context).push(MaterialPageRoute(
-      builder: (_) => _detailPage(book),
+      ),
     ));
-  }
-
-  /// Moves the pane's book to and from a pushed page as the window crosses
-  /// [detailPaneFrom], so a resize never loses what you were looking at.
-  /// Runs after the frame: it navigates, which a build must not.
-  void _followPaneWidth(bool wide) {
-    final was = _wasWide;
-    _wasWide = wide;
-    if (wide == was) return;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      if (!wide) {
-        final book = _pane.selected.value;
-        if (book == null || _tab != 0) return;
-        _pane.close();
-        final route = MaterialPageRoute<void>(
-          settings: RouteSettings(arguments: book),
-          builder: (_) => _detailPage(book),
-        );
-        _demotedRoute = route;
-        Navigator.of(context).push(route);
-      } else {
-        final route = _demotedRoute;
-        _demotedRoute = null;
-        if (route == null || !route.isActive) return;
-        // Whatever is stacked above the page (a reader) stays; only the book
-        // page itself folds back into the pane.
-        final book = (route.settings.arguments as Book?);
-        Navigator.of(context).removeRoute(route);
-        if (book != null) _pane.select(book);
-      }
-    });
   }
 
   /// Applies the genre facet from a tapped genre chip on a book's detail page.
@@ -1155,10 +1100,6 @@ class _LibraryPageState extends State<LibraryPage> {
       setState(_selection.clear);
       return;
     }
-    if (_pane.selected.value != null) {
-      _pane.close();
-      return;
-    }
     _clearSearchAndFilters();
   }
 
@@ -1272,38 +1213,19 @@ class _LibraryPageState extends State<LibraryPage> {
     if (mounted) setState(() {});
   }
 
-  /// The shell, in one of three layouts by window width ([WindowSize]):
-  ///
-  ///  * **compact** (a phone upright): bottom navigation bar, modal drawer.
-  ///  * **medium** (a phone on its side, a tablet upright): a navigation rail
-  ///    down the left instead of the bar; the drawer stays modal.
-  ///  * **expanded** (a tablet on its side, a desktop window): the drawer is
-  ///    permanently open on the left and is the navigation, so neither the bar
-  ///    nor the rail is shown.
-  ///
-  /// The widget tree keeps the same shape in all three — a [Row] whose last
-  /// child is the keyed [Expanded] holding the content — so dragging a desktop
-  /// window across a breakpoint swaps the navigation around the shelf rather
-  /// than building a new shelf and losing its scroll position. (Flutter matches
-  /// a keyed child to its old self even when siblings appear before it.)
+  /// The shell: one layout at every window width, phone or desktop. The bottom
+  /// bar switches section and the menu opens over the page, so the shelf always
+  /// has the whole window to itself.
   Widget _scaffold(BuildContext context) {
     final l10n = L10n.of(context);
-    final size = WindowSize.of(context);
-    final wide = MediaQuery.sizeOf(context).width >= detailPaneFrom;
-    final paneOn = wide && _tab == 0;
-    _pane.enabled = paneOn;
-    _followPaneWidth(wide);
-    AppDrawer drawer({int? section, ValueChanged<int>? onSection}) => AppDrawer(
-          profile: widget.profile,
-          settings: widget.settings,
-          connection: widget.connection,
-          repository: widget.repository,
-          sync: _sync,
-          section: section,
-          onSection: onSection,
-        );
-    final scaffold = Scaffold(
-      drawer: size == WindowSize.expanded ? null : drawer(),
+    return Scaffold(
+      drawer: AppDrawer(
+        profile: widget.profile,
+        settings: widget.settings,
+        connection: widget.connection,
+        repository: widget.repository,
+        sync: _sync,
+      ),
       appBar: _tab == 0 && _selection.isNotEmpty
           ? _selectionBar()
           : _tab == 0
@@ -1328,64 +1250,38 @@ class _LibraryPageState extends State<LibraryPage> {
               ],
             )
           : AppBar(title: Text(l10n.physicalLibraries)),
-      body: Row(
+      body: IndexedStack(
+        index: _tab,
         children: [
-          if (size == WindowSize.medium) ...[
-            NavigationRail(
-              selectedIndex: _tab,
-              onDestinationSelected: _goToTab,
-              labelType: NavigationRailLabelType.all,
-              destinations: [
-                NavigationRailDestination(
-                  icon: const Icon(Icons.menu_book_outlined),
-                  selectedIcon: const Icon(Icons.menu_book),
-                  label: Text(l10n.shelfTab),
-                ),
-                NavigationRailDestination(
-                  icon: const Icon(Icons.grid_view_outlined),
-                  selectedIcon: const Icon(Icons.grid_view_rounded),
-                  label: Text(l10n.physicalTab),
-                ),
-              ],
-            ),
-            const VerticalDivider(width: 1, thickness: 1),
-          ],
-          Expanded(
-            key: const ValueKey('shell-content'),
-            child: IndexedStack(
-              index: _tab,
-              children: [
-                _shelfTab(context),
-                PhysicalLibrariesTab(
-                  repository: repository,
-                  settings: widget.settings,
-                  connection: widget.connection,
-                ),
-              ],
-            ),
+          _shelfTab(context),
+          PhysicalLibrariesTab(
+            repository: repository,
+            settings: widget.settings,
+            connection: widget.connection,
           ),
         ],
       ),
-      bottomNavigationBar: size != WindowSize.compact
-          // The now-playing strip (v1.5.1) is part of the bottom bar so the
-          // floating buttons ride above it and it never hides the shelf.
-          ? NowPlayingBar(padBottom: true)
-          : _withNowPlaying(NavigationBar(
-              selectedIndex: _tab,
-              onDestinationSelected: _goToTab,
-              destinations: [
-                NavigationDestination(
-                  icon: const Icon(Icons.menu_book_outlined),
-                  selectedIcon: const Icon(Icons.menu_book),
-                  label: l10n.shelfTab,
-                ),
-                NavigationDestination(
-                  icon: const Icon(Icons.grid_view_outlined),
-                  selectedIcon: const Icon(Icons.grid_view_rounded),
-                  label: l10n.physicalTab,
-                ),
-              ],
-            )),
+      // The now-playing strip (v1.5.1) is part of the bottom bar so the
+      // floating buttons ride above it and it never hides the shelf.
+      bottomNavigationBar: _withNowPlaying(NavigationBar(
+        // Slimmer than Material's default 80: two destinations don't need it,
+        // and the shelf does.
+        height: 64,
+        selectedIndex: _tab,
+        onDestinationSelected: _goToTab,
+        destinations: [
+          NavigationDestination(
+            icon: const Icon(Icons.menu_book_outlined),
+            selectedIcon: const Icon(Icons.menu_book),
+            label: l10n.shelfTab,
+          ),
+          NavigationDestination(
+            icon: const Icon(Icons.grid_view_outlined),
+            selectedIcon: const Icon(Icons.grid_view_rounded),
+            label: l10n.physicalTab,
+          ),
+        ],
+      )),
       floatingActionButton: _tab == 0
           // Scan sits above Add book rather than replacing it: scanning is the
           // fast path for physical books you're holding, not a substitute for
@@ -1416,34 +1312,6 @@ class _LibraryPageState extends State<LibraryPage> {
               icon: const Icon(Icons.add),
               label: Text(l10n.newLibrary),
             ),
-    );
-    return Row(
-      children: [
-        if (size == WindowSize.expanded) ...[
-          drawer(section: _tab, onSection: _goToTab),
-          const VerticalDivider(width: 1, thickness: 1),
-        ],
-        Expanded(
-          key: const ValueKey('shell-scaffold'),
-          // The drawer has taken the left edge, and with it any left system
-          // inset (a cutout on a tablet on its side); the scaffold would
-          // otherwise pad for it a second time.
-          //
-          // Wrapped at every width, only *removing* at one: a wrapper that
-          // came and went would change the scaffold's parent, and that alone
-          // rebuilds it — shelf, scroll position and all — from scratch.
-          child: MediaQuery.removePadding(
-            context: context,
-            removeLeft: size == WindowSize.expanded,
-            child: scaffold,
-          ),
-        ),
-        if (paneOn)
-          DetailPane(
-            controller: _pane,
-            pageBuilder: (book, close) => _detailPage(book, onClose: close),
-          ),
-      ],
     );
   }
 
@@ -1839,8 +1707,13 @@ class _LibraryPageState extends State<LibraryPage> {
         selected: _selection,
         onToggleSelected: _toggleSelected,
         selectionMode: _selection.isNotEmpty,
-        pane: _pane,
-        detailBuilder: _detailPage,
+        detailBuilder: (book) => BookDetailPage(
+          book: book,
+          repository: repository,
+          settings: widget.settings,
+          connection: widget.connection,
+          onGenreTap: _applyGenreFilter,
+        ),
       );
     }
     return ShelfView(
@@ -1853,8 +1726,13 @@ class _LibraryPageState extends State<LibraryPage> {
       material: widget.settings.shelfMaterial,
       typography: widget.settings.spineTypography,
       coverFileOf: repository.coverFileOf,
-      pane: _pane,
-      detailBuilder: _detailPage,
+      detailBuilder: (book) => BookDetailPage(
+        book: book,
+        repository: repository,
+        settings: widget.settings,
+        connection: widget.connection,
+        onGenreTap: _applyGenreFilter,
+      ),
     );
   }
 

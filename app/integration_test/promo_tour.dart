@@ -131,12 +131,6 @@ void main() {
       await _settle(tester);
     }
 
-    // A book chosen before anything is filmed: on a window of 1200 px or more
-    // the shelf keeps a side pane, and an empty one ("Select a book…") is a
-    // waste of a third of the picture. Anne of Green Gables has a short
-    // description, so the pane shows its copy, series and rating too.
-    await _select(tester, ids['anne-of-green-gables']!);
-
     // ---- 1. The shelf, spine-out.
     await _scene(tester, 'shelf', hold: 2000, () async {});
 
@@ -173,24 +167,15 @@ void main() {
       }
     });
 
-    // ---- 4. The book: on a wide window it opens beside the shelf.
+    // ---- 4. The book's own page: two columns, with the series, the rating
+    // and the reading record above the fold. Back to the shelf off camera.
     await _scene(tester, 'book', hold: 1900, () async {
       final spine = _spineOf(ids[featured]!);
       await _until(tester, () => spine.evaluate().isNotEmpty);
       await tester.tap(spine.first);
+      await _until(
+          tester, () => find.byType(BookDetailPage).evaluate().isNotEmpty);
       await _settle(tester);
-    });
-
-    // ---- 4b. The same book's own page, full window: two columns, with the
-    // series, the rating and the reading record above the fold.
-    await _scene(tester, 'book-page', hold: 900, () async {
-      final book = await repository.watchBook(ids[featured]!).first;
-      await push(BookDetailPage(
-        book: book!,
-        repository: repository,
-        settings: settings,
-        connection: connection,
-      ));
     }, after: popToShelf);
 
     // ---- 5. Reading: Middlemarch in the paged reader, open on the page
@@ -366,8 +351,6 @@ void main() {
       final position = _shelfPosition(tester);
       position.jumpTo(0);
       await _settle(tester);
-      // Dracula, for the dark.
-      await _select(tester, ids['dracula']!);
       await _pause(300);
     }, () async {
       await settings.setThemeMode(ThemeMode.dark);
@@ -471,21 +454,6 @@ Future<void> _waitForWindow(WidgetTester tester, String? wanted) async {
   }
   // ignore: avoid_print
   print('PROMO_WINDOW ${now()} (wanted $wanted)');
-}
-
-/// Taps [bookId]'s spine, which on a wide window shows it in the side pane.
-Future<void> _select(WidgetTester tester, String bookId) async {
-  final spine = _spineOf(bookId);
-  await _until(tester, () => spine.evaluate().isNotEmpty);
-  // Scrolled to only when it is off screen, so the shelf's top stays put.
-  final shelf = tester.getRect(find.byType(ShelfView).first);
-  final rect = tester.getRect(spine.first);
-  if (rect.top < shelf.top || rect.bottom > shelf.bottom) {
-    await Scrollable.ensureVisible(spine.evaluate().first, alignment: 0.5);
-    await _settle(tester);
-  }
-  await tester.tap(spine.first);
-  await _settle(tester);
 }
 
 Finder _spineOf(String bookId) =>

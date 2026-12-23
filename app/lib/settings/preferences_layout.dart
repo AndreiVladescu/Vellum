@@ -119,7 +119,7 @@ class _PrefsLayoutState extends State<PrefsLayout> {
   }
 
   static bool _isWide(BuildContext context) =>
-      MediaQuery.sizeOf(context).width >= WindowSize.expandedFrom;
+      MediaQuery.sizeOf(context).width >= wideFrom;
 
   void _openPage(String sectionId, String? entryId) {
     Navigator.of(context).push(MaterialPageRoute<void>(
@@ -320,7 +320,7 @@ class _Results extends StatelessWidget {
     }
     return ListView(
       padding: EdgeInsets.symmetric(vertical: 8) +
-          (MediaQuery.sizeOf(context).width >= WindowSize.expandedFrom
+          (MediaQuery.sizeOf(context).width >= wideFrom
               ? EdgeInsets.zero
               : readableInsets(context, EdgeInsets.zero)),
       children: [

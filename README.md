@@ -84,8 +84,7 @@ proxy.
 - Your own shelves, filters by genre, reading status and audiobooks, a
   wishlist, a series page that shows which volumes you are missing, and a
   duplicate finder.
-- On a wide window, a book opens in a pane beside the shelf. `Ctrl+K` opens a
-  command palette that finds any book or action.
+- `Ctrl+K` opens a command palette that finds any book or action.
 - Light and dark themes, spine styles and shelf wallpapers.
 
 **Reading**
