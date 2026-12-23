@@ -11,11 +11,6 @@
     "description": "Placeholder in the shelf's search field."
   },
 
-  "shelfAll": "All",
-  "@shelfAll": {
-    "description": "The chip selecting every book rather than one shelf."
-  },
-
   "shelfAllBooks": "All books",
   "@shelfAllBooks": {
     "description": "Name of the whole library in the shelf menu and on the first shelf board."

@@ -3,10 +3,9 @@
 // What is worth pinning: that there is one layout at every width (the bottom
 // bar, the drawer behind its ☰ button, books opening as pages), that the bar's
 // navigation goes through the back/forward history, that resizing doesn't
-// rebuild the shelf, that the book page goes to two columns when wide, and
-// that nothing overflows on the way. Uses the documented LibraryPage test
-// setup (see smoke_test.dart): dart:io work in runAsync, a null secure-storage
-// channel, a runAsync teardown.
+// rebuild the shelf, and that nothing overflows on the way. Uses the
+// documented LibraryPage test setup (see smoke_test.dart): dart:io work in
+// runAsync, a null secure-storage channel, a runAsync teardown.
 import 'dart:io';
 
 import 'package:drift/drift.dart' show Value;
@@ -18,8 +17,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:vellum/account/user_profile.dart';
 import 'package:vellum/app_drawer.dart';
 import 'package:vellum/book_detail/book_detail_page.dart';
-import 'package:vellum/book_detail/cover_thumb.dart';
-import 'package:vellum/book_detail/formats_section.dart';
 import 'package:vellum/data/database.dart';
 import 'package:vellum/data/library_repository.dart';
 import 'package:vellum/l10n/delegates.dart';
@@ -28,6 +25,7 @@ import 'package:vellum/main.dart';
 import 'package:vellum/navigation_history.dart';
 import 'package:vellum/server/connection_store.dart';
 import 'package:vellum/settings/app_settings.dart';
+import 'package:vellum/shelf/library_bar.dart';
 import 'package:vellum/shelf/shelf_view.dart';
 
 const _secureStorageChannel =
@@ -114,8 +112,11 @@ void main() {
       await settle(tester);
 
       expect(find.byType(BookSpine), findsOneWidget);
-      expect(find.byType(NavigationBar), findsOneWidget);
-      expect(tester.getSize(find.byType(NavigationBar)).height, 64);
+      expect(find.byType(LibraryBar), findsOneWidget);
+      // One row where there is room for it, two where there isn't.
+      expect(tester.getSize(find.byType(LibraryBar)).height,
+          closeTo(width < 1120 ? 104 : 56, 2));
+      expect(find.byType(AppBar), findsNothing, reason: 'all shelf');
       expect(find.byType(NavigationRail), findsNothing);
       // A modal drawer is only in the tree while open.
       expect(find.byType(AppDrawer), findsNothing);
@@ -146,7 +147,7 @@ void main() {
     await settle(tester);
 
     await tester.tap(find.descendant(
-        of: find.byType(NavigationBar), matching: find.text('Physical')));
+        of: find.byType(LibraryBar), matching: find.text('Physical')));
     await settle(tester);
     expect(find.widgetWithText(AppBar, 'Physical libraries'), findsOneWidget);
 
@@ -173,7 +174,7 @@ void main() {
     for (final width in [1280.0, 1920.0, 400.0]) {
       setWidth(tester, width);
       await settle(tester);
-      expect(find.byType(NavigationBar), findsOneWidget);
+      expect(find.byType(LibraryBar), findsOneWidget);
       expect(identical(shelfScroll(), before), isTrue,
           reason: 'at $width the shelf was built again');
     }
@@ -201,7 +202,7 @@ void main() {
     // The open route isn't opaque, so the shelf is still there, underneath.
     expect(find.byType(BookSpine).hitTestable(), findsNothing,
         reason: 'the page covers the shelf');
-    expect(find.byType(BackButton), findsOneWidget);
+    expect(find.byTooltip('Back to shelf'), findsOneWidget);
 
     await history.back();
     await settle(tester);
@@ -221,13 +222,10 @@ void main() {
     await tester.tap(find.byType(BookSpine));
     await settle(tester);
 
+    // On a window this narrow it is under More.
+    await tester.tap(find.byTooltip('More'));
+    await settle(tester);
     final trash = find.text('Move to trash');
-    await tester.scrollUntilVisible(trash, 300,
-        scrollable: find
-            .descendant(
-                of: find.byType(BookDetailPage),
-                matching: find.byType(Scrollable))
-            .first);
     await tester.tap(trash);
     await settle(tester);
     await tester.tap(find.widgetWithText(FilledButton, 'Move to trash'));
@@ -242,39 +240,4 @@ void main() {
 
     await dispose(tester);
   });
-
-  // 700, not 400, for the one-column case: at 400 the read button's own row
-  // overflows under the test font, which is that row's problem (tracked with
-  // the large-text fixes), not the page layout's.
-  for (final (width, twoColumns) in [(700.0, false), (1100.0, true)]) {
-    testWidgets(
-        'at ${width.toInt()} wide the book page is '
-        '${twoColumns ? 'two columns' : 'one column'}', (tester) async {
-      setWidth(tester, width);
-      addTearDown(tester.view.reset);
-      await tester.pumpWidget(await buildApp(tester, NavigationHistory()));
-      await settle(tester);
-
-      await tester.tap(find.byType(BookSpine).first);
-      await settle(tester);
-
-      final cover = tester.getTopLeft(find.byType(CoverThumb));
-      final formats = tester.getTopLeft(find.byType(DigitalFormatsSection));
-      if (twoColumns) {
-        expect(formats.dx, greaterThan(cover.dx + 400),
-            reason: 'formats sit in the right-hand column');
-        expect(formats.dy,
-            lessThan(tester.getBottomLeft(find.byType(CoverThumb)).dy),
-            reason: 'beside the cover, not under it');
-        // (1100 is narrower than the page's centring width, so no margin
-        // check.)
-      } else {
-        expect(formats.dx, cover.dx, reason: 'one column: same left edge');
-        expect(formats.dy, greaterThan(cover.dy));
-      }
-      expect(tester.takeException(), isNull, reason: 'no overflow');
-
-      await dispose(tester);
-    });
-  }
 }

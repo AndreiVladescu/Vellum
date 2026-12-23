@@ -595,6 +595,12 @@ void _clearImageCache() {
 }
 
 Future<void> _search(WidgetTester tester) async {
+  // In a narrow window the search field opens from its button on the bar.
+  if (find.byType(TextField).evaluate().isEmpty) {
+    await tester.tap(find.byIcon(Icons.search).first);
+    await _until(
+        tester, () => find.byType(TextField).evaluate().isNotEmpty);
+  }
   final field = find.byType(TextField).first;
   final full = _shelfSignature(tester);
   final latencies = <String, int>{};

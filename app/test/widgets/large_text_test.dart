@@ -25,6 +25,7 @@ import 'package:vellum/l10n/gen/app_localizations.dart';
 import 'package:vellum/main.dart';
 import 'package:vellum/server/connection_store.dart';
 import 'package:vellum/settings/app_settings.dart';
+import 'package:vellum/shelf/library_bar.dart';
 import 'package:vellum/shelf/shelf_view.dart';
 
 /// B6 regression guard: the library and a book's detail must render without
@@ -165,14 +166,12 @@ void main() {
           }
           expect(tester.takeException(), isNull);
           expect(find.byType(BookSpine), findsOneWidget);
-          // The shelf chips must fit inside their row rather than being clipped.
-          final row = tester.getRect(find.byType(ListView).first);
-          for (final label in [l10n.shelfAll, l10n.shelfNew]) {
-            // A horizontal list only builds the chips near the viewport.
-            if (find.text(label).evaluate().isEmpty) continue;
-            final chip = tester.getRect(find.text(label));
-            expect(chip.top, greaterThanOrEqualTo(row.top), reason: label);
-            expect(chip.bottom, lessThanOrEqualTo(row.bottom), reason: label);
+          // The bar's words must fit inside it rather than being clipped.
+          final bar = tester.getRect(find.byType(LibraryBar));
+          for (final label in [l10n.shelfAllBooks, l10n.shelfTab]) {
+            final word = tester.getRect(find.text(label).last);
+            expect(word.top, greaterThanOrEqualTo(bar.top), reason: label);
+            expect(word.bottom, lessThanOrEqualTo(bar.bottom), reason: label);
           }
 
           // The drawer: every entry laid out at this scale, in this language.

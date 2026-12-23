@@ -312,6 +312,16 @@ ThemeData lookTheme(AppLook look, Brightness brightness) {
         side: BorderSide(color: palette.rule),
       ),
     ),
+    menuTheme: MenuThemeData(
+      style: MenuStyle(
+        backgroundColor: WidgetStatePropertyAll(palette.raised),
+        // An outline as well as a shadow: on a dark wall the shadow is unseen.
+        side: WidgetStatePropertyAll(BorderSide(color: palette.rule)),
+        shape: WidgetStatePropertyAll(
+          RoundedRectangleBorder(borderRadius: corner),
+        ),
+      ),
+    ),
     inputDecorationTheme: InputDecorationTheme(
       border: OutlineInputBorder(borderRadius: corner),
     ),

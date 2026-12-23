@@ -8,7 +8,6 @@ import 'package:pdfrx/pdfrx.dart' show pdfrxFlutterInitialize;
 import 'l10n/delegates.dart';
 import 'l10n/gen/app_localizations.dart';
 import 'l10n/platform_l10n.dart';
-import 'l10n/labels.dart';
 
 import 'account/user_profile.dart';
 import 'add_book/add_book_page.dart';
@@ -48,18 +47,18 @@ import 'settings/appearance.dart';
 import 'settings/font_licences.dart';
 import 'settings/book_face.dart';
 import 'settings/preferences_page.dart';
-import 'settings/shelf_group_by.dart';
-import 'settings/shelf_sort.dart';
 import 'settings/wallpaper.dart';
 import 'shelf/shelf_target_sheet.dart';
 import 'shelf/book_list_view.dart';
 import 'shelf/command_palette.dart';
 import 'shelf/content_search.dart';
+import 'shelf/library_bar.dart';
 import 'shelf/library_header.dart';
 import 'shelf/shelf_grouping.dart';
 import 'shelf/shelf_view.dart';
 import 'shortcuts.dart';
 import 'snack_bars.dart';
+import 'widgets/bottom_bar.dart';
 import 'audio/now_playing_bar.dart';
 import 'audio/player_page.dart';
 import 'wishlist/wishlist_page.dart';
@@ -275,11 +274,18 @@ class _LibraryPageState extends State<LibraryPage> {
   // shelf row, off for every launch like the other facets.
   bool _audioOnly = false;
   late final Stream<bool> _hasAudio = repository.queries.watchHasAudio();
+
+  // What the bar's menus list. Kept here, not made in build, so that typing in
+  // the search field doesn't start them again.
+  late final Stream<List<Shelf>> _shelves = repository.watchShelves();
+  late final Stream<List<Book>> _allBooks = repository.watchAllBooks();
+  late final Stream<Map<String, List<String>>> _genresByBook =
+      repository.watchGenresByBook();
   int _tab = 0; // 0 = digital shelf, 1 = physical libraries
 
   /// Book ids ticked in selection mode (next features #4). Empty means the mode
   /// is off — there is no separate flag, because a selection of nothing has
-  /// nothing to act on and an app bar counting to zero is just in the way.
+  /// nothing to act on and a bar counting to zero is just in the way.
   final Set<String> _selection = {};
   // The continue-reading / recently-added strip (plan 5 #25), hidden for this
   // session only: its value is reappearing when you come back mid-book, not
@@ -288,9 +294,11 @@ class _LibraryPageState extends State<LibraryPage> {
   Timer? _searchDebounce;
   final _searchController = TextEditingController();
 
-  /// Focus for the app-bar search box, so Ctrl+F can put the cursor in it
-  /// (plan 5 #26).
+  /// Focus for the search box, so Ctrl+F can put the cursor in it (plan 5 #26).
   final _searchFocus = FocusNode();
+
+  /// Whether a phone's search field is showing in place of the filters.
+  bool _searchOpen = false;
 
   // One sync service for the whole app (launch auto-sync + the server page),
   // so its re-entrancy guard spans every way a sync can start.
@@ -871,7 +879,7 @@ class _LibraryPageState extends State<LibraryPage> {
           key: LogicalKeyboardKey.keyF,
           run: () {
             _goToTab(0);
-            _searchFocus.requestFocus();
+            _openSearch();
             _searchController.selection = TextSelection(
               baseOffset: 0,
               extentOffset: _searchController.text.length,
@@ -989,31 +997,43 @@ class _LibraryPageState extends State<LibraryPage> {
     ];
   }
 
-  /// The contextual app bar shown while books are ticked (next features #4).
+  /// The contextual bar shown while books are ticked (next features #4).
   ///
-  /// Replaces the search bar rather than sitting under it: the actions here all
+  /// Replaces the bar rather than sitting above it: the actions here all
   /// operate on the selection, and leaving the search visible would invite a
   /// filter change that silently alters what "the selection" means.
-  PreferredSizeWidget _selectionBar() {
+  Widget _selectionBar() {
     final l10n = L10n.of(context);
-    final count = _selection.length;
-    return AppBar(
-      leading: IconButton(
-        icon: const Icon(Icons.close),
-        tooltip: MaterialLocalizations.of(context).cancelButtonLabel,
-        onPressed: () => setState(_selection.clear),
-      ),
-      title: Text(l10n.selectionCount(count)),
-      actions: [
-        IconButton(
-          icon: const Icon(Icons.playlist_add),
-          tooltip: l10n.putOnShelf,
+    final compact = MediaQuery.sizeOf(context).width < 600;
+    return BottomBar(
+      trailing: [
+        BarAction(
+          icon: Icons.playlist_add,
+          label: l10n.putOnShelf,
+          compact: compact,
           onPressed: _moveSelectionToShelf,
         ),
-        IconButton(
-          icon: const Icon(Icons.delete_outline),
-          tooltip: l10n.moveToTrash,
+        BarAction(
+          icon: Icons.delete_outline,
+          label: l10n.moveToTrash,
+          compact: compact,
+          destructive: true,
           onPressed: _trashSelection,
+        ),
+      ],
+      children: [
+        BarAction(
+          icon: Icons.close,
+          label: MaterialLocalizations.of(context).cancelButtonLabel,
+          compact: true,
+          onPressed: () => setState(_selection.clear),
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          child: Text(
+            l10n.selectionCount(_selection.length),
+            style: Theme.of(context).textTheme.titleSmall,
+          ),
         ),
       ],
     );
@@ -1112,8 +1132,10 @@ class _LibraryPageState extends State<LibraryPage> {
       });
 
   void _clearSearchAndFilters() {
+    _searchController.clear();
     _searchFocus.unfocus();
     setState(() {
+      _searchOpen = false;
       _query = '';
       _genreFilter = null;
       _statusFilter = null;
@@ -1214,14 +1236,36 @@ class _LibraryPageState extends State<LibraryPage> {
   /// Rebuilds so `PopScope` sees the current focus. Guarded on `mounted`
   /// because unfocusing during a pop can fire this after the state is gone.
   void _onSearchFocusChanged() {
-    if (mounted) setState(() {});
+    if (!mounted) return;
+    setState(() {
+      // An empty field that lost the cursor has nothing left to show.
+      if (!_searchFocus.hasFocus && _searchController.text.isEmpty) {
+        _searchOpen = false;
+      }
+    });
   }
 
-  /// The shell: one layout at every window width, phone or desktop. The bottom
-  /// bar switches section and the menu opens over the page, so the shelf always
-  /// has the whole window to itself.
+  void _openSearch() {
+    setState(() => _searchOpen = true);
+    // On a phone the field only exists from the next frame.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _searchFocus.requestFocus();
+    });
+  }
+
+  void _closeSearch() {
+    _searchController.clear();
+    _searchFocus.unfocus();
+    setState(() {
+      _searchOpen = false;
+      _query = '';
+      _searchInsideBooks = false;
+    });
+  }
+
+  /// The shell: the shelf fills the window, and everything that isn't a book is
+  /// on the bar below it. One layout at every width, phone or desktop.
   Widget _scaffold(BuildContext context) {
-    final l10n = L10n.of(context);
     return Scaffold(
       drawer: AppDrawer(
         profile: widget.profile,
@@ -1230,30 +1274,13 @@ class _LibraryPageState extends State<LibraryPage> {
         repository: widget.repository,
         sync: _sync,
       ),
-      appBar: _tab == 0 && _selection.isNotEmpty
-          ? _selectionBar()
-          : _tab == 0
-          ? AppBar(
-              title: TextField(
-                controller: _searchController,
-                focusNode: _searchFocus,
-                onChanged: _onQueryChanged,
-                decoration: InputDecoration(
-                  hintText: l10n.searchHint,
-                  icon: const Icon(Icons.search),
-                  border: InputBorder.none,
-                ),
-              ),
-              actions: [
-                NotificationsButton(connection: widget.connection),
-                _paletteButton(),
-                _statusMenu(),
-                _genreMenu(),
-                _sortMenu(),
-                _groupMenu(),
-              ],
-            )
-          : AppBar(title: Text(l10n.physicalLibraries)),
+      appBar: _tab == 0
+          ? null
+          : AppBar(
+              // The menu button is on the bar.
+              automaticallyImplyLeading: false,
+              title: Text(L10n.of(context).physicalLibraries),
+            ),
       body: IndexedStack(
         index: _tab,
         children: [
@@ -1265,217 +1292,99 @@ class _LibraryPageState extends State<LibraryPage> {
           ),
         ],
       ),
-      // The now-playing strip (v1.5.1) is part of the bottom bar so the
-      // floating buttons ride above it and it never hides the shelf.
-      bottomNavigationBar: _withNowPlaying(NavigationBar(
-        // Slimmer than Material's default 80: two destinations don't need it,
-        // and the shelf does.
-        height: 64,
-        selectedIndex: _tab,
-        onDestinationSelected: _goToTab,
-        destinations: [
-          NavigationDestination(
-            icon: const Icon(Icons.menu_book_outlined),
-            selectedIcon: const Icon(Icons.menu_book),
-            label: l10n.shelfTab,
-          ),
-          NavigationDestination(
-            icon: const Icon(Icons.grid_view_outlined),
-            selectedIcon: const Icon(Icons.grid_view_rounded),
-            label: l10n.physicalTab,
-          ),
-        ],
-      )),
-      floatingActionButton: _tab == 0
-          // Scan sits above Add book rather than replacing it: scanning is the
-          // fast path for physical books you're holding, not a substitute for
-          // the search/create form. Shown on desktop too — there it's the same
-          // flow driven by a typed ISBN (plan 5 #16).
-          ? Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                FloatingActionButton.small(
-                  heroTag: 'scan',
-                  tooltip: l10n.scanBarcode,
-                  onPressed: () => _openScan(context),
-                  child: const Icon(Icons.barcode_reader),
-                ),
-                const SizedBox(height: 12),
-                FloatingActionButton.extended(
-                  heroTag: 'add',
-                  onPressed: () => _openAddBook(context),
-                  icon: const Icon(Icons.add),
-                  label: Text(l10n.addBook),
-                ),
-              ],
-            )
-          : FloatingActionButton.extended(
-              onPressed: () =>
-                  promptCreateLibrary(context, repository, widget.settings),
-              icon: const Icon(Icons.add),
-              label: Text(l10n.newLibrary),
-            ),
+      // The now-playing strip (v1.5.1) is part of the bottom bar so it never
+      // hides the shelf.
+      bottomNavigationBar: _withNowPlaying(
+        _tab == 0 && _selection.isNotEmpty ? _selectionBar() : _bar(),
+      ),
     );
   }
 
-  /// The palette's own affordance. Without it the whole shortcut set is
-  /// invisible to anyone who never tries Ctrl+K — which is most people.
-  Widget _paletteButton() => Builder(
-        builder: (context) => IconButton(
-          icon: const Icon(Icons.keyboard_command_key),
-          tooltip: L10n.of(context).commandsTooltip('${commandModifierLabel()}K'),
-          onPressed: _openCommandPalette,
+  Widget _bar() => ListenableBuilder(
+        listenable: widget.settings,
+        builder: (context, _) => StreamBuilder<List<Shelf>>(
+          stream: _shelves,
+          builder: (context, shelves) => StreamBuilder<bool>(
+            stream: _hasAudio,
+            builder: (context, hasAudio) => StreamBuilder<List<Book>>(
+              stream: _allBooks,
+              builder: (context, books) =>
+                  StreamBuilder<Map<String, List<String>>>(
+                stream: _genresByBook,
+                builder: (context, genres) => _barFrom(
+                  shelves: _shown(shelves.data ?? const []),
+                  hasAudio: hasAudio.data ?? false,
+                  genres: _genresOf(
+                    books.data ?? const [],
+                    genres.data ?? const {},
+                  ),
+                ),
+              ),
+            ),
+          ),
         ),
       );
+
+  /// The genres of the books in the library, so the menu never lists one that
+  /// would match nothing.
+  List<String> _genresOf(List<Book> books, Map<String, List<String>> byBook) {
+    return {
+      for (final b in books) ...?byBook[b.id],
+    }.toList()
+      ..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+  }
+
+  Widget _barFrom({
+    required List<Shelf> shelves,
+    required bool hasAudio,
+    required List<String> genres,
+  }) {
+    final l10n = L10n.of(context);
+    final settings = widget.settings;
+    return LibraryBar(
+      tab: _tab,
+      onTab: _goToTab,
+      shelves: shelves,
+      // The stored choice can point at a shelf deleted since.
+      activeShelf: shelves
+          .where((s) => s.id == settings.selectedShelfId)
+          .firstOrNull,
+      onShelf: (shelf) => settings.setSelectedShelfId(shelf?.id),
+      onShelfOptions: _shelfMenu,
+      onNewShelf: _promptNewShelf,
+      searchController: _searchController,
+      searchFocus: _searchFocus,
+      searchOpen: _searchOpen || _query.isNotEmpty,
+      onOpenSearch: _openSearch,
+      onCloseSearch: _closeSearch,
+      onQueryChanged: _onQueryChanged,
+      onPalette: _openCommandPalette,
+      // The palette's own affordance. Without it the whole shortcut set is
+      // invisible to anyone who never tries Ctrl+K — which is most people.
+      paletteTooltip: l10n.commandsTooltip('${commandModifierLabel()}K'),
+      status: _statusFilter,
+      onStatus: (s) => setState(() => _statusFilter = s),
+      genres: genres,
+      genre: _genreFilter,
+      onGenre: (g) => setState(() => _genreFilter = g),
+      hasAudio: hasAudio,
+      audioOnly: _audioOnly,
+      onAudioOnly: (v) => setState(() => _audioOnly = v),
+      sort: settings.shelfSort,
+      onSort: settings.setShelfSort,
+      groupBy: settings.shelfGroupBy,
+      onGroupBy: settings.setShelfGroupBy,
+      notifications: NotificationsButton(connection: widget.connection),
+      onScan: () => _openScan(context),
+      onAdd: () => _openAddBook(context),
+      onNewLibrary: () =>
+          promptCreateLibrary(context, repository, widget.settings),
+    );
+  }
 
   final _groupMemo = GroupMemo();
 
-  Widget _groupMenu() => Builder(
-        builder: (context) => PopupMenuButton<ShelfGroupBy>(
-          icon: Icon(
-            widget.settings.shelfGroupBy == ShelfGroupBy.none
-                ? Icons.view_agenda_outlined
-                : Icons.view_agenda,
-          ),
-          tooltip: L10n.of(context).groupBy,
-          initialValue: widget.settings.shelfGroupBy,
-          onSelected: widget.settings.setShelfGroupBy,
-          itemBuilder: (context) => [
-            for (final g in ShelfGroupBy.values)
-              PopupMenuItem(
-                value: g,
-                child: Text(g.labelOf(L10n.of(context))),
-              ),
-          ],
-        ),
-      );
-
-  Widget _sortMenu() => Builder(
-        builder: (context) => PopupMenuButton<ShelfSort>(
-          icon: const Icon(Icons.sort),
-          tooltip: L10n.of(context).sort,
-          initialValue: widget.settings.shelfSort,
-          onSelected: widget.settings.setShelfSort,
-          itemBuilder: (context) => [
-            for (final s in ShelfSort.values)
-              PopupMenuItem(
-                value: s,
-                child: Text(
-                  L10n.of(context).sortBy(
-                    s.labelOf(L10n.of(context)).toLowerCase()),
-                ),
-              ),
-          ],
-        ),
-      );
-
-  /// Genre filter: lists every genre in the library so you can filter the shelf
-  /// to one (or clear it) without opening a book. The icon is tinted while a
-  /// filter is active; the active genre also shows as a removable chip below.
-  /// Reading-status facet: the "what am I reading / what have I finished"
-  /// question, which the genre facet can't answer. Sits next to it and stacks
-  /// with it — both are predicates on the same single query.
-  Widget _statusMenu() {
-    final theme = Theme.of(context);
-    final active = _statusFilter != null;
-    return PopupMenuButton<String>(
-      icon: Icon(
-        active ? Icons.bookmark : Icons.bookmark_border,
-        color: active ? theme.colorScheme.primary : null,
-      ),
-      tooltip: L10n.of(context).filterByStatus,
-      itemBuilder: (context) => [
-        PopupMenuItem(
-          value: 'all',
-          onTap: () => setState(() => _statusFilter = null),
-          child: Text(
-            active
-                ? L10n.of(context).anyStatus
-                : '${L10n.of(context).anyStatus} ✓',
-          ),
-        ),
-        // Owned states only: "wishlist" isn't a reading status and has its own
-        // view (plan 5 #21a).
-        for (final status in ReadingStatus.ownedStates)
-          PopupMenuItem(
-            value: status.name,
-            onTap: () => setState(() => _statusFilter = status),
-            child: Text(
-              '${status.labelOf(L10n.of(context))}'
-              '${_statusFilter == status ? ' ✓' : ''}',
-            ),
-          ),
-      ],
-    );
-  }
-
-  Widget _genreMenu() {
-    // Only offer genres that actually belong to books currently in the library,
-    // so the menu never lists a genre that would match nothing. watchAllBooks
-    // gives the valid book ids; watchGenresByBook gives each book's genres.
-    return StreamBuilder<List<Book>>(
-      stream: repository.watchAllBooks(),
-      builder: (context, booksSnap) {
-        final bookIds = {
-          for (final b in booksSnap.data ?? const <Book>[]) b.id,
-        };
-        return StreamBuilder<Map<String, List<String>>>(
-          stream: repository.watchGenresByBook(),
-          builder: (context, snap) {
-            final all = <String>{
-              for (final e in (snap.data ?? const {}).entries)
-                if (bookIds.contains(e.key)) ...e.value,
-            }.toList()
-              ..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
-            final active = _genreFilter != null;
-            final theme = Theme.of(context);
-            return PopupMenuButton<String?>(
-              icon: Icon(
-                active ? Icons.filter_alt : Icons.filter_alt_outlined,
-                color: active ? theme.colorScheme.primary : null,
-              ),
-              tooltip: L10n.of(context).filterByGenre,
-              // NOTE: PopupMenuButton.onSelected never fires for a null value
-              // (a null pop is indistinguishable from dismissing the menu), so
-              // each item clears/sets the filter via its own onTap instead.
-              itemBuilder: (context) => [
-                if (all.isEmpty)
-                  PopupMenuItem<String?>(
-                    enabled: false,
-                    child: Text(L10n.of(context).noGenresYet),
-                  ),
-                if (active)
-                  PopupMenuItem<String?>(
-                    onTap: () => setState(() => _genreFilter = null),
-                    child: Text(L10n.of(context).allGenres),
-                  ),
-                for (final g in all)
-                  PopupMenuItem<String?>(
-                    onTap: () => setState(() => _genreFilter = g),
-                    child: Row(
-                      children: [
-                        Icon(
-                          Icons.check,
-                          size: 18,
-                          color: g == _genreFilter
-                              ? theme.colorScheme.primary
-                              : Colors.transparent,
-                        ),
-                        const SizedBox(width: 8),
-                        Text(g),
-                      ],
-                    ),
-                  ),
-              ],
-            );
-          },
-        );
-      },
-    );
-  }
-
-  /// A removable chip shown under the app bar while a genre filter is active,
+  /// A removable chip shown above the shelf while a genre filter is active,
   /// so the filter is visible and can be cleared with one tap.
   Widget _activeGenreBar() {
     return Align(
@@ -1501,8 +1410,11 @@ class _LibraryPageState extends State<LibraryPage> {
         // shelf); everything else — filtering, sorting, and the
         // authors/genres each book needs — is one further stream, done in
         // SQL rather than re-run in Dart on every rebuild (plan 5 §A1).
-        child: StreamBuilder<List<Shelf>>(
-          stream: repository.watchShelves(),
+        // Below the status bar: there is no app bar to keep clear of it.
+        child: SafeArea(
+          bottom: false,
+          child: StreamBuilder<List<Shelf>>(
+          stream: _shelves,
           builder: (context, shelvesSnap) {
             final shelves = _shown(shelvesSnap.data ?? const []);
             // The stored selection may point at a deleted shelf: fall back to
@@ -1513,7 +1425,6 @@ class _LibraryPageState extends State<LibraryPage> {
             return Column(
               children: [
                 if (_genreFilter != null) _activeGenreBar(),
-                _shelfChips(shelves, active),
                 if (_contentSearchAvailable && _query.trim().isNotEmpty)
                   Padding(
                     padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
@@ -1566,17 +1477,25 @@ class _LibraryPageState extends State<LibraryPage> {
                       final view = snapshot.data!;
                       return Column(
                         children: [
-                          // Derived from the same view the shelf below draws —
-                          // never a second query (plan 5 #25).
-                          if (!_headerDismissed)
+                          // The list has no shelf to stand them on, so there
+                          // they keep their own strip.
+                          if (!_headerDismissed &&
+                              widget.settings.bookFace == BookFace.list)
                             LibraryHeader(
-                              highlights: LibraryHighlights.from(view),
+                              highlights: _highlightsOf(view),
                               onOpen: _openBook,
                               onListen: _openPlayer,
                               onDismiss: () =>
                                   setState(() => _headerDismissed = true),
                             ),
-                          Expanded(child: _shelfBody(view, active != null)),
+                          Expanded(
+                            child: _shelfBody(
+                              view,
+                              shelves
+                                  .where((s) => s.id == active)
+                                  .firstOrNull,
+                            ),
+                          ),
                         ],
                       );
                     },
@@ -1585,12 +1504,44 @@ class _LibraryPageState extends State<LibraryPage> {
               ],
             );
           },
+          ),
         ),
       ),
     );
   }
 
-  Widget _shelfBody(LibraryView view, bool onCustomShelf) {
+  LibraryView? _highlightsView;
+  LibraryHighlights? _highlights;
+
+  /// Derived from the same view the shelf draws — never a second query (plan 5
+  /// #25) — and once per view, not once per build.
+  LibraryHighlights _highlightsOf(LibraryView view) {
+    if (!identical(view, _highlightsView)) {
+      _highlightsView = view;
+      final all = LibraryHighlights.from(view);
+      // On a shelf you can take in at a glance, the newest books are already in
+      // front of you; standing them there twice would only confuse.
+      _highlights = view.entries.length >= 12
+          ? all
+          : LibraryHighlights(
+              continueReading: all.continueReading,
+              continueListening: all.continueListening,
+              recentlyAdded: const [],
+            );
+    }
+    return _highlights!;
+  }
+
+  /// The height the shelf is normally seen at. From the window and the bar at
+  /// rest, not from the space there is right now, so the books keep their size
+  /// while the keyboard or the now-playing strip is up.
+  double _shelfHeight(BuildContext context) =>
+      MediaQuery.sizeOf(context).height -
+      MediaQuery.viewPaddingOf(context).vertical -
+      LibraryBar.heightFor(context);
+
+  Widget _shelfBody(LibraryView view, Shelf? shelf) {
+    final onCustomShelf = shelf != null;
     final theme = Theme.of(context);
     final entries = view.entries;
     if (entries.isEmpty) {
@@ -1730,6 +1681,11 @@ class _LibraryPageState extends State<LibraryPage> {
       material: widget.settings.shelfMaterial,
       typography: widget.settings.spineTypography,
       coverFileOf: repository.coverFileOf,
+      highlights: _headerDismissed ? null : _highlightsOf(view),
+      onListen: _openPlayer,
+      onDismissHighlights: () => setState(() => _headerDismissed = true),
+      title: shelf?.name ?? L10n.of(context).shelfAllBooks,
+      fitHeight: _shelfHeight(context),
       detailBuilder: (book) => BookDetailPage(
         book: book,
         repository: repository,
@@ -1751,75 +1707,6 @@ class _LibraryPageState extends State<LibraryPage> {
     if (genre != null) return l10n.noBooksInGenre(genre);
     if (_audioOnly && q.isEmpty) return l10n.noAudiobooksHere;
     return l10n.noBooksMatch(q);
-  }
-
-  /// The horizontal chip row: All + each shelf + "New shelf". Selecting a chip
-  /// filters the shelf below; long-press a shelf chip to rename or delete it.
-  Widget _shelfChips(List<Shelf> shelves, String? active) {
-    // The row grows with the text scale; a fixed 48 clipped the chips at
-    // 1.3x and above. Each chip sits in a Center so it takes the height its
-    // scaled padding needs: a horizontal list hands its children the full
-    // row height as a *tight* constraint, and a chip squeezed to it draws its
-    // label off-centre and clipped.
-    final scaler = MediaQuery.textScalerOf(context);
-    return SizedBox(
-      height: scaler.scale(36) + 16,
-      child: ListView(
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: 12),
-        children: [
-          // Only when there is audio to filter to (or the filter is on, so it
-          // can always be switched off).
-          StreamBuilder<bool>(
-            stream: _hasAudio,
-            builder: (context, snapshot) => !(snapshot.data ?? false) &&
-                    !_audioOnly
-                ? const SizedBox.shrink()
-                : Padding(
-                    padding:
-                        const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
-                    child: Center(
-                      child: FilterChip(
-                        avatar: const Icon(Icons.headphones, size: 18),
-                        label: Text(L10n.of(context).shelfFilterAudiobooks),
-                        selected: _audioOnly,
-                        onSelected: (v) => setState(() => _audioOnly = v),
-                      ),
-                    ),
-                  ),
-          ),
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
-            child: Center(child: ChoiceChip(
-              label: Text(L10n.of(context).shelfAll),
-              selected: active == null,
-              onSelected: (_) => widget.settings.setSelectedShelfId(null),
-            )),
-          ),
-          for (final shelf in shelves)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
-              child: Center(child: GestureDetector(
-                onLongPress: () => _shelfMenu(shelf),
-                child: ChoiceChip(
-                  label: Text(shelf.name),
-                  selected: active == shelf.id,
-                  onSelected: (_) =>
-                      widget.settings.setSelectedShelfId(shelf.id),
-                ),
-              )),
-            ),
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
-            child: Center(child: ActionChip(
-              avatar: const Icon(Icons.add, size: 18),
-              label: Text(L10n.of(context).shelfNew),
-              onPressed: _promptNewShelf,
-            )),
-          ),
-        ],
-      ),
-    );
   }
 
   /// The shelves this device shows: yours, plus the ones you have taken from

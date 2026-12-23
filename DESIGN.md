@@ -444,7 +444,7 @@ requests, since a message to an account means nothing on a disconnected device.
 `notifications::notify` is best-effort by design (it logs and returns rather
 than failing its caller: an approved loan that could not be announced is still
 an approved loan) and sends a second copy by email when, and only when, a
-mailer is configured. In the app it is a bell in the library's app bar that
+mailer is configured. In the app it is a bell on the library's bottom bar that
 renders **nothing at all** unless something is waiting — including on a server
 too old to have the endpoint, which answers 404 and is treated as "nothing
 here".
@@ -1151,8 +1151,21 @@ Metadata is also filled in **automatically**, without picking an edition:
 
 ## Adding & editing books
 
-**Above the shelf** sits a compact strip (plan 5 #25): *Continue reading* (up to
-three, most recently read first, with progress) and *Recently added*. It is
+**The main screen is a bookcase**: the shelf fills the window, and everything
+that isn't a book is on one bar below it (`LibraryBar`), in one row where there
+is room and two where there isn't. No side panels, rails or floating buttons at
+any width. The books are drawn slightly larger or smaller (`shelfScaleFor`) so
+that whole rows fit; the scale comes from the window and not the space left at
+the moment, so the keyboard or the now-playing strip doesn't resize the books.
+A book's page and the insights keep their actions on the same kind of bar
+(`widgets/bottom_bar.dart`).
+
+**At the start of the first shelf** (plan 5 #25) stand *Continue reading* (up to
+three, most recently read first, cover out, with progress), *Continue listening*
+and *Recently added*, each named on the board. The library carries on along the
+same shelf where there is room, and starts on the next one on a phone. In the
+list view, which has no shelf, they are a strip above it. *Recently added* is
+left out below twelve books, when the newest are in plain sight anyway. It is
 derived from the same `LibraryView` the shelf itself draws, never a second set of
 queries, so it narrows with the active search and genre filter instead of
 contradicting the list underneath, and collapses to nothing when there is nothing

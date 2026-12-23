@@ -56,9 +56,7 @@ class GroupHeader extends StatelessWidget {
       excludeSemantics: true,
       onTap: onToggle,
       child: Material(
-        // Opaque enough that rows scrolling under the pinned header do not
-        // show through its text.
-        color: theme.colorScheme.surface.withValues(alpha: 0.94),
+        type: MaterialType.transparency,
         child: InkWell(
           onTap: onToggle,
           child: Padding(

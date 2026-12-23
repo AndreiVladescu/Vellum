@@ -21,16 +21,27 @@ follow [semantic versioning](https://semver.org/).
 
 ### Changed
 
-- **One layout at every window size.** The main window has the bottom Shelf /
-  Physical bar again, a little slimmer, and the ☰ menu. The always-open side
-  menu is gone.
-- **Books open as their own page.** A book no longer opens in a pane beside the
-  shelf on wide windows.
+- **The main window is all shelf.** Search, shelves, filters, sorting, grouping,
+  scanning and *Add book* are on one slim bar along the bottom, at every window
+  size. The side menu is behind ☰ again, and nothing floats over your books.
+- **Books in progress stand on the shelf.** *Continue reading*, *Continue
+  listening* and *Recently added* are the start of the first shelf now, covers
+  out, and scroll away with it.
+- **Whole shelves.** Books are sized a little up or down so rows fit the window
+  without the last one being cut in half.
+- **A new book page.** The book stands on a shelf board, spine and cover
+  together, with everything about it in view on a wide window. Its actions are on
+  the bottom bar. A book no longer opens in a pane beside the shelf.
+- **Reading insights on one page,** ruled like a ledger instead of split into
+  cards, with dates and a scale on the pages-a-day chart.
 
 ### Fixed
 
 - **Preferences squeezed on wide windows.** The settings now use the space beside
   the section list.
+- **Who can see your reading.** Insights and *My notes* said they never leave
+  the device. They do sync if you connect a server, where only you can see them,
+  and now say so.
 
 ---
 

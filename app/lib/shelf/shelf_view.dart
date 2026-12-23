@@ -1,7 +1,10 @@
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../audio/attach_audio.dart' show formatAudioTime;
+import '../audio/continue_listening.dart';
 import '../data/database.dart';
 import '../data/reading_status.dart';
 import '../settings/appearance.dart';
@@ -12,15 +15,52 @@ import 'cover_image.dart';
 import 'cover_color.dart';
 import 'gradient_strip.dart';
 import 'group_header.dart';
+import 'library_header.dart';
 import 'shelf_grouping.dart';
 import 'spine_style.dart';
 import 'text_shadow_cache.dart';
+import '../l10n/formats.dart';
 import '../l10n/gen/app_localizations.dart';
 
 const _bookAreaHeight = 175.0;
 const _boardHeight = 14.0;
 const _spineGap = 5.0;
-const _shelfPadding = 18.0;
+
+// The first board of a run carries its name, so it is a little deeper.
+const _labelBoardHeight = 24.0;
+// Between one board and the tops of the books below it.
+const _rowGap = 26.0;
+// Between two runs that share a shelf: books in progress, then the rest.
+const _blockGap = 24.0;
+
+/// Room at the ends of a shelf; a phone can't spare as much.
+double _shelfPaddingFor(double width) => width < 600 ? 12 : 18;
+
+/// How much bigger or smaller than usual to draw the books so that [height]
+/// holds a whole number of shelves, rather than cutting the last one in half.
+/// Never far from 1: in a short window a cut shelf beats tiny or huge books.
+double shelfScaleFor(double height) {
+  var best = 1.0;
+  var bestOff = double.infinity;
+  for (var rows = 1; rows <= 12; rows++) {
+    // What the rows need besides books: two named boards at most (the books in
+    // progress, and the library), plain ones for the rest, and the gaps.
+    final boards = _labelBoardHeight * math.min(rows, 2) +
+        _boardHeight * math.max(0, rows - 2);
+    final books = height - 16 - boards - _rowGap * (rows - 1);
+    final scale = books / (rows * _bookAreaHeight);
+    if (scale < minShelfScale) break;
+    if (scale > maxShelfScale) continue;
+    final off = math.log(scale).abs();
+    if (off < bestOff) (best, bestOff) = (scale, off);
+  }
+  // Rounded down to hundredths, so a window being resized doesn't re-measure
+  // every book for each pixel.
+  return (best * 100).floorToDouble() / 100;
+}
+
+const minShelfScale = 0.85;
+const maxShelfScale = 1.22;
 // Face-out covers are uniform, in a roughly 2:3 book aspect ratio.
 const _coverWidth = 116.0;
 
@@ -46,7 +86,29 @@ class ShelfView extends StatefulWidget {
     this.selected = const {},
     this.onToggleSelected,
     this.selectionMode = false,
+    this.highlights,
+    this.onListen,
+    this.onDismissHighlights,
+    this.title,
+    this.fitHeight,
   });
+
+  /// Books in progress and recently added, which stand at the start of the
+  /// first shelf. Null or empty for a shelf that is only its books.
+  final LibraryHighlights? highlights;
+
+  /// Opens the player for a book in *Continue listening*; without it the book's
+  /// page opens, as for any other book.
+  final void Function(Book)? onListen;
+  final VoidCallback? onDismissHighlights;
+
+  /// The name on the first board of an ungrouped shelf ("All books").
+  final String? title;
+
+  /// The height the shelf is seen at. When given, the books are drawn slightly
+  /// larger or smaller so whole rows fit it. It should not follow short-lived
+  /// changes such as the keyboard, or the books would change size with them.
+  final double? fitHeight;
 
   /// The books to show when [groups] is null.
   final List<Book> books;
@@ -113,51 +175,199 @@ class _ShelfViewState extends State<ShelfView> {
   double? _packWidth;
   BookFace? _packFace;
   double? _packScale;
+  double? _packFit;
+  double? _packFirst;
 
-  /// `bookId -> audio length (ms)` for the books that have audio, rebuilt with
-  /// the packing. Both the packer (spine width) and each spine (badge) read it,
+  /// See [ShelfView.fitHeight].
+  double _fit = 1;
+
+  /// `bookId -> audio length (ms)` for the books that have audio. Both the packer (spine width) and each spine (badge) read it,
   /// so a book is measured the same way in both places.
   Map<String, int> _audioMs = const {};
+  Object? _audioGroups;
 
-  List<_Section> _pack(double rowWidth) {
+  void _readAudioLengths() {
+    if (identical(_audioGroups, widget.groups)) return;
+    _audioGroups = widget.groups;
+    _audioMs = {
+      for (final g in widget.groups ?? const <ShelfGroup>[])
+        for (final e in g.entries)
+          if (e.audioMs != null) e.book.id: e.audioMs!,
+    };
+  }
+
+  /// [firstRow] is the room on the first shelf, which is less than a whole one
+  /// when books in progress stand at its start.
+  List<_Section> _pack(double rowWidth, double firstRow) {
     final w = widget;
     if (_sections == null ||
         !identical(_packBooks, w.books) ||
         !identical(_packGroups, w.groups) ||
         _packWidth != rowWidth ||
+        _packFirst != firstRow ||
+        _packFit != _fit ||
         _packFace != w.bookFace ||
         _packScale != w.typography.clampedWidth) {
       final groups = w.groups;
-      _audioMs = {
-        for (final g in groups ?? const <ShelfGroup>[])
-          for (final e in g.entries)
-            if (e.audioMs != null) e.book.id: e.audioMs!,
-      };
       _sections = groups == null
-          ? [_Section(null, _packIntoRows(w.books, rowWidth))]
+          ? [_Section(null, _packIntoRows(w.books, rowWidth, firstRow))]
           : [
               for (final g in groups)
-                _Section(g, _packIntoRows([for (final e in g.entries) e.book], rowWidth)),
+                _Section(
+                  g,
+                  _packIntoRows(
+                    [for (final e in g.entries) e.book],
+                    rowWidth,
+                    g.headed ? rowWidth : firstRow,
+                  ),
+                ),
             ];
       _packBooks = w.books;
       _packGroups = groups;
       _packWidth = rowWidth;
+      _packFirst = firstRow;
+      _packFit = _fit;
       _packFace = w.bookFace;
       _packScale = w.typography.clampedWidth;
     }
     return _sections!;
   }
 
+  /// The runs at the start of the first shelf: what you are in the middle of,
+  /// then what came in last.
+  List<_Block> _leadBlocks(BuildContext context) {
+    final h = widget.highlights;
+    if (h == null || h.isEmpty) return const [];
+    final l10n = L10n.of(context);
+    final selecting = widget.selectionMode && widget.onToggleSelected != null;
+    Widget inProgress(Book book, ListeningEntry? listening) => _InProgressCover(
+          book: book,
+          listening: listening,
+          coverFile: widget.coverFileOf?.call(book),
+          scale: _fit,
+          selected: widget.selected.contains(book.id),
+          onLongPress: widget.onToggleSelected == null
+              ? null
+              : () => widget.onToggleSelected!(book),
+          onTap: (context, face) {
+            if (selecting) {
+              widget.onToggleSelected!(book);
+            } else if (listening != null && widget.onListen != null) {
+              widget.onListen!(book);
+            } else {
+              _openFromShelf(context, book, face, widget.detailBuilder);
+            }
+          },
+        );
+    final cover = _coverWidth * _fit;
+    // Only the first run carries the button that hides them all.
+    var dismiss = widget.onDismissHighlights;
+    VoidCallback? once() {
+      final d = dismiss;
+      dismiss = null;
+      return d;
+    }
+
+    return [
+      if (h.continueReading.isNotEmpty)
+        _Block(
+          label: l10n.headerContinueReading,
+          onDismiss: once(),
+          width: h.continueReading.length * (cover + _spineGap),
+          children: [
+            for (final b in h.continueReading) inProgress(b, null),
+          ],
+        ),
+      if (h.continueListening.isNotEmpty)
+        _Block(
+          label: l10n.headerContinueListening,
+          onDismiss: once(),
+          width: h.continueListening.length * (cover + _spineGap),
+          children: [
+            for (final e in h.continueListening) inProgress(e.book, e),
+          ],
+        ),
+      if (h.recentlyAdded.isNotEmpty)
+        _Block(
+          label: l10n.headerRecentlyAdded,
+          onDismiss: once(),
+          width: h.recentlyAdded
+              .fold(0, (sum, b) => sum + _widthOf(b) + _spineGap),
+          children: [for (final b in h.recentlyAdded) _bookOnShelf(b)],
+        ),
+    ];
+  }
+
+  Widget _bookOnShelf(Book book) => _ShelfBook(
+        book: book,
+        audioMs: _audioMs[book.id],
+        bookFace: widget.bookFace,
+        spineArt: widget.spineArt,
+        typography: widget.typography,
+        scale: _fit,
+        detailBuilder: widget.detailBuilder,
+        coverFile: widget.coverFileOf?.call(book),
+        selected: widget.selected.contains(book.id),
+        onToggleSelected: widget.onToggleSelected,
+        selectionMode: widget.selectionMode,
+      );
+
   @override
   Widget build(BuildContext context) {
+    final fitHeight = widget.fitHeight;
+    _fit = fitHeight == null ? 1 : shelfScaleFor(fitHeight);
+    _readAudioLengths();
     return LayoutBuilder(
       builder: (context, constraints) {
-        final rowWidth = constraints.maxWidth - 2 * _shelfPadding;
-        final sections = _pack(rowWidth);
-        final headed = sections.any((s) => s.group?.headed ?? false);
+        final padding = _shelfPaddingFor(constraints.maxWidth);
+        final rowWidth = constraints.maxWidth - 2 * padding;
+        final headed = widget.groups?.any((g) => g.headed) ?? false;
+        final lead = _leadBlocks(context);
+        final leadWidth =
+            lead.fold(0.0, (sum, b) => sum + b.width + _blockGap);
+        // The library carries on along the same shelf when there is a real run
+        // of it to put there; a phone starts it on the next one.
+        final shares = lead.isNotEmpty &&
+            !headed &&
+            rowWidth - leadWidth >= math.max(240, rowWidth * 0.3);
+        final sections = _pack(rowWidth, shares ? rowWidth - leadWidth : rowWidth);
+        final shelfLabel = headed || widget.title == null
+            ? null
+            : _BoardLabel(
+                widget.title!,
+                count: sections.fold<int>(
+                    0, (n, s) => n + s.rows.fold(0, (m, r) => m + r.length)),
+              );
+        final rows = EdgeInsets.symmetric(horizontal: padding);
         return CustomScrollView(
           slivers: [
-            SliverToBoxAdapter(child: SizedBox(height: headed ? 8 : 24)),
+            SliverToBoxAdapter(
+              child: SizedBox(
+                height: fitHeight != null ? 10 : (headed ? 8 : 24),
+              ),
+            ),
+            if (lead.isNotEmpty)
+              SliverToBoxAdapter(
+                child: _LeadShelf(
+                  padding: rows,
+                  scale: _fit,
+                  material: widget.material,
+                  blocks: [
+                    ...lead,
+                    if (shares)
+                      _Block(
+                        labelWidget: shelfLabel,
+                        width: rowWidth - leadWidth,
+                        children: [
+                          for (final book
+                              in sections.first.rows.firstOrNull ??
+                                  const <Book>[])
+                            _bookOnShelf(book),
+                        ],
+                      ),
+                  ],
+                ),
+              ),
             for (final section in sections)
               SliverMainAxisGroup(
                 slivers: [
@@ -172,26 +382,19 @@ class _ShelfViewState extends State<ShelfView> {
                     ),
                   if (!_collapsed.contains(section.group?.key ?? ''))
                     SliverPadding(
-                      padding: EdgeInsets.fromLTRB(
-                        _shelfPadding,
-                        headed ? 12 : 0,
-                        _shelfPadding,
-                        0,
-                      ),
+                      padding: rows + EdgeInsets.only(top: headed ? 12 : 0),
                       sliver: SliverList.builder(
-                        itemCount: section.rows.length,
+                        // The first row is already on the shelf above.
+                        itemCount: math.max(
+                            0, section.rows.length - (shares ? 1 : 0)),
                         itemBuilder: (context, i) => _ShelfRow(
-                          row: section.rows[i],
-                          audioMs: _audioMs,
-                          bookFace: widget.bookFace,
-                          spineArt: widget.spineArt,
+                          scale: _fit,
                           material: widget.material,
-                          typography: widget.typography,
-                          detailBuilder: widget.detailBuilder,
-                          coverFileOf: widget.coverFileOf,
-                          selected: widget.selected,
-                          onToggleSelected: widget.onToggleSelected,
-                          selectionMode: widget.selectionMode,
+                          label: i == 0 && !shares ? shelfLabel : null,
+                          children: [
+                            for (final book in section.rows[shares ? i + 1 : i])
+                              _bookOnShelf(book),
+                          ],
                         ),
                       ),
                     ),
@@ -205,17 +408,24 @@ class _ShelfViewState extends State<ShelfView> {
   }
 
   double _widthOf(Book book) => widget.bookFace == BookFace.cover
-      ? _coverWidth
+      ? _coverWidth * _fit
       // The same scale the spine itself is drawn at, or the packer would lay
       // out rows for a width the books no longer have.
-      : _spineWidth(book, _audioMs[book.id]) * widget.typography.clampedWidth;
+      : _spineWidth(book, _audioMs[book.id]) *
+          widget.typography.clampedWidth *
+          _fit;
 
-  List<List<Book>> _packIntoRows(List<Book> books, double rowWidth) {
+  List<List<Book>> _packIntoRows(
+    List<Book> books,
+    double rowWidth,
+    double firstRow,
+  ) {
     final rows = <List<Book>>[[]];
     var used = 0.0;
     for (final book in books) {
       final w = _widthOf(book);
-      if (rows.last.isNotEmpty && used + _spineGap + w > rowWidth) {
+      final room = rows.length == 1 ? firstRow : rowWidth;
+      if (rows.last.isNotEmpty && used + _spineGap + w > room) {
         rows.add([]);
         used = 0.0;
       }
@@ -236,121 +446,468 @@ double _spineWidth(Book book, int? audioMs) => SpineStyle.effectiveWidth(
       audioMs: audioMs,
     );
 
-class _ShelfRow extends StatelessWidget {
-  const _ShelfRow({
-    required this.row,
+/// Opens [book]'s page with the pull-out animation, starting from where [face]
+/// stands on the shelf ([bookContext] is its own context, to measure that).
+void _openFromShelf(
+  BuildContext bookContext,
+  Book book,
+  Widget face,
+  Widget Function(Book) detailBuilder,
+) {
+  // Drop the search field's focus before leaving. Flutter restores focus to
+  // whatever held it when a route pops, so opening a book while the keyboard
+  // was up brought the keyboard back on the way home — as if the shelf were
+  // asking you to type something.
+  FocusScope.of(bookContext).unfocus();
+  final box = bookContext.findRenderObject()! as RenderBox;
+  final rect = box.localToGlobal(Offset.zero) & box.size;
+  Navigator.of(bookContext).push(
+    BookOpenRoute(
+      bookRect: rect,
+      bookFace: face,
+      detailBuilder: (_) => detailBuilder(book),
+    ),
+  );
+}
+
+/// One book standing on a shelf, spine or cover out: tap to open, hold to tick.
+class _ShelfBook extends StatelessWidget {
+  const _ShelfBook({
+    required this.book,
     required this.audioMs,
     required this.bookFace,
     required this.spineArt,
-    required this.material,
     required this.typography,
+    required this.scale,
     required this.detailBuilder,
-    required this.coverFileOf,
+    required this.coverFile,
     required this.selected,
     required this.onToggleSelected,
     required this.selectionMode,
   });
 
-  final List<Book> row;
-
-  /// Which books have audio, and how long; see `_ShelfViewState._audioMs`.
-  final Map<String, int> audioMs;
-  final Set<String> selected;
-  final void Function(Book)? onToggleSelected;
-  final bool selectionMode;
+  final Book book;
+  final int? audioMs;
   final BookFace bookFace;
   final SpineArt spineArt;
-  final ShelfMaterial material;
   final SpineTypography typography;
+  final double scale;
   final Widget Function(Book) detailBuilder;
-  final File? Function(Book)? coverFileOf;
+  final File? coverFile;
+  final bool selected;
+  final void Function(Book)? onToggleSelected;
+  final bool selectionMode;
 
-  void _openBook(BuildContext bookContext, Book book, Widget face) {
-    // Drop the search field's focus before leaving. Flutter restores focus to
-    // whatever held it when a route pops, so opening a book while the keyboard
-    // was up brought the keyboard back on the way home — as if the shelf were
-    // asking you to type something.
-    FocusScope.of(bookContext).unfocus();
-    final box = bookContext.findRenderObject()! as RenderBox;
-    final rect = box.localToGlobal(Offset.zero) & box.size;
-    Navigator.of(bookContext).push(
-      BookOpenRoute(
-        bookRect: rect,
-        bookFace: face,
-        detailBuilder: (_) => detailBuilder(book),
+  @override
+  Widget build(BuildContext context) {
+    final toggle = onToggleSelected;
+    Widget face({
+      VoidCallback? onTap,
+      VoidCallback? onLongPress,
+      bool ticked = false,
+    }) =>
+        bookFace == BookFace.cover
+            ? BookCover(
+                book: book,
+                coverFile: coverFile,
+                audio: audioMs != null,
+                scale: scale,
+                onTap: onTap,
+                onLongPress: onLongPress,
+                selected: ticked,
+              )
+            : BookSpine(
+                book: book,
+                coverFile: coverFile,
+                audioMs: audioMs,
+                spineArt: spineArt,
+                typography: typography,
+                scale: scale,
+                onTap: onTap,
+                onLongPress: onLongPress,
+                selected: ticked,
+              );
+    return face(
+      // In selection mode a tap ticks; otherwise it opens the book, as it
+      // always has. The pull-out animation is handed the *unticked* face, so a
+      // book doesn't fly off the shelf wearing a checkmark.
+      onTap: selectionMode && toggle != null
+          ? () => toggle(book)
+          : () => _openFromShelf(context, book, face(), detailBuilder),
+      onLongPress: toggle == null ? null : () => toggle(book),
+      ticked: selected,
+    );
+  }
+}
+
+/// A run of books at the start of the first shelf, with its name on the board.
+class _Block {
+  const _Block({
+    required this.width,
+    required this.children,
+    this.label,
+    this.labelWidget,
+    this.onDismiss,
+  });
+
+  final double width;
+  final List<Widget> children;
+  final String? label;
+  final Widget? labelWidget;
+  final VoidCallback? onDismiss;
+}
+
+/// The first shelf: several runs side by side on one board. Scrolls sideways
+/// where they don't all fit, which is on phones.
+class _LeadShelf extends StatelessWidget {
+  const _LeadShelf({
+    required this.blocks,
+    required this.padding,
+    required this.scale,
+    required this.material,
+  });
+
+  final List<_Block> blocks;
+  final EdgeInsets padding;
+  final double scale;
+  final ShelfMaterial material;
+
+  @override
+  Widget build(BuildContext context) {
+    final area = _bookAreaHeight * scale;
+    final board = _boardHeightFor(context, labelled: true);
+    return Stack(
+      children: [
+        Positioned(
+          top: area,
+          left: padding.left,
+          right: padding.right,
+          height: board,
+          child: _Board(material: material),
+        ),
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          padding: padding,
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              for (final (i, block) in blocks.indexed)
+                SizedBox(
+                  width: block.width + (i == blocks.length - 1 ? 0 : _blockGap),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      SizedBox(
+                        height: area,
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: [
+                            for (final book in block.children)
+                              Padding(
+                                padding:
+                                    const EdgeInsets.only(right: _spineGap),
+                                child: book,
+                              ),
+                          ],
+                        ),
+                      ),
+                      SizedBox(
+                        height: board + _rowGap,
+                        child: _labelOf(context, block, board),
+                      ),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _labelOf(BuildContext context, _Block block, double board) {
+    final label = block.labelWidget ??
+        _BoardLabel(block.label ?? '', dismissible: block.onDismiss != null);
+    final onBoard = Align(
+      alignment: Alignment.topLeft,
+      child: Container(
+        height: board,
+        padding: const EdgeInsets.symmetric(horizontal: 6),
+        alignment: Alignment.centerLeft,
+        child: _OnBoard(material: material, child: label),
+      ),
+    );
+    final dismiss = block.onDismiss;
+    if (dismiss == null) return onBoard;
+    // The whole name is the button, and so is the gap below the board: the
+    // cross alone would be far too small to hit.
+    return Semantics(
+      button: true,
+      label: [block.label!, L10n.of(context).headerHideForNow].join(', '),
+      excludeSemantics: true,
+      child: Tooltip(
+        message: L10n.of(context).headerHideForNow,
+        child: InkWell(onTap: dismiss, child: onBoard),
       ),
     );
   }
+}
+
+/// Height of a board, which grows with the text when it carries a name.
+double _boardHeightFor(BuildContext context, {required bool labelled}) =>
+    labelled
+        ? math.max(_labelBoardHeight,
+            MediaQuery.textScalerOf(context).scale(13) * 1.4 + 4)
+        : _boardHeight;
+
+class _Board extends StatelessWidget {
+  const _Board({required this.material, this.child});
+
+  final ShelfMaterial material;
+  final Widget? child;
+
+  @override
+  Widget build(BuildContext context) => Container(
+        decoration:
+            shelfBoardDecoration(material, Theme.of(context).brightness),
+        child: child == null
+            ? null
+            : Align(
+                alignment: Alignment.centerLeft,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                  child: _OnBoard(material: material, child: child!),
+                ),
+              ),
+      );
+}
+
+/// Dark or light text, whichever reads better on this board's material.
+class _OnBoard extends StatelessWidget {
+  const _OnBoard({required this.material, required this.child});
+
+  final ShelfMaterial material;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    // Glass shows the wall through it, so judge the two together.
+    final face = Color.alphaBlend(
+      material.colorFor(theme.brightness),
+      theme.colorScheme.surface,
+    );
+    final colour = face.computeLuminance() > 0.179
+        ? const Color(0xFF1A120B)
+        : const Color(0xFFF6EFE2);
+    return IconTheme.merge(
+      data: IconThemeData(color: colour, size: 15),
+      child: DefaultTextStyle.merge(
+        style: theme.textTheme.labelMedium!.copyWith(
+          color: colour,
+          fontSize: 13,
+        ),
+        child: child,
+      ),
+    );
+  }
+}
+
+/// What a board says: the name of the run standing on it, and how many books.
+class _BoardLabel extends StatelessWidget {
+  const _BoardLabel(this.name, {this.count, this.dismissible = false});
+
+  final String name;
+  final int? count;
+  final bool dismissible;
+
+  @override
+  Widget build(BuildContext context) => Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Flexible(
+            child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis),
+          ),
+          if (count != null) ...[
+            const SizedBox(width: 8),
+            Text(
+              '$count', // i18n-ignore
+              style: const TextStyle(fontWeight: FontWeight.w400),
+            ),
+          ],
+          if (dismissible) ...[
+            const SizedBox(width: 6),
+            const Icon(Icons.close),
+          ],
+        ],
+      );
+}
+
+/// A row of books and the board under it.
+class _ShelfRow extends StatelessWidget {
+  const _ShelfRow({
+    required this.children,
+    required this.scale,
+    required this.material,
+    this.label,
+  });
+
+  final List<Widget> children;
+  final double scale;
+  final ShelfMaterial material;
+  final Widget? label;
 
   @override
   Widget build(BuildContext context) {
     return Column(
       children: [
         SizedBox(
-          height: _bookAreaHeight,
+          height: _bookAreaHeight * scale,
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
-              for (final book in row)
+              for (final book in children)
                 Padding(
                   padding: const EdgeInsets.only(right: _spineGap),
-                  // Builder gives each book its own context so we can measure
-                  // where it sits — the pull-out animation starts from that
-                  // exact spot on the shelf.
-                  child: Builder(
-                    builder: (bookContext) {
-                      final coverFile = coverFileOf?.call(book);
-                      final toggle = onToggleSelected;
-                      final isSelected = selected.contains(book.id);
-                      Widget face({
-                        VoidCallback? onTap,
-                        VoidCallback? onLongPress,
-                        bool ticked = false,
-                      }) => bookFace == BookFace.cover
-                          ? BookCover(
-                              book: book,
-                              coverFile: coverFile,
-                              audio: audioMs.containsKey(book.id),
-                              onTap: onTap,
-                              onLongPress: onLongPress,
-                              selected: ticked,
-                            )
-                          : BookSpine(
-                              book: book,
-                              coverFile: coverFile,
-                              audioMs: audioMs[book.id],
-                              spineArt: spineArt,
-                              typography: typography,
-                              onTap: onTap,
-                              onLongPress: onLongPress,
-                              selected: ticked,
-                            );
-                      return face(
-                        // In selection mode a tap ticks; otherwise it opens the
-                        // book, as it always has. The pull-out animation is
-                        // handed the *unticked* face, so a book doesn't fly off
-                        // the shelf wearing a checkmark.
-                        onTap: selectionMode && toggle != null
-                            ? () => toggle(book)
-                            : () => _openBook(bookContext, book, face()),
-                        onLongPress: toggle == null ? null : () => toggle(book),
-                        ticked: isSelected,
-                      );
-                    },
-                  ),
+                  child: book,
                 ),
             ],
           ),
         ),
-        Container(
-          height: _boardHeight,
-          decoration: shelfBoardDecoration(
-            material,
-            Theme.of(context).brightness,
+        SizedBox(
+          height: _boardHeightFor(context, labelled: label != null),
+          width: double.infinity,
+          child: _Board(material: material, child: label),
+        ),
+        const SizedBox(height: _rowGap),
+      ],
+    );
+  }
+}
+
+/// A book you are in the middle of, cover out, with how far you are along its
+/// foot. The headphones mark one you are listening to.
+class _InProgressCover extends StatelessWidget {
+  const _InProgressCover({
+    required this.book,
+    required this.listening,
+    required this.coverFile,
+    required this.scale,
+    required this.selected,
+    required this.onTap,
+    required this.onLongPress,
+  });
+
+  final Book book;
+  final ListeningEntry? listening;
+  final File? coverFile;
+  final double scale;
+  final bool selected;
+
+  /// Given this widget's own context and an unticked copy of the cover, for the
+  /// pull-out animation.
+  final void Function(BuildContext context, Widget face) onTap;
+  final VoidCallback? onLongPress;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = L10n.of(context);
+    final theme = Theme.of(context);
+    final listen = listening;
+    final progress = listen == null
+        ? (book.readingProgress ?? 0).clamp(0.0, 1.0)
+        : listenFraction(book, listen.audioMs);
+    final place = listen != null
+        ? formatAudioTime(Duration(
+            milliseconds: ((book.listenPosition ?? 0) * 1000).round()))
+        : book.lastReadPage == null
+            ? null
+            : l10n.annotationsPage(book.lastReadPage!);
+    final percent = progress == null ? null : l10n.formatPercent(progress);
+    final small = theme.textTheme.labelMedium!.copyWith(
+      color: theme.colorScheme.onSurface,
+    );
+    final face = SizedBox(
+      width: _coverWidth * scale,
+      height: _bookAreaHeight * scale,
+      child: ClipRRect(
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(4)),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(
+              child: CoverFace(
+                book: book,
+                coverFile: coverFile,
+                audio: listen != null,
+              ),
+            ),
+            ColoredBox(
+              color: theme.colorScheme.surfaceContainerLow,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(7, 6, 7, 6),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      book.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: small.copyWith(fontWeight: FontWeight.w600),
+                    ),
+                    const SizedBox(height: 2),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            place ?? '',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: small,
+                          ),
+                        ),
+                        if (percent != null) ...[
+                          const SizedBox(width: 6),
+                          Text(percent, style: small),
+                        ],
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            LinearProgressIndicator(value: progress ?? 0, minHeight: 4),
+          ],
+        ),
+      ),
+    );
+    return Semantics(
+      label: [
+        bookSemanticLabel(book.title, book.subtitle),
+        ?place,
+        ?percent,
+      ].join(', '),
+      button: true,
+      selected: selected,
+      excludeSemantics: true,
+      onTap: () => onTap(context, face),
+      child: InkWell(
+        onTap: () => onTap(context, face),
+        onLongPress: onLongPress,
+        onSecondaryTap: onLongPress,
+        child: Tooltip(
+          message: book.title,
+          waitDuration: const Duration(milliseconds: 600),
+          triggerMode: onLongPress != null
+              ? TooltipTriggerMode.manual
+              : TooltipTriggerMode.longPress,
+          child: SizedBox(
+            width: _coverWidth * scale,
+            height: _bookAreaHeight * scale,
+            child: SelectedBookOverlay(selected: selected, child: face),
           ),
         ),
-        const SizedBox(height: 26),
-      ],
+      ),
     );
   }
 }
@@ -424,7 +981,11 @@ class BookSpine extends StatelessWidget {
     this.spineArt = SpineArt.coverSlice,
     this.typography = SpineTypography.normal,
     this.audioMs,
+    this.scale = 1,
   });
+
+  /// Draws the whole spine larger or smaller; see [shelfScaleFor].
+  final double scale;
 
   final Book book;
   final VoidCallback? onTap;
@@ -488,8 +1049,9 @@ class BookSpine extends StatelessWidget {
                   pageCount: book.pageCount,
                   audioMs: audioMs,
                 ) *
-                typography.clampedWidth,
-            height: _bookAreaHeight * style.heightFactor,
+                typography.clampedWidth *
+                scale,
+            height: _bookAreaHeight * style.heightFactor * scale,
             child: SelectedBookOverlay(
               selected: selected,
               child: Stack(
@@ -500,7 +1062,7 @@ class BookSpine extends StatelessWidget {
                       coverFile: coverFile,
                       style: style,
                       spineArt: spineArt,
-                      titleScale: typography.clampedTitle,
+                      titleScale: typography.clampedTitle * scale,
                       audio: audioMs != null,
                     ),
                   ),
@@ -881,7 +1443,11 @@ class BookCover extends StatelessWidget {
     this.selected = false,
     this.coverFile,
     this.audio = false,
+    this.scale = 1,
   });
+
+  /// Draws the whole cover larger or smaller; see [shelfScaleFor].
+  final double scale;
 
   final Book book;
   final VoidCallback? onTap;
@@ -896,19 +1462,6 @@ class BookCover extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final cover = coverFile;
-    final dpr = MediaQuery.devicePixelRatioOf(context);
-    final Widget art = cover != null
-        ? Image(
-            image: CoverImage(
-              cover,
-              height: (_bookAreaHeight * dpr).round(),
-              version: coverVersionOf(book),
-            ),
-            fit: BoxFit.cover,
-            errorBuilder: (_, _, _) => _generatedCover(),
-          )
-        : _generatedCover();
     final label = bookSemanticLabel(book.title, book.subtitle);
     return Semantics(
       // Looked up only for audio: most covers need no localisation here.
@@ -934,35 +1487,70 @@ class BookCover extends StatelessWidget {
               ? TooltipTriggerMode.manual
               : TooltipTriggerMode.longPress,
           child: SizedBox(
-            width: _coverWidth,
-            height: _bookAreaHeight,
+            width: _coverWidth * scale,
+            height: _bookAreaHeight * scale,
             child: SelectedBookOverlay(
               selected: selected,
               child: ClipRRect(
-              borderRadius: BorderRadius.circular(4),
-              // The badge sits over the artwork, so it is inside the clip.
-              // Non-null path means "has a cover"; decode below full res but by
-              // the box *height* (a 2:3 cover in this taller box is height-driven,
-              // so a width budget would leave it soft). Fall back to a generated
-              // cover if the file is missing. No filesystem call in build.
-              child: audio
-                  ? Stack(
-                      fit: StackFit.expand,
-                      children: [
-                        art,
-                        const Positioned(
-                          right: 5,
-                          bottom: 5,
-                          child: AudioBadge(),
-                        ),
-                      ],
-                    )
-                  : art,
+                borderRadius: BorderRadius.circular(4),
+                child: CoverFace(
+                  book: book,
+                  coverFile: coverFile,
+                  audio: audio,
+                ),
               ),
             ),
           ),
         ),
       ),
+    );
+  }
+}
+
+/// A book's front cover alone, filling its parent: the picture if there is one,
+/// otherwise a cover made from its spine colours.
+class CoverFace extends StatelessWidget {
+  const CoverFace({
+    super.key,
+    required this.book,
+    this.coverFile,
+    this.audio = false,
+  });
+
+  final Book book;
+  final File? coverFile;
+
+  /// Draws the headphones badge in a corner.
+  final bool audio;
+
+  @override
+  Widget build(BuildContext context) {
+    final cover = coverFile;
+    final dpr = MediaQuery.devicePixelRatioOf(context);
+    // A non-null path means "has a cover"; no filesystem call in build. If the
+    // file is missing, errorBuilder falls back to the generated one.
+    final Widget art = cover != null
+        ? Image(
+            image: CoverImage(
+              cover,
+              // By height and not width: a 2:3 cover in a taller box is
+              // height-driven, so a width budget would leave it soft. For the
+              // largest size a cover is drawn at (shelfScaleFor), so that
+              // resizing the window doesn't decode every cover again.
+              height: (_bookAreaHeight * maxShelfScale * dpr).round(),
+              version: coverVersionOf(book),
+            ),
+            fit: BoxFit.cover,
+            errorBuilder: (_, _, _) => _generatedCover(),
+          )
+        : _generatedCover();
+    if (!audio) return art;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        art,
+        const Positioned(right: 5, bottom: 5, child: AudioBadge()),
+      ],
     );
   }
 
