@@ -175,6 +175,50 @@ class AnnotationTile extends StatelessWidget {
     return '';
   }
 
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final l10n = L10n.of(context);
+    final locator = AnnotationLocator.decode(annotation.locator);
+    final quote = annotation.quotedText;
+    final note = annotation.note;
+    return ListTile(
+      leading: Icon(_icon,
+          color: annotation.color == null ? null : Color(annotation.color!)),
+      title: Text(
+        quote ?? note ?? _where(l10n),
+        maxLines: 3,
+        overflow: TextOverflow.ellipsis,
+        style: quote != null
+            ? theme.textTheme.bodyMedium
+                ?.copyWith(fontStyle: FontStyle.italic)
+            : theme.textTheme.bodyMedium,
+      ),
+      subtitle: Text([
+        _where(l10n),
+        if (quote != null && note != null && note.isNotEmpty) note,
+      ].where((s) => s.isNotEmpty).join(' · '),
+          maxLines: 2, overflow: TextOverflow.ellipsis),
+      onTap: locator == null || onJump == null
+          ? null
+          : () => onJump!(locator),
+      trailing: AnnotationMenu(annotation: annotation, store: store),
+    );
+  }
+}
+
+/// Edit note, copy, delete: the ⋮ menu of one annotation, here and on the
+/// book's own page.
+class AnnotationMenu extends StatelessWidget {
+  const AnnotationMenu({
+    super.key,
+    required this.annotation,
+    required this.store,
+  });
+
+  final Annotation annotation;
+  final AnnotationStore store;
+
   Future<void> _editNote(BuildContext context) async {
     final controller = TextEditingController(text: annotation.note ?? '');
     final l10n = L10n.of(context);
@@ -210,51 +254,28 @@ class AnnotationTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     final l10n = L10n.of(context);
-    final locator = AnnotationLocator.decode(annotation.locator);
     final quote = annotation.quotedText;
     final note = annotation.note;
-    return ListTile(
-      leading: Icon(_icon,
-          color: annotation.color == null ? null : Color(annotation.color!)),
-      title: Text(
-        quote ?? note ?? _where(l10n),
-        maxLines: 3,
-        overflow: TextOverflow.ellipsis,
-        style: quote != null
-            ? theme.textTheme.bodyMedium
-                ?.copyWith(fontStyle: FontStyle.italic)
-            : theme.textTheme.bodyMedium,
-      ),
-      subtitle: Text([
-        _where(l10n),
-        if (quote != null && note != null && note.isNotEmpty) note,
-      ].where((s) => s.isNotEmpty).join(' · '),
-          maxLines: 2, overflow: TextOverflow.ellipsis),
-      onTap: locator == null || onJump == null
-          ? null
-          : () => onJump!(locator),
-      trailing: PopupMenuButton<String>(
-        onSelected: (choice) async {
-          switch (choice) {
-            case 'note':
-              await _editNote(context);
-            case 'copy':
-              await Clipboard.setData(ClipboardData(
-                text: [quote, note].whereType<String>().join('\n\n'),
-              ));
-            case 'delete':
-              await store.delete(annotation.id);
-          }
-        },
-        itemBuilder: (context) => [
-          PopupMenuItem(value: 'note', child: Text(l10n.annotationsEditNote)),
-          if (quote != null || note != null)
-            PopupMenuItem(value: 'copy', child: Text(l10n.annotationsCopyText)),
-          PopupMenuItem(value: 'delete', child: Text(l10n.delete)),
-        ],
-      ),
+    return PopupMenuButton<String>(
+      onSelected: (choice) async {
+        switch (choice) {
+          case 'note':
+            await _editNote(context);
+          case 'copy':
+            await Clipboard.setData(ClipboardData(
+              text: [quote, note].whereType<String>().join('\n\n'),
+            ));
+          case 'delete':
+            await store.delete(annotation.id);
+        }
+      },
+      itemBuilder: (context) => [
+        PopupMenuItem(value: 'note', child: Text(l10n.annotationsEditNote)),
+        if (quote != null || note != null)
+          PopupMenuItem(value: 'copy', child: Text(l10n.annotationsCopyText)),
+        PopupMenuItem(value: 'delete', child: Text(l10n.delete)),
+      ],
     );
   }
 }

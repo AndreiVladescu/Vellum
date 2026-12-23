@@ -11,8 +11,12 @@ import '../reader/epub_reader_page.dart';
 import '../reader/reader_page.dart';
 import '../l10n/gen/app_localizations.dart';
 
-/// The primary Read / Resume-reading action for a book's digital files.
-/// Opens the PDF reader when the book has a PDF, else the EPUB reader.
+/// The primary Read / Resume action for a book's digital files, with "open in
+/// another app" beside it. Opens the PDF reader when the book has a PDF, else
+/// the EPUB reader.
+///
+/// The label is one word, for the bottom bar; where the reader is in the book,
+/// or why there is nothing to open, is the tooltip.
 class ReadButton extends StatelessWidget {
   const ReadButton({super.key, required this.book, required this.repository});
 
@@ -164,23 +168,37 @@ class ReadButton extends StatelessWidget {
     ));
   }
 
+  /// What the button says; the bottom bar measures it to see what fits.
+  static String labelFor(Book book, L10n l10n) =>
+      _underWay(book) ? l10n.readResume : l10n.readRead;
+
+  /// Started and not finished. A finished book keeps its position, but going
+  /// back to it is reading it again rather than resuming.
+  static bool _underWay(Book book) =>
+      book.readingProgress != null &&
+      ReadingStatus.parse(book.status) != ReadingStatus.finished;
+
   @override
   Widget build(BuildContext context) {
     return StreamBuilder<List<BookFile>>(
       stream: repository.watchFilesOf(book.id),
       builder: (context, snapshot) {
         final files = snapshot.data ?? const <BookFile>[];
-        final pdf = files.where((f) => f.format == 'pdf').firstOrNull;
-        final epub = files.where((f) => f.format == 'epub').firstOrNull;
         final started = book.readingProgress != null;
         // The saved position counts PDF pages or EPUB chapters, depending on
         // which reader this book opens into.
         final unit = readingUnitForFormats([for (final f in files) f.format]);
         final l10n = L10n.of(context);
-        final label = !started
-            ? l10n.readRead
-            : l10n.readResumeLabel((book.readingProgress! * 100).round(), unit,
-                book.lastReadPage ?? 0);
+        final hint = files.isEmpty
+            ? l10n.readNoDigitalCopy
+            : started
+                ? l10n.readResumeLabel((book.readingProgress! * 100).round(),
+                    unit, book.lastReadPage ?? 0)
+                : null;
+        final read = _read(context,
+            files: files,
+            label: labelFor(book, l10n),
+            started: _underWay(book));
         // A Wrap, not a Row: at a large text scale the two buttons together
         // are wider than a phone, so the second drops onto its own line.
         return Wrap(
@@ -188,8 +206,8 @@ class ReadButton extends StatelessWidget {
           runSpacing: 8,
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
-            _read(context, files: files, pdf: pdf, epub: epub, unit: unit,
-                label: label),
+            if (read != null)
+              hint == null ? read : Tooltip(message: hint, child: read),
             if (files.isNotEmpty)
               _OpenExternally(files: files, repository: repository),
           ],
@@ -198,15 +216,13 @@ class ReadButton extends StatelessWidget {
     );
   }
 
-  Widget _read(
+  /// Null for an audiobook with no text.
+  Widget? _read(
     BuildContext context, {
     required List<BookFile> files,
-    required BookFile? pdf,
-    required BookFile? epub,
-    required String unit,
     required String label,
+    required bool started,
   }) {
-    final started = book.readingProgress != null;
     final readable = [
       for (final file in files)
         if (file.format == 'pdf' || file.format == 'epub') file,
@@ -214,7 +230,7 @@ class ReadButton extends StatelessWidget {
     // An audiobook with no text: the Listen button beside this is the action,
     // and a greyed-out "Read" would only say the book is missing something.
     if (readable.isEmpty && files.any((f) => isAudioFormat(f.format))) {
-      return const SizedBox.shrink();
+      return null;
     }
     // One readable file is a button. Several is a choice — and it has to be
     // offered, because before this the PDF simply won and the EPUB could not
@@ -234,8 +250,7 @@ class ReadButton extends StatelessWidget {
           ? null
           : () => _openFile(context, readable.single),
       icon: Icon(started ? Icons.play_arrow : Icons.menu_book),
-      label: Text(
-          files.isEmpty ? L10n.of(context).readNoDigitalCopy : label),
+      label: Text(label),
     );
   }
 }
@@ -363,8 +378,9 @@ class _OpenExternally extends StatelessWidget {
       );
 
   @override
-  Widget build(BuildContext context) => IconButton.filledTonal(
-        icon: const Icon(Icons.open_in_new),
+  Widget build(BuildContext context) => IconButton(
+        icon: const Icon(Icons.open_in_new, size: 20),
+        color: Theme.of(context).colorScheme.onSurface,
         tooltip: L10n.of(context).readOpenElsewhere,
         onPressed: () => _open(context),
       );

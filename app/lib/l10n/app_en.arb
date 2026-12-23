@@ -16,6 +16,61 @@
     "description": "The chip selecting every book rather than one shelf."
   },
 
+  "shelfAllBooks": "All books",
+  "@shelfAllBooks": {
+    "description": "Name of the whole library in the shelf menu and on the first shelf board."
+  },
+
+  "shelfMenuTooltip": "Choose a shelf",
+  "@shelfMenuTooltip": {
+    "description": "Tooltip of the button that opens the list of shelves."
+  },
+
+  "shelfOptions": "Shelf options",
+  "@shelfOptions": {
+    "description": "Tooltip of the button beside a shelf's name that renames, shares or deletes it."
+  },
+
+  "barStatus": "Status",
+  "@barStatus": {
+    "description": "Short label of the reading-status filter in the bottom bar, when no status is chosen."
+  },
+
+  "barGenre": "Genre",
+  "@barGenre": {
+    "description": "Short label of the genre filter in the bottom bar, when no genre is chosen."
+  },
+
+  "barGenreAndAudio": "Genre and audiobooks",
+  "@barGenreAndAudio": {
+    "description": "Tooltip of the phone's combined genre and audiobook filter."
+  },
+
+  "barSortAndGroup": "Sort and group",
+  "@barSortAndGroup": {
+    "description": "Tooltip of the phone's combined sort and group menu."
+  },
+
+  "barNotGrouped": "Not grouped",
+  "@barNotGrouped": {
+    "description": "Label of the group-by button when the shelf is not grouped."
+  },
+
+  "barAdd": "Add",
+  "@barAdd": {
+    "description": "Short label of the Add book button on a phone."
+  },
+
+  "barScan": "Scan",
+  "@barScan": {
+    "description": "Short label of the button that scans a book's barcode."
+  },
+
+  "barCloseSearch": "Close search",
+  "@barCloseSearch": {
+    "description": "Tooltip of the button that closes the search field on a phone and clears it."
+  },
+
   "shelfNew": "New shelf",
   "@shelfNew": {
     "description": "Chip that creates a new custom shelf."
@@ -1222,6 +1277,21 @@
     "description": "Tooltip: open the lend/return sheet."
   },
 
+  "detailBackToShelf": "Back to shelf",
+  "@detailBackToShelf": {
+    "description": "Tooltip of the button that closes a book's page and shows the shelf again."
+  },
+
+  "detailSyncOnLabel": "Syncing",
+  "@detailSyncOnLabel": {
+    "description": "Short label on a book's bottom bar while the book syncs with the server. Tapping it stops that."
+  },
+
+  "detailSyncOffLabel": "Not syncing",
+  "@detailSyncOffLabel": {
+    "description": "Short label on a book's bottom bar while the book is kept on this device only. Tapping it starts syncing again."
+  },
+
   "detailSyncOffTooltip": "Not syncing — this device only",
   "@detailSyncOffTooltip": {
     "description": "Tooltip of the sync toggle when the book is excluded from sync."
@@ -1268,29 +1338,39 @@
     }
   },
 
-  "detailIsbn": "ISBN {isbn}",
-  "@detailIsbn": {
-    "description": "ISBN line on the book page.",
-    "placeholders": {
-      "isbn": {
-        "type": "String"
-      }
-    }
+  "detailPublishedLabel": "Published",
+  "@detailPublishedLabel": {
+    "description": "Label on the book page; the year the book was published stands beside it."
   },
 
-  "detailAddedBy": "Added by {name}",
-  "@detailAddedBy": {
-    "description": "Who added the book to a shared library.",
-    "placeholders": {
-      "name": {
-        "type": "String"
-      }
-    }
+  "detailPublisherLabel": "Publisher",
+  "@detailPublisherLabel": {
+    "description": "Label on the book page; the publisher's name stands beside it."
+  },
+
+  "detailPagesLabel": "Pages",
+  "@detailPagesLabel": {
+    "description": "Label on the book page; the number of pages stands beside it."
+  },
+
+  "detailIsbnLabel": "ISBN",
+  "@detailIsbnLabel": {
+    "description": "Label on the book page; the ISBN stands beside it."
+  },
+
+  "detailAddedByLabel": "Added by",
+  "@detailAddedByLabel": {
+    "description": "Label on the book page of a shared library; the name of who added the book stands beside it."
+  },
+
+  "detailShowAll": "Show all of it",
+  "@detailShowAll": {
+    "description": "Button under a book description that was cut short: opens the whole text."
   },
 
   "detailAbout": "About",
   "@detailAbout": {
-    "description": "Heading above the book description."
+    "description": "Title of the dialog that shows a whole book description."
   },
 
   "detailTrashTitle": "Move “{title}” to the trash?",
@@ -1340,6 +1420,22 @@
     }
   },
 
+  "detailProgress": "{percent}% read, {unit, select, chapter{chapter} other{page}} {number}",
+  "@detailProgress": {
+    "description": "Beside the reading status: how far into the book the reader is.",
+    "placeholders": {
+      "percent": {
+        "type": "int"
+      },
+      "unit": {
+        "type": "String"
+      },
+      "number": {
+        "type": "int"
+      }
+    }
+  },
+
   "detailFinishedOn": "Finished {date}",
   "@detailFinishedOn": {
     "description": "Line under the status: the date the book was finished.",
@@ -1350,7 +1446,7 @@
     }
   },
 
-  "detailFinishedOnTimes": "Finished {date} · read {count, plural, other{{count} times}}",
+  "detailFinishedOnTimes": "Finished {date}, read {count, plural, other{{count} times}}",
   "@detailFinishedOnTimes": {
     "description": "Same line when the book has been read more than once.",
     "placeholders": {
@@ -1409,7 +1505,7 @@
     "description": "Button on the book page when it has no series."
   },
 
-  "seriesPosition": "{series} · book {index} of {owned} you own",
+  "seriesPosition": "{series}, book {index} of {owned} you own",
   "@seriesPosition": {
     "description": "Where a book sits in its series; index is the volume number as written.",
     "placeholders": {
@@ -1600,7 +1696,7 @@
     "description": "Heading of the personal notes box on the book page."
   },
 
-  "notesPrivate": "Private to this device — never shared with a server.",
+  "notesPrivate": "Only you can see these, even in a shared library.",
   "@notesPrivate": {
     "description": "Reassurance under the My notes heading."
   },
@@ -1724,7 +1820,12 @@
     "description": "Main button on the book page when the book has not been started."
   },
 
-  "readResumeLabel": "Resume reading · {percent}% ({unit, select, chapter{chapter} other{page}} {number})",
+  "readResume": "Resume",
+  "@readResume": {
+    "description": "Button that opens the book where it was left. How far that is stands beside the reading status."
+  },
+
+  "readResumeLabel": "Resume reading, {percent}% ({unit, select, chapter{chapter} other{page}} {number})",
   "@readResumeLabel": {
     "description": "Main button when the book is in progress.",
     "placeholders": {
@@ -3643,6 +3744,16 @@
     "description": "Tooltip of the app bar button that deletes recorded reading sessions."
   },
 
+  "insightsClearHistory": "Clear history",
+  "@insightsClearHistory": {
+    "description": "Bottom bar button on the insights page that deletes recorded reading sessions."
+  },
+
+  "insightsBackToShelf": "Back to shelf",
+  "@insightsBackToShelf": {
+    "description": "Tooltip of the back button on the insights page."
+  },
+
   "insightsClearTitle": "Clear reading history?",
   "@insightsClearTitle": {
     "description": "Confirmation dialog title."
@@ -3671,7 +3782,7 @@
     "description": "Empty state heading."
   },
 
-  "insightsEmptyBody": "Read a few pages and this fills in. Everything here stays on this device.",
+  "insightsEmptyBody": "Read a few pages and this fills in. Only you can see it.",
   "@insightsEmptyBody": {
     "description": "Empty state text."
   },
@@ -3798,6 +3909,15 @@
     }
   },
 
+  "insightsBestDayInline": "{best}, {date}",
+  "@insightsBestDayInline": {
+    "description": "The personal-best day on one line: the page count sentence, then the date.",
+    "placeholders": {
+      "best": {"type": "String"},
+      "date": {"type": "String"}
+    }
+  },
+
   "insightsPagesADay": "Pages a day (last 30)",
   "@insightsPagesADay": {
     "description": "Chart title."
@@ -3853,12 +3973,17 @@
     "description": "List title: finished books per genre."
   },
 
+  "insightsWhatYouFinishSub": "Books finished, by genre",
+  "@insightsWhatYouFinishSub": {
+    "description": "Under the list title: what the genre figures count."
+  },
+
   "insightsPaperOrScreen": "On paper or on screen",
   "@insightsPaperOrScreen": {
     "description": "List title: finished books per format."
   },
 
-  "insightsLocalOnly": "Reading history never leaves this device and is not synced.",
+  "insightsLocalOnly": "Only you can see this. It syncs if you connect a server.",
   "@insightsLocalOnly": {
     "description": "Footnote on the insights page."
   },
@@ -5484,6 +5609,16 @@
   "@annotationsChapter": {
     "description": "Where an annotation is.",
     "placeholders": {
+      "number": {"type": "int"}
+    }
+  },
+
+  "annotationsKindAt": "{kind}, {unit, select, chapter{chapter} other{page}} {number}",
+  "@annotationsKindAt": {
+    "description": "What an annotation is and where, on the book page: \"Highlight, page 351\".",
+    "placeholders": {
+      "kind": {"type": "String"},
+      "unit": {"type": "String"},
       "number": {"type": "int"}
     }
   },
@@ -10672,13 +10807,13 @@
   "formatsAudiobook": "Audiobook",
   "@formatsAudiobook": {"description": "The row for a book's audio parts in the Digital formats list."},
 
-  "formatsAudiobookDetail": "{parts, plural, =1{1 part} other{{parts} parts}} · {length} · {size} MB",
+  "formatsAudiobookDetail": "{parts, plural, =1{1 part} other{{parts} parts}}, {length}, {size} MB",
   "@formatsAudiobookDetail": {"description": "Under 'Audiobook' in the formats list: how many files, total length (like 5:12:33) and size.", "placeholders": {"parts": {"type": "int"}, "length": {"type": "String"}, "size": {"type": "String"}}},
 
   "listenListen": "Listen",
   "@listenListen": {"description": "Book page button that opens the audiobook player."},
 
-  "listenResume": "Resume listening · {time}",
+  "listenResume": "Resume listening, {time}",
   "@listenResume": {"description": "Book page button for an audiobook already started; time is where you are, like 1:02:33.", "placeholders": {"time": {"type": "String"}}},
 
   "playerPlay": "Play",

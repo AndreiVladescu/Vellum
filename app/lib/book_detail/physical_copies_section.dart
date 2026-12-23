@@ -5,6 +5,7 @@ import '../data/library_repository.dart';
 import '../snack_bars.dart';
 import '../widgets/page_insets.dart';
 import 'copy_photos.dart';
+import 'detail_parts.dart';
 import '../l10n/formats.dart';
 import '../l10n/gen/app_localizations.dart';
 
@@ -267,21 +268,13 @@ class PhysicalCopiesSection extends StatelessWidget {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // Wraps the button under the heading when both do not fit.
-            Wrap(
-              alignment: WrapAlignment.spaceBetween,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                Text(
-                  L10n.of(context).copiesSectionTitle,
-                  style: theme.textTheme.titleMedium,
-                ),
-                TextButton.icon(
-                  onPressed: () => _addCopy(context),
-                  icon: const Icon(Icons.add),
-                  label: Text(L10n.of(context).copiesAddCopy),
-                ),
-              ],
+            SectionHeading(
+              L10n.of(context).copiesSectionTitle,
+              action: TextButton.icon(
+                onPressed: () => _addCopy(context),
+                icon: const Icon(Icons.add, size: 20),
+                label: Text(L10n.of(context).copiesAddCopy),
+              ),
             ),
             if (copies.isEmpty)
               Text(
@@ -293,13 +286,24 @@ class PhysicalCopiesSection extends StatelessWidget {
               // photo strip and all — which made a book with three or four
               // copies most of the page. Now it's a single summary that opens
               // the same detail in an overlay instead of always paying for it.
-              OutlinedButton.icon(
+              // Underlined, because among plain rows nothing else would say it
+              // can be tapped.
+              TextButton.icon(
                 onPressed: () => showCopiesSheet(
                   context,
                   book: book,
                   repository: repository,
                 ),
-                icon: const Icon(Icons.inventory_2_outlined),
+                style: TextButton.styleFrom(
+                  padding: EdgeInsets.zero,
+                  foregroundColor: theme.colorScheme.onSurface,
+                  iconColor: theme.colorScheme.onSurfaceVariant,
+                  textStyle: theme.textTheme.bodyMedium?.copyWith(
+                    decoration: TextDecoration.underline,
+                    decorationColor: theme.colorScheme.primary,
+                  ),
+                ),
+                icon: const Icon(Icons.inventory_2_outlined, size: 20),
                 label: Text(L10n.of(context).copiesCount(copies.length)),
               ),
           ],

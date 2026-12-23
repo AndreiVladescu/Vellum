@@ -8,6 +8,7 @@ import '../data/database.dart';
 import '../data/library_repository.dart';
 import '../l10n/formats.dart';
 import '../l10n/gen/app_localizations.dart';
+import 'detail_parts.dart';
 
 /// The "Digital formats" list: attached PDF/EPUB files plus an attach action.
 class DigitalFormatsSection extends StatelessWidget {
@@ -62,23 +63,13 @@ class DigitalFormatsSection extends StatelessWidget {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // A Wrap rather than a Row: when the heading and the button do not
-            // fit side by side (long labels, large text) the button drops to
-            // its own line instead of overflowing.
-            Wrap(
-              alignment: WrapAlignment.spaceBetween,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                Text(
-                  l10n.formatsTitle,
-                  style: theme.textTheme.titleMedium,
-                ),
-                TextButton.icon(
-                  onPressed: () => _attach(context),
-                  icon: const Icon(Icons.attach_file),
-                  label: Text(l10n.formatsAttachFile),
-                ),
-              ],
+            SectionHeading(
+              l10n.formatsTitle,
+              action: TextButton.icon(
+                onPressed: () => _attach(context),
+                icon: const Icon(Icons.attach_file, size: 20),
+                label: Text(l10n.formatsAttachFile),
+              ),
             ),
             if (files.isEmpty)
               Text(
@@ -88,21 +79,17 @@ class DigitalFormatsSection extends StatelessWidget {
             else ...[
               for (final f in files)
                 if (!isAudioFormat(f.format))
-                  ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: Icon(
-                    f.format == 'pdf'
+                  _row(
+                    context,
+                    icon: f.format == 'pdf'
                         ? Icons.picture_as_pdf_outlined
                         : Icons.book_outlined,
+                    name: f.format.toUpperCase(),
+                    detail: l10n.formatFileSize(f.sizeBytes),
                   ),
-                  title: Text(f.format.toUpperCase()),
-                  subtitle: Text(
-                    l10n.formatFileSize(f.sizeBytes),
-                  ),
-                ),
               // An audiobook is one row however many parts it has.
               if (files.any((f) => isAudioFormat(f.format)))
-                _audiobookTile(l10n, files),
+                _audiobookTile(context, files),
             ],
           ],
         );
@@ -110,27 +97,62 @@ class DigitalFormatsSection extends StatelessWidget {
     );
   }
 
-  Widget _audiobookTile(L10n l10n, List<BookFile> files) {
+  /// One format: its icon and name, with its size at the right.
+  Widget _row(
+    BuildContext context, {
+    required IconData icon,
+    required String name,
+    required String detail,
+  }) {
+    final theme = Theme.of(context);
+    final muted = theme.colorScheme.onSurfaceVariant;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icon, size: 20, color: muted),
+          const SizedBox(width: 9),
+          Expanded(
+            child: OverflowBar(
+              alignment: MainAxisAlignment.spaceBetween,
+              spacing: 12,
+              children: [
+                Text(name, style: theme.textTheme.bodyMedium),
+                Text(
+                  detail,
+                  style: theme.textTheme.bodyMedium?.copyWith(color: muted),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _audiobookTile(BuildContext context, List<BookFile> files) {
+    final l10n = L10n.of(context);
     final parts = [for (final f in files) if (isAudioFormat(f.format)) f];
     final ms = parts.fold<int>(0, (sum, f) => sum + (f.durationMs ?? 0));
     final bytes = parts.fold<int>(0, (sum, f) => sum + f.sizeBytes);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        ListTile(
-          contentPadding: EdgeInsets.zero,
-          leading: const Icon(Icons.headphones_outlined),
-          title: Text(l10n.formatsAudiobook),
-          subtitle: Text(l10n.formatsAudiobookDetail(
+        _row(
+          context,
+          icon: Icons.headphones_outlined,
+          name: l10n.formatsAudiobook,
+          detail: l10n.formatsAudiobookDetail(
             parts.length,
             formatAudioTime(Duration(milliseconds: ms)),
             l10n.formatDecimal(bytes / (1024 * 1024)),
-          )),
+          ),
         ),
         // Audio comes on demand (docs/AUDIOBOOKS.md §6): whether it is here,
         // Download or its progress, and Remove download.
         Padding(
-          padding: const EdgeInsets.only(left: 56),
+          padding: const EdgeInsets.only(left: 29),
           child: AudioDownloadPanel(
             bookId: book.id,
             repository: repository,

@@ -5,7 +5,7 @@ import '../widgets/page_insets.dart';
 import '../l10n/gen/app_localizations.dart';
 
 /// Editable genre ("tag") chips for a book. Each genre is removable (the ✕),
-/// tapping one filters the shelf by it, and the trailing "＋ Add" chip opens a
+/// tapping one filters the shelf by it, and "Add" at the end opens a
 /// sheet to attach an existing or brand-new genre. Reactive: the chips follow
 /// [LibraryRepository.watchGenresOf], so add/remove shows instantly.
 class GenresSection extends StatelessWidget {
@@ -24,20 +24,24 @@ class GenresSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     return StreamBuilder<List<String>>(
       stream: repository.watchGenresOf(bookId),
       initialData: const [],
       builder: (context, snapshot) {
         final genres = snapshot.data ?? const [];
         return Wrap(
-          spacing: 6,
-          runSpacing: 6,
+          // No gap between rows: a chip is 48 tall to the finger and only
+          // looks smaller, so the rows already stand apart.
+          spacing: 8,
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
             for (final genre in genres)
               InputChip(
                 label: Text(genre),
-                visualDensity: VisualDensity.compact,
+                backgroundColor: Colors.transparent,
+                labelStyle: theme.textTheme.labelLarge
+                    ?.copyWith(color: theme.colorScheme.onSurface),
                 // Tap to filter the shelf by this genre…
                 onPressed: onGenreTap == null
                     ? null
@@ -48,11 +52,16 @@ class GenresSection extends StatelessWidget {
                 // …and the ✕ removes it from the book.
                 onDeleted: () => repository.removeGenre(bookId, genre),
               ),
-            ActionChip(
-              avatar: const Icon(Icons.add, size: 18),
-              label: Text(L10n.of(context).genresAdd),
-              visualDensity: VisualDensity.compact,
-              onPressed: () => _openAddSheet(context),
+            Tooltip(
+              message: L10n.of(context).genresAddTitle,
+              child: TextButton.icon(
+                onPressed: () => _openAddSheet(context),
+                style: TextButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                ),
+                icon: const Icon(Icons.add, size: 20),
+                label: Text(L10n.of(context).genresAdd),
+              ),
             ),
           ],
         );

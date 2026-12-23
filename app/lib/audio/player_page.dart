@@ -18,7 +18,7 @@ import 'playback_options.dart';
 import 'player_sheets.dart';
 
 /// The book page's way into the player: nothing for a book without audio,
-/// "Listen" for one not started, "Resume listening · 1:02:33" otherwise.
+/// "Listen" for one not started, "Resume listening, 1:02:33" otherwise.
 class ListenButton extends StatelessWidget {
   const ListenButton({super.key, required this.book, required this.repository});
 

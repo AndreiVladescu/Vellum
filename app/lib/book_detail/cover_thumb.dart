@@ -1,16 +1,37 @@
 import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
+
 import '../l10n/gen/app_localizations.dart';
+import '../shelf/cover_image.dart';
+import '../shelf/shelf_view.dart' show spineDecodeHeight;
 
 /// The book's cover: shows the image and, on hover (desktop), reveals a
 /// "Change cover" overlay. Tapping picks a new image — the same mechanic as the
 /// server console. A cover-less book shows a clickable "No cover" placeholder.
 class CoverThumb extends StatefulWidget {
-  const CoverThumb({super.key, required this.cover, required this.onTap});
+  const CoverThumb({
+    super.key,
+    required this.cover,
+    required this.onTap,
+    this.width = 110,
+    this.height = 162,
+    this.borderRadius = const BorderRadius.all(Radius.circular(8)),
+    this.placeholder,
+    this.version,
+  });
 
   final File? cover;
   final VoidCallback onTap;
+  final double width;
+  final double height;
+  final BorderRadius borderRadius;
+
+  /// Shown when there is no cover, in place of the plain "No cover" box.
+  final Widget? placeholder;
+
+  /// See [CoverImage.version].
+  final Object? version;
 
   @override
   State<CoverThumb> createState() => CoverThumbState();
@@ -18,6 +39,7 @@ class CoverThumb extends StatefulWidget {
 
 class CoverThumbState extends State<CoverThumb> {
   bool _hover = false;
+  bool _focused = false;
 
   @override
   Widget build(BuildContext context) {
@@ -30,7 +52,7 @@ class CoverThumbState extends State<CoverThumb> {
         theme.platform == TargetPlatform.android ||
         theme.platform == TargetPlatform.iOS ||
         theme.platform == TargetPlatform.fuchsia;
-    final placeholder = Container(
+    final placeholder = widget.placeholder ?? Container(
       color: theme.colorScheme.surfaceContainerHighest,
       alignment: Alignment.center,
       child: Text(L10n.of(context).coverNone, style: theme.textTheme.bodySmall),
@@ -48,28 +70,32 @@ class CoverThumbState extends State<CoverThumb> {
         // brings the click cursor and Enter/Space activation with it.
         child: InkWell(
           onTap: widget.onTap,
-          borderRadius: BorderRadius.circular(8),
+          // The cover hides the InkWell's own focus colour, so the overlay is
+          // also what shows a keyboard user where they are.
+          onFocusChange: (focused) => setState(() => _focused = focused),
+          borderRadius: widget.borderRadius,
           child: ClipRRect(
-            borderRadius: BorderRadius.circular(8),
+            borderRadius: widget.borderRadius,
             child: SizedBox(
-              width: 110,
-              height: 162,
+              width: widget.width,
+              height: widget.height,
               child: Stack(
                 fit: StackFit.expand,
                 children: [
                   if (cover != null)
-                    // Detail view gets a more generous decode budget (2× the
-                    // 110px layout width) than the shelf spines.
-                    Image.file(
-                      cover,
+                    Image(
+                      image: CoverImage(
+                        cover,
+                        height: spineDecodeHeight(widget.height * dpr),
+                        version: widget.version,
+                      ),
                       fit: BoxFit.cover,
-                      cacheWidth: (110 * 2 * dpr).round(),
                       errorBuilder: (_, _, _) => placeholder,
                     )
                   else
                     placeholder,
                   AnimatedOpacity(
-                    opacity: _hover ? 1 : 0,
+                    opacity: _hover || _focused ? 1 : 0,
                     duration: const Duration(milliseconds: 120),
                     child: Container(
                       color: Colors.black54,

@@ -1,40 +1,44 @@
+import 'dart:math' as math;
+
 import 'package:desktop_drop/desktop_drop.dart';
-import '../widgets/adaptive.dart';
 import 'package:file_selector/file_selector.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../audio/attach_audio.dart';
 import '../audio/audio_formats.dart';
-import '../audio/player_page.dart';
 import '../data/book_file_validation.dart';
-import '../data/database.dart';
-import '../shelf/author_page.dart';
 import '../data/catalogue_enrich.dart';
+import '../data/database.dart';
 import '../data/library_repository.dart';
+import '../data/shelf_service.dart';
+import '../l10n/gen/app_localizations.dart';
 import '../loans/borrow_requests.dart';
 import '../physical/find_copy.dart';
-import '../reader/annotations/annotations_panel.dart';
 import '../server/connection_store.dart';
 import '../server/write_access_request.dart';
 import '../settings/app_settings.dart';
+import '../settings/appearance.dart';
+import '../settings/wallpaper.dart';
 import '../snack_bars.dart';
-import 'cover_thumb.dart';
+import '../widgets/adaptive.dart';
+import 'annotations_section.dart';
+import 'book_actions_bar.dart';
+import 'book_heading.dart';
+import 'book_jacket.dart';
+import 'detail_parts.dart';
 import 'edit_book_sheet.dart';
 import 'formats_section.dart';
-import 'genres_section.dart';
 import 'lend_sheet.dart';
 import 'physical_copies_section.dart';
-import 'read_button.dart';
 import 'reader_notes_section.dart';
 import 'reading_stats_section.dart';
 import 'send_to_device_sheet.dart';
-import '../data/shelf_service.dart';
-import '../l10n/formats.dart';
-import '../l10n/gen/app_localizations.dart';
-import '../l10n/labels.dart';
+import 'series_section.dart';
 
-/// Full-page book view: metadata, digital formats, physical copies, and the
-/// Read / Resume reading action.
+/// A book's own page: the book standing on a shelf with who it is beside it,
+/// everything recorded about it below the board, and what you can do with it
+/// along the bottom.
 class BookDetailPage extends StatelessWidget {
   const BookDetailPage({
     super.key,
@@ -105,6 +109,20 @@ class _BookDetailBody extends StatefulWidget {
 class _BookDetailBodyState extends State<_BookDetailBody> {
   bool _dragging = false;
 
+  /// Counts cover changes made here. It is the jacket's key, so a new cover
+  /// gets a new jacket: the file keeps its path, and the old one would go on
+  /// showing the picture it already loaded.
+  int _coverChanges = 0;
+
+  /// Turning a phone, or resizing the window, moves the notes to another place
+  /// in the layout. A GlobalKey lets the field move there with what has been
+  /// typed and not saved yet, instead of starting again empty.
+  final _notesKey = GlobalKey();
+
+  late final _sittings =
+      ReadingStatsSection.watchSittings(repository, book.id);
+  late final _annotations = repository.annotations.watchForBook(book.id);
+
   Book get book => widget.book;
   LibraryRepository get repository => widget.repository;
 
@@ -143,7 +161,7 @@ class _BookDetailBodyState extends State<_BookDetailBody> {
         message = l10n.detailOnlyPdfEpubImage;
       }
     }
-    if (coverChanged) await _evictCover();
+    if (coverChanged) _coverChanged();
     if (attached > 0) {
       message = l10n.detailAttachedFiles(attached);
     }
@@ -176,21 +194,17 @@ class _BookDetailBodyState extends State<_BookDetailBody> {
       return;
     }
     await repository.setCoverFromFile(book.id, picked.path);
-    await _evictCover();
+    _coverChanged();
   }
 
-  /// The cover always writes to the same path, so drop it from the image cache
-  /// to force a reload after a change.
-  Future<void> _evictCover() async {
-    final cover = repository.coverFileOf(book);
-    if (cover != null) await FileImage(cover).evict();
-    if (mounted) setState(() {});
+  void _coverChanged() {
+    if (mounted) setState(() => _coverChanges++);
   }
 
   Future<void> _coverFromFirstPage() async {
     final l10n = L10n.of(context);
     final ok = await repository.setCoverFromFirstPage(book.id);
-    if (ok) await _evictCover();
+    if (ok) _coverChanged();
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -388,717 +402,574 @@ class _BookDetailBodyState extends State<_BookDetailBody> {
     }
   }
 
+  Future<void> _trash() async {
+    // Capture these now: trashing the book makes the parent StreamBuilder emit
+    // null and unmount this widget, so `context` would no longer be mounted to
+    // pop or to show the undo snackbar with.
+    final l10n = L10n.of(context);
+    final navigator = Navigator.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(l10n.detailTrashTitle(book.title)),
+        content: Text(l10n.detailTrashBody(TrashService.graceperiod.inDays)),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: Text(l10n.cancel),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: Theme.of(dialogContext).colorScheme.error,
+            ),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: Text(l10n.moveToTrash),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    await repository.trashBook(book.id);
+    navigator.pop();
+    // The grace period makes an in-place undo cheap and honest: restoring is
+    // one column write, not a restore from backup.
+    messenger.showSnackBar(
+      appSnackBar(
+        content: Text(l10n.detailMovedToTrash(book.title)),
+        action: SnackBarAction(
+          label: l10n.undo,
+          onPressed: () => repository.restoreBook(book.id),
+        ),
+      ),
+    );
+  }
+
+  void _openSendSheet() => showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    showDragHandle: true,
+    builder: (_) => SendToDeviceSheet(
+      book: book,
+      repository: repository,
+      connection: widget.connection!,
+    ),
+  );
+
+  Widget _bar(L10n l10n) {
+    final settings = widget.settings;
+    final connection = widget.connection;
+    // Only the shelf hands over a genre filter, so having one means the shelf
+    // is what is underneath. From anywhere else (an author, a room) the button
+    // can't promise that and just says Back.
+    final fromShelf = widget.onGenreTap != null;
+    return BookActionsBar(
+      book: book,
+      repository: repository,
+      back: BookAction(
+        icon: Icons.arrow_back,
+        label: fromShelf
+            ? l10n.shelfTab
+            : MaterialLocalizations.of(context).backButtonTooltip,
+        tooltip: fromShelf ? l10n.detailBackToShelf : null,
+        onPressed: () => Navigator.of(context).maybePop(),
+      ),
+      main: [
+        BookAction(
+          icon: Icons.handshake_outlined,
+          label: l10n.detailLendOrReturn,
+          onPressed: _openLendSheet,
+        ),
+        BookAction(
+          icon: Icons.bookmark_add_outlined,
+          label: l10n.detailAddToShelf,
+          onPressed: _openShelfPicker,
+        ),
+      ],
+      others: [
+        if (settings != null)
+          BookAction(
+            icon: Icons.travel_explore_outlined,
+            label: l10n.detailFindMyCopy,
+            onPressed: () => findMyCopy(context, repository, settings, book),
+          ),
+        // Whether this book travels to the server, and the switch for it.
+        // Shown whatever the connection state: it is a standing decision
+        // about the book, and hiding it until you happen to be connected
+        // would make it undiscoverable on the device you set up offline.
+        BookAction(
+          icon: book.syncExcluded
+              ? Icons.cloud_off_outlined
+              : Icons.cloud_done_outlined,
+          label: book.syncExcluded
+              ? l10n.detailSyncOffLabel
+              : l10n.detailSyncOnLabel,
+          tooltip: book.syncExcluded
+              ? l10n.detailSyncOffTooltip
+              : l10n.detailSyncOnTooltip,
+          onPressed: () => _toggleSync(book),
+        ),
+        BookAction(
+          icon: Icons.edit_outlined,
+          label: l10n.detailEditDetails,
+          onPressed: _openEditSheet,
+        ),
+      ],
+      more: [
+        // Only for a book you don't own: asking to borrow your own book is a
+        // button that can only produce an error.
+        if (_canRequestBorrow)
+          BookAction(
+            icon: Icons.front_hand_outlined,
+            label: l10n.detailAskToBorrow,
+            onPressed: () => promptBorrowRequest(
+              context,
+              connection!,
+              book.id,
+              book.title,
+              // Whoever added it is who owns it — the same name the page shows
+              // under "Added by".
+              owner: book.addedBy,
+            ),
+          ),
+        // Offered on a synced library only — `addedBy` is set by a pull, so it
+        // is the app's one signal that this book came from a server with an
+        // owner to ask. Whether *this* account can already edit it is the
+        // server's to answer, and it does, in a sentence.
+        if (connection?.isConnected == true && book.addedBy != null)
+          BookAction(
+            icon: Icons.edit_note,
+            label: l10n.detailAskToEdit,
+            onPressed: () => promptWriteAccessRequest(
+              context,
+              connection!,
+              book.id,
+              book.title,
+            ),
+          ),
+        // Only when the server has a mailer (plan 5 #53) — the file and the
+        // outbound email both live there.
+        if (SendToDeviceSheet.availableOn(connection))
+          BookAction(
+            icon: Icons.send_to_mobile,
+            label: l10n.detailSendToDevice,
+            onPressed: _openSendSheet,
+          ),
+        if (repository.canRevert(book))
+          BookAction(
+            icon: Icons.settings_backup_restore,
+            label: l10n.detailRevertButton,
+            onPressed: _revert,
+          ),
+      ],
+      trash: BookAction(
+        icon: Icons.delete_outline,
+        label: l10n.moveToTrash,
+        onPressed: _trash,
+        destructive: true,
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final l10n = L10n.of(context);
-    final cover = repository.coverFileOf(book);
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(book.title),
-        // The three sharing-related actions below are each conditional on
-        // server/connection state, and used to sit unconditionally alongside
-        // the five actions that are always shown — up to eight icons at once
-        // on a book synced from a server you don't own. They now collapse
-        // into one "More" button, the same fix the room editor's toolbar
-        // just got: the icon count stops depending on how many of those
-        // conditions happen to be true at once.
-        actions: [
-          if (widget.settings != null)
-            IconButton(
-              icon: const Icon(Icons.travel_explore_outlined),
-              tooltip: l10n.detailFindMyCopy,
-              onPressed: () => findMyCopy(
-                context,
-                repository,
-                widget.settings!,
-                book,
-              ),
+    final scheme = theme.colorScheme;
+    // Without an app bar nobody else tells a phone whether the clock and the
+    // battery at the top should be drawn dark or light.
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: theme.brightness == Brightness.dark
+          ? SystemUiOverlayStyle.light
+          : SystemUiOverlayStyle.dark,
+      child: Theme(
+        // Desktop themes pull buttons in to 40 pixels; here they stay as tall
+        // as on a phone.
+        data: theme.copyWith(visualDensity: VisualDensity.standard),
+        child: Scaffold(
+          bottomNavigationBar: _bar(L10n.of(context)),
+          body: DropTarget(
+            onDragEntered: (_) => setState(() => _dragging = true),
+            onDragExited: (_) => setState(() => _dragging = false),
+            onDragDone: (details) {
+              setState(() => _dragging = false);
+              _handleDrop(details.files);
+            },
+            child: Container(
+              foregroundDecoration: _dragging
+                  ? BoxDecoration(
+                      border: Border.all(color: scheme.primary, width: 3),
+                      color: scheme.primary.withValues(alpha: 0.06),
+                    )
+                  : null,
+              child: _content(),
             ),
-          IconButton(
-            icon: const Icon(Icons.handshake_outlined),
-            tooltip: l10n.detailLendOrReturn,
-            onPressed: _openLendSheet,
-          ),
-          IconButton(
-            icon: const Icon(Icons.bookmark_add_outlined),
-            tooltip: l10n.detailAddToShelf,
-            onPressed: _openShelfPicker,
-          ),
-          // Whether this book travels to the server, and the switch for it.
-          // Shown whatever the connection state: it is a standing decision
-          // about the book, and hiding it until you happen to be connected
-          // would make it undiscoverable on the device you set up offline.
-          IconButton(
-            icon: Icon(book.syncExcluded
-                ? Icons.cloud_off_outlined
-                : Icons.cloud_done_outlined),
-            tooltip: book.syncExcluded
-                ? l10n.detailSyncOffTooltip
-                : l10n.detailSyncOnTooltip,
-            onPressed: () => _toggleSync(book),
-          ),
-          IconButton(
-            icon: const Icon(Icons.edit_outlined),
-            tooltip: l10n.detailEditDetails,
-            onPressed: _openEditSheet,
-          ),
-          if (_canRequestBorrow ||
-              (widget.connection?.isConnected == true &&
-                  book.addedBy != null) ||
-              SendToDeviceSheet.availableOn(widget.connection))
-            PopupMenuButton<String>(
-              tooltip: l10n.detailMore,
-              onSelected: (choice) {
-                switch (choice) {
-                  case 'borrow':
-                    promptBorrowRequest(
-                      context,
-                      widget.connection!,
-                      book.id,
-                      book.title,
-                      // Whoever added it is who owns it — the same name the
-                      // page shows under "Added by".
-                      owner: book.addedBy,
-                    );
-                  case 'edit-request':
-                    promptWriteAccessRequest(
-                      context,
-                      widget.connection!,
-                      book.id,
-                      book.title,
-                    );
-                  case 'send':
-                    showModalBottomSheet<void>(
-                      context: context,
-                      isScrollControlled: true,
-                      showDragHandle: true,
-                      builder: (_) => SendToDeviceSheet(
-                        book: book,
-                        repository: repository,
-                        connection: widget.connection!,
-                      ),
-                    );
-                }
-              },
-              itemBuilder: (context) => [
-                // Only for a book you don't own: asking to borrow your own
-                // book is a button that can only produce an error.
-                if (_canRequestBorrow)
-                  PopupMenuItem(
-                    value: 'borrow',
-                    child: Text(l10n.detailAskToBorrow),
-                  ),
-                // Offered on a synced library only — `addedBy` is set by a
-                // pull, so it is the app's one signal that this book came
-                // from a server with an owner to ask. Whether *this* account
-                // can already edit it is the server's to answer, and it
-                // does, in a sentence.
-                if (widget.connection?.isConnected == true &&
-                    book.addedBy != null)
-                  PopupMenuItem(
-                    value: 'edit-request',
-                    child: Text(l10n.detailAskToEdit),
-                  ),
-                // Only when the server has a mailer (plan 5 #53) — the file
-                // and the outbound email both live there.
-                if (SendToDeviceSheet.availableOn(widget.connection))
-                  PopupMenuItem(
-                    value: 'send',
-                    child: Text(l10n.detailSendToDevice),
-                  ),
-              ],
-            ),
-        ],
-      ),
-      body: DropTarget(
-        onDragEntered: (_) => setState(() => _dragging = true),
-        onDragExited: (_) => setState(() => _dragging = false),
-        onDragDone: (details) {
-          setState(() => _dragging = false);
-          _handleDrop(details.files);
-        },
-        child: Container(
-          foregroundDecoration: _dragging
-              ? BoxDecoration(
-                  border: Border.all(
-                    color: theme.colorScheme.primary,
-                    width: 3,
-                  ),
-                  color: theme.colorScheme.primary.withValues(alpha: 0.06),
-                )
-              : null,
-          // One column on a phone, as it always was; on a wide window the
-          // cover, title and read button hold the left while the rest of the
-          // page runs down the right, instead of every row stretching the
-          // whole width of a tablet on its side.
-          child: TwoColumnList(
-            padding: const EdgeInsets.all(24),
-            lead: [
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  CoverThumb(cover: cover, onTap: _pickCover),
-                  const SizedBox(width: 20),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(book.title, style: theme.textTheme.headlineSmall),
-                        if (book.subtitle != null)
-                          Text(
-                            book.subtitle!,
-                            style: theme.textTheme.titleMedium,
-                          ),
-                        const SizedBox(height: 8),
-                        FutureBuilder<BookDetails>(
-                          future: repository.detailsFor(book.id),
-                          builder: (context, snapshot) {
-                            final details = snapshot.data;
-                            return Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                // Authors are their own row so each name can
-                                // be tapped through to everything else of
-                                // theirs; the rest stays one plain line.
-                                if (details != null &&
-                                    details.authors.isNotEmpty)
-                                  Wrap(
-                                    crossAxisAlignment:
-                                        WrapCrossAlignment.center,
-                                    children: [
-                                      for (final (i, name)
-                                          in details.authors.indexed) ...[
-                                        if (i > 0)
-                                          Text(', ',
-                                              style: theme.textTheme.bodyMedium),
-                                        InkWell(
-                                          onTap: () => Navigator.of(context)
-                                              .push(MaterialPageRoute<void>(
-                                            builder: (_) => AuthorPage(
-                                              author: name,
-                                              repository: repository,
-                                              settings: widget.settings,
-                                              connection: widget.connection,
-                                            ),
-                                          )),
-                                          child: Text(
-                                            name,
-                                            style: theme.textTheme.bodyMedium
-                                                ?.copyWith(
-                                              color: theme.colorScheme.primary,
-                                            ),
-                                          ),
-                                        ),
-                                      ],
-                                    ],
-                                  ),
-                                Text(
-                                  [
-                                    if (book.publishedYear != null)
-                                      '${book.publishedYear}',
-                                    if (book.pageCount != null)
-                                      l10n.detailPages(book.pageCount!),
-                                    if (book.publisher != null) book.publisher!,
-                                  ].join(' · '),
-                                  style: theme.textTheme.bodyMedium,
-                                ),
-                                if (book.isbn != null)
-                                  Text(
-                                    l10n.detailIsbn(book.isbn!),
-                                    style: theme.textTheme.bodySmall,
-                                  ),
-                                // Known only once a server has said so, so
-                                // this is absent on a library that has never
-                                // synced — where the answer would be "you" for
-                                // every book anyway.
-                                if (book.addedBy != null)
-                                  Padding(
-                                    padding: const EdgeInsets.only(top: 2),
-                                    child: Text(
-                                      l10n.detailAddedBy(book.addedBy!),
-                                      style: theme.textTheme.bodySmall?.copyWith(
-                                        color: theme.colorScheme.onSurfaceVariant,
-                                      ),
-                                    ),
-                                  ),
-                                const SizedBox(height: 10),
-                                GenresSection(
-                                  repository: repository,
-                                  bookId: book.id,
-                                  onGenreTap: widget.onGenreTap,
-                                ),
-                              ],
-                            );
-                          },
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 20),
-              // Read and Listen side by side: a book can hold text and audio
-              // at once, each with its own place (docs/AUDIOBOOKS.md §3).
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  ReadButton(book: book, repository: repository),
-                  ListenButton(book: book, repository: repository),
-                ],
-              ),
-            ],
-            rest: [
-              if (book.description != null) ...[
-                const SizedBox(height: 20),
-                Text(l10n.detailAbout, style: theme.textTheme.titleMedium),
-                const SizedBox(height: 8),
-                Text(book.description!, style: theme.textTheme.bodyMedium),
-              ],
-              const SizedBox(height: 24),
-              DigitalFormatsSection(book: book, repository: repository),
-              const SizedBox(height: 24),
-              PhysicalCopiesSection(book: book, repository: repository),
-              const SizedBox(height: 24),
-              _SeriesStrip(book: book, repository: repository),
-              _StatusAndRating(book: book, repository: repository),
-              ReadingStatsSection(book: book, repository: repository),
-              ReaderNotesSection(book: book, repository: repository),
-              // The reading record for this book (plan 5 #22). No onJump here:
-              // the detail page has nowhere to jump to, so entries are a record
-              // rather than navigation — tapping one would promise a jump the
-              // page can't make.
-              StreamBuilder<List<Annotation>>(
-                stream: repository.annotations.watchForBook(book.id),
-                builder: (context, snapshot) {
-                  final annotations = snapshot.data ?? const <Annotation>[];
-                  if (annotations.isEmpty) return const SizedBox.shrink();
-                  return Padding(
-                    padding: const EdgeInsets.only(top: 8),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        // Three entries here, the rest behind a button: the
-                        // detail page scrolls as a whole, and a fixed-height
-                        // list inside it swallows the page's own scroll.
-                        AnnotationsPanel(
-                          book: book,
-                          store: repository.annotations,
-                          maxInline: 3,
-                        ),
-                      ],
-                    ),
-                  );
-                },
-              ),
-              if (repository.canRevert(book)) ...[
-                const SizedBox(height: 12),
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: TextButton.icon(
-                    onPressed: _revert,
-                    icon: const Icon(Icons.settings_backup_restore),
-                    label: Text(l10n.detailRevertButton),
-                  ),
-                ),
-              ],
-              const SizedBox(height: 32),
-              Align(
-                alignment: Alignment.centerLeft,
-                child: TextButton.icon(
-                  style: TextButton.styleFrom(
-                    foregroundColor: theme.colorScheme.error,
-                  ),
-                  onPressed: () async {
-                    // Capture both now: trashing the book makes the parent
-                    // StreamBuilder emit null and unmount this widget, so
-                    // `context` would no longer be mounted to pop or to show
-                    // the undo snackbar with.
-                    final navigator = Navigator.of(context);
-                    final messenger = ScaffoldMessenger.of(context);
-                    final confirmed = await showDialog<bool>(
-                      context: context,
-                      builder: (dialogContext) => AlertDialog(
-                        title: Text(l10n.detailTrashTitle(book.title)),
-                        content: Text(l10n.detailTrashBody(
-                            TrashService.graceperiod.inDays)),
-                        actions: [
-                          TextButton(
-                            onPressed: () =>
-                                Navigator.of(dialogContext).pop(false),
-                            child: Text(l10n.cancel),
-                          ),
-                          FilledButton(
-                            style: FilledButton.styleFrom(
-                              backgroundColor: Theme.of(
-                                dialogContext,
-                              ).colorScheme.error,
-                            ),
-                            onPressed: () =>
-                                Navigator.of(dialogContext).pop(true),
-                            child: Text(l10n.moveToTrash),
-                          ),
-                        ],
-                      ),
-                    );
-                    if (confirmed != true) return;
-                    await repository.trashBook(book.id);
-                    navigator.pop();
-                    // The grace period makes an in-place undo cheap and
-                    // honest: restoring is one column write, not a restore
-                    // from backup.
-                    messenger.showSnackBar(
-                      appSnackBar(
-                        content: Text(l10n.detailMovedToTrash(book.title)),
-                        action: SnackBarAction(
-                          label: l10n.undo,
-                          onPressed: () => repository.restoreBook(book.id),
-                        ),
-                      ),
-                    );
-                  },
-                  icon: const Icon(Icons.delete_outline),
-                  label: Text(l10n.moveToTrash),
-                ),
-              ),
-            ],
           ),
         ),
       ),
     );
   }
-}
 
-
-/// Reading status and rating (plan 5 #18).
-///
-/// Both are the reader's own judgement, so both are one tap and neither is ever
-/// set behind their back: the only automatic transition in the app is
-/// unread → reading when a book is opened, and "finished" is *offered* near the
-/// end rather than assumed (see [ReadingStatusService]).
-class _StatusAndRating extends StatelessWidget {
-  const _StatusAndRating({required this.book, required this.repository});
-
-  final Book book;
-  final LibraryRepository repository;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final l10n = L10n.of(context);
-    final status = ReadingStatus.parse(book.status);
-    final wanted = WishlistService.isWanted(book);
-    final offerFinish =
-        !wanted && ReadingStatusService.shouldOfferFinished(book);
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 8),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // A Wrap so the stars drop to a second line at large text sizes.
-          Wrap(
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: 12,
-            children: [
-              PopupMenuButton<ReadingStatus>(
-                tooltip: l10n.detailReadingStatus,
-                onSelected: (choice) =>
-                    repository.readingStatus.setStatus(book.id, choice),
-                itemBuilder: (context) => [
-                  // Owned states only; "wanted" is offered separately below,
-                  // because it is about ownership rather than reading
-                  // (plan 5 #21a).
-                  for (final option in ReadingStatus.ownedStates)
-                    PopupMenuItem(
-                      value: option,
-                      child: ListTile(
-                        dense: true,
-                        contentPadding: EdgeInsets.zero,
-                        title: Text(option.labelOf(l10n)),
-                        subtitle: Text(option.descriptionOf(l10n)),
-                        trailing: option == status ? const Icon(Icons.check) : null,
-                      ),
-                    ),
+  /// The scrolling part. The two streams are read out here because they decide
+  /// which columns there are: a book never read has no "Your reading" at all.
+  Widget _content() => StreamBuilder<List<ReadingSession>>(
+    stream: _sittings,
+    builder: (context, sittings) => StreamBuilder<List<Annotation>>(
+      stream: _annotations,
+      builder: (context, annotations) => SafeArea(
+        // Only the top: the wall and the board run to the side edges, and
+        // [_sidePadding] keeps their contents clear of a camera notch.
+        left: false,
+        right: false,
+        bottom: false,
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final width = constraints.maxWidth;
+            final sections = _Sections(
+              // Twice the text size needs twice the room to stay in columns.
+              columns: width / _textScale >= _fourColumnsFrom
+                  ? 4
+                  : width >= wideFrom
+                      ? 2
+                      : 1,
+              textScale: _textScale,
+              library: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  DigitalFormatsSection(book: book, repository: repository),
+                  const SizedBox(height: 8),
+                  PhysicalCopiesSection(book: book, repository: repository),
+                  const SizedBox(height: 8),
+                  SeriesSection(book: book, repository: repository),
                 ],
-                child: Chip(
-                  avatar: const Icon(Icons.bookmark_border, size: 18),
-                  label: Text(status.labelOf(l10n)),
-                ),
               ),
-              // Five taps, not a slider: a rating is a choice among five, and a
-              // slider invites precision the scale doesn't have.
-              for (var star = 1; star <= 5; star++)
-                IconButton(
-                  visualDensity: VisualDensity.compact,
-                  tooltip: l10n.detailRatingStars(star),
-                  icon: Icon(
-                    (book.rating ?? 0) >= star ? Icons.star : Icons.star_border,
-                    size: 20,
+              reading: (sittings.data ?? const []).isEmpty
+                  ? null
+                  : ReadingStatsSection(book: book, repository: repository),
+              annotations: (annotations.data ?? const []).isEmpty
+                  ? null
+                  : AnnotationsSection(
+                      book: book,
+                      repository: repository,
+                      annotations: annotations.data!,
+                    ),
+              notes: ReaderNotesSection(
+                key: _notesKey,
+                book: book,
+                repository: repository,
+              ),
+            );
+            return SingleChildScrollView(
+              child: width >= wideFrom
+                  ? _wide(width, sections)
+                  : _narrow(width, sections),
+            );
+          },
+        ),
+      ),
+    ),
+  );
+
+  /// From here the four sections stand side by side and the publishing facts
+  /// get a column of their own beside the title.
+  static const _fourColumnsFrom = 1200.0;
+
+  double get _textScale => MediaQuery.textScalerOf(context).scale(16) / 16;
+
+  /// The book beside its title on the wall, the sections below the board.
+  Widget _wide(double width, Widget sections) {
+    final roomy = width / _textScale >= _fourColumnsFrom;
+    final gap = roomy ? 48.0 : 32.0;
+    final padding = _sidePadding(width, gap, 1440);
+    // Half the window is wall. From the window's height, not the page's, so
+    // the book doesn't shrink when a keyboard opens.
+    final windowHeight = MediaQuery.sizeOf(context).height;
+    final jacketHeight = math.min(
+      (windowHeight * 0.45).clamp(150.0, 440.0),
+      (width - padding.horizontal) * 0.35,
+    );
+    final above = (windowHeight * 0.07).clamp(24.0, 62.0);
+    final jacketWidth =
+        BookJacket.widthAt(book, jacketHeight, widget.settings);
+    final facts = _facts(L10n.of(context));
+    // A phone on its side: the wall has to fit above the bar with the book in
+    // sight, so the facts move below the board.
+    final short = windowHeight < 600;
+    final heading = _heading(
+      titleSize: roomy ? 48 : 38,
+      descriptionLines: short ? 3 : 6,
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _wall(
+          ConstrainedBox(
+            constraints: BoxConstraints(minHeight: above + jacketHeight),
+            child: Padding(
+              padding: padding,
+              // A Stack rather than a Row: the text starts at the top and may
+              // make the wall taller, and the book stands on the board
+              // whatever that height turns out to be.
+              child: Stack(
+                children: [
+                  Padding(
+                    padding: EdgeInsets.fromLTRB(
+                        jacketWidth + gap, above, 0, 24),
+                    child: roomy
+                        ? Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Expanded(child: heading),
+                              if (facts.isNotEmpty) ...[
+                                SizedBox(width: gap),
+                                SizedBox(
+                                  width: 250 * _textScale,
+                                  child: FactRows(facts),
+                                ),
+                              ],
+                            ],
+                          )
+                        : Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              heading,
+                              if (facts.isNotEmpty && !short) ...[
+                                const SizedBox(height: 12),
+                                FactStrip(facts),
+                              ],
+                            ],
+                          ),
                   ),
-                  // Tapping the current rating clears it — otherwise a
-                  // mis-tapped rating can never be taken back.
-                  onPressed: () => repository.readingStatus.setRating(
-                    book.id,
-                    book.rating == star ? null : star,
-                  ),
-                ),
+                  Positioned(left: 0, bottom: 0, child: _jacket(jacketHeight)),
+                ],
+              ),
+            ),
+          ),
+        ),
+        if (short && !roomy && facts.isNotEmpty)
+          Padding(
+            padding: padding + const EdgeInsets.only(top: 20),
+            child: FactStrip(facts),
+          ),
+        Padding(
+          padding: padding + const EdgeInsets.only(top: 14, bottom: 32),
+          child: sections,
+        ),
+      ],
+    );
+  }
+
+  /// One column: the book on its board, then who it is, then the sections.
+  Widget _narrow(double width, Widget sections) {
+    final padding = _sidePadding(width, 20, readableWidth);
+    final jacketHeight = math.min(
+      (MediaQuery.sizeOf(context).height * 0.3).clamp(140.0, 300.0),
+      // The widest jacket is a little wider than it is tall.
+      (width - padding.horizontal) * 0.9,
+    );
+    final facts = _facts(L10n.of(context));
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _wall(
+          Padding(
+            padding: padding + const EdgeInsets.only(top: 24),
+            child: Align(
+              alignment: Alignment.bottomLeft,
+              child: _jacket(jacketHeight),
+            ),
+          ),
+        ),
+        Padding(
+          padding: padding + const EdgeInsets.only(top: 24, bottom: 32),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _heading(titleSize: 32),
+              if (facts.isNotEmpty) ...[
+                const SizedBox(height: 16),
+                FactRows(facts),
+              ],
+              const SizedBox(height: 16),
+              const Divider(height: 1),
+              const SizedBox(height: 8),
+              sections,
             ],
           ),
-          if (book.finishedAt != null)
-            Text(
-              book.readCount > 1
-                  ? l10n.detailFinishedOnTimes(
-                      l10n.formatDate(book.finishedAt!),
-                      book.readCount)
-                  : l10n.detailFinishedOn(
-                      l10n.formatDate(book.finishedAt!)),
-              style: theme.textTheme.bodySmall,
-            ),
-          if (offerFinish)
-            Padding(
-              padding: const EdgeInsets.only(top: 4),
-              child: FilledButton.tonalIcon(
-                onPressed: () => repository.readingStatus
-                    .setStatus(book.id, ReadingStatus.finished),
-                icon: const Icon(Icons.check),
-                label: Text(l10n.detailMarkFinished),
-              ),
-            ),
-          // A wanted book says so plainly, and offers the one transition that
-          // matters (plan 5 #21a). Attaching a file or adding a copy does this
-          // by itself — this is for the physical book you bought and haven't
-          // catalogued yet.
-          if (wanted)
-            Padding(
-              padding: const EdgeInsets.only(top: 4),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      l10n.detailWishlistNote,
-                      style: theme.textTheme.bodySmall
-                          ?.copyWith(color: theme.colorScheme.tertiary),
-                    ),
-                  ),
-                  FilledButton.tonalIcon(
-                    onPressed: () => repository.wishlist.markOwned(book.id),
-                    icon: const Icon(Icons.library_add_check_outlined),
-                    label: Text(l10n.detailIOwnThisNow),
-                  ),
-                ],
-              ),
-            ),
-        ],
-      ),
+        ),
+      ],
     );
+  }
+
+  /// [child] against the shelf's wallpaper, with the shelf's board under it.
+  Widget _wall(Widget child) {
+    final settings = widget.settings;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        WallpaperBackground(
+          wallpaper: settings?.wallpaper ?? Wallpaper.matched,
+          // The fern wallpaper puts its child in a Stack, which would let it
+          // be narrower than the wall.
+          child: SizedBox(width: double.infinity, child: child),
+        ),
+        Container(
+          height: 16,
+          decoration: shelfBoardDecoration(
+            settings?.shelfMaterial ?? ShelfMaterial.fallback,
+            Theme.of(context).brightness,
+            // It runs from edge to edge, so it has no ends to round.
+          ).copyWith(borderRadius: BorderRadius.zero),
+        ),
+      ],
+    );
+  }
+
+  Widget _jacket(double height) => BookJacket(
+    key: ValueKey(_coverChanges),
+    book: book,
+    cover: repository.coverFileOf(book),
+    height: height,
+    settings: widget.settings,
+    onChangeCover: _pickCover,
+  );
+
+  Widget _heading({required double titleSize, int? descriptionLines}) =>
+      BookHeading(
+        book: book,
+        repository: repository,
+        settings: widget.settings,
+        connection: widget.connection,
+        onGenreTap: widget.onGenreTap,
+        titleSize: titleSize,
+        descriptionLines: descriptionLines,
+      );
+
+  /// The publishing facts the book has, as (label, value).
+  List<(String, String)> _facts(L10n l10n) => [
+    if (book.publishedYear != null)
+      (l10n.detailPublishedLabel, '${book.publishedYear}'),
+    if (book.publisher != null) (l10n.detailPublisherLabel, book.publisher!),
+    if (book.pageCount != null)
+      (l10n.detailPagesLabel, '${book.pageCount}'),
+    if (book.isbn != null) (l10n.detailIsbnLabel, book.isbn!),
+    // Known only once a server has said so, so this is absent on a library
+    // that has never synced — where the answer would be "you" for every book
+    // anyway.
+    if (book.addedBy != null) (l10n.detailAddedByLabel, book.addedBy!),
+  ];
+
+  /// At least [margin] on each side, more to centre the content once it would
+  /// be wider than [maxWidth], and clear of a camera notch either way.
+  EdgeInsets _sidePadding(double width, double margin, double maxWidth) {
+    final safe = MediaQuery.paddingOf(context);
+    final side = math.max(margin, (width - maxWidth) / 2 + margin);
+    return EdgeInsets.only(left: side + safe.left, right: side + safe.right);
   }
 }
 
+/// The page below the board: what you have of the book, your reading, your
+/// annotations and your notes, in four, two or one [columns].
+class _Sections extends StatelessWidget {
+  const _Sections({
+    required this.columns,
+    required this.textScale,
+    required this.library,
+    required this.reading,
+    required this.annotations,
+    required this.notes,
+  });
 
-/// Where this book sits in its series, and what's missing (plan 5 #17).
-///
-/// The gap list is the most useful thing the feature can say: not "book 2 of 5"
-/// but "you're missing 2". Tapping *Set series…* edits the membership; the field
-/// autocompletes over series the library already knows, so a typo doesn't create
-/// a second "Dune".
-class _SeriesStrip extends StatefulWidget {
-  const _SeriesStrip({required this.book, required this.repository});
+  final int columns;
+  final double textScale;
 
-  final Book book;
-  final LibraryRepository repository;
+  /// Formats, copies and series.
+  final Widget library;
+
+  /// Null when there is nothing to show; the others then share the room.
+  final Widget? reading;
+  final Widget? annotations;
+  final Widget notes;
 
   @override
-  State<_SeriesStrip> createState() => _SeriesStripState();
-}
+  Widget build(BuildContext context) {
+    // Dart: these copies let the null checks below hold.
+    final reading = this.reading;
+    final annotations = this.annotations;
+    if (columns == 1) {
+      return _stack([library, ?reading, ?annotations, notes], ruled: true);
+    }
+    if (columns == 2) {
+      return annotations == null
+          ? _table([library, _stack([?reading, notes])], const {})
+          : _table([
+              _stack([library, ?reading]),
+              _stack([annotations, notes]),
+            ], const {});
+    }
+    // The annotations are the text among them, so they take what is left; in
+    // a book without any, the notes do.
+    final cells = [
+      library,
+      ?reading,
+      ?annotations,
+      if (annotations != null)
+        notes
+      else
+        Align(
+          alignment: Alignment.topLeft,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: 520 * textScale),
+            child: notes,
+          ),
+        ),
+    ];
+    return _table(cells, {
+      0: FixedColumnWidth(260 * textScale),
+      if (reading != null) 1: FixedColumnWidth(270 * textScale),
+      if (annotations != null)
+        cells.length - 1: FixedColumnWidth(300 * textScale),
+    });
+  }
 
-class _SeriesStripState extends State<_SeriesStrip> {
-  /// Held in state, not recomputed in `build`: the gap list changes when a
-  /// *sibling* is wished for or bought, which never touches this book's row —
-  /// so nothing else would tell the strip to look again.
-  late Future<SeriesPlace?> _place = _load();
+  static Widget _stack(List<Widget> children, {bool ruled = false}) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      for (final (i, child) in children.indexed) ...[
+        if (i > 0) const SizedBox(height: 12),
+        if (i > 0 && ruled) ...[
+          const Divider(height: 1),
+          const SizedBox(height: 8),
+        ],
+        child,
+      ],
+    ],
+  );
 
-  Book get book => widget.book;
-  LibraryRepository get repository => widget.repository;
-
-  Future<SeriesPlace?> _load() => repository.seriesService.placeOf(book);
-
-  void _reload() => setState(() => _place = _load());
-
-  Future<void> _edit(BuildContext context) async {
-    final names = await repository.seriesService.watchNames().first;
-    final current = await repository.seriesService.nameOf(book.id) ?? '';
-    if (!context.mounted) return;
-    final nameController = TextEditingController(text: current);
-    final indexController = TextEditingController(
-      text: book.seriesIndex == null
-          ? ''
-          // Trim a trailing .0 so "2" doesn't come back as "2.0".
-          : (book.seriesIndex! % 1 == 0
-              ? book.seriesIndex!.toInt().toString()
-              : book.seriesIndex!.toString()),
-    );
-    final saved = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: Text(L10n.of(dialogContext).seriesEditTitle),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Autocomplete<String>(
-              initialValue: TextEditingValue(text: current),
-              optionsBuilder: (value) {
-                final q = value.text.trim().toLowerCase();
-                if (q.isEmpty) return names;
-                return names
-                    .where((n) => n.toLowerCase().contains(q))
-                    .toList();
-              },
-              onSelected: (value) => nameController.text = value,
-              fieldViewBuilder:
-                  (context, controller, focusNode, onFieldSubmitted) {
-                controller.addListener(
-                    () => nameController.text = controller.text);
-                return TextField(
-                  controller: controller,
-                  focusNode: focusNode,
-                  decoration: InputDecoration(
-                    labelText: L10n.of(context).seriesNameLabel,
-                    helperText: L10n.of(context).seriesNameHelper,
-                  ),
-                );
-              },
+  /// A one-row Table, because a Table can rule a line between its columns as
+  /// tall as the tallest of them. Columns not in [widths] share the rest.
+  Widget _table(List<Widget> cells, Map<int, TableColumnWidth> widths) =>
+      Builder(
+        builder: (context) => Table(
+          columnWidths: widths,
+          border: TableBorder(
+            verticalInside: BorderSide(
+              color: Theme.of(context).colorScheme.outlineVariant,
             ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: indexController,
-              keyboardType: const TextInputType.numberWithOptions(decimal: true),
-              decoration: InputDecoration(
-                labelText: L10n.of(dialogContext).seriesVolumeLabel,
-                helperText: L10n.of(dialogContext).seriesVolumeHelper,
-              ),
+          ),
+          children: [
+            TableRow(
+              children: [
+                for (final (i, cell) in cells.indexed)
+                  Padding(
+                    padding: EdgeInsets.only(
+                      left: i == 0 ? 0 : 28,
+                      right: i == cells.length - 1 ? 0 : 28,
+                    ),
+                    child: cell,
+                  ),
+              ],
             ),
           ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, false),
-            child: Text(L10n.of(dialogContext).cancel),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(dialogContext, true),
-            child: Text(L10n.of(dialogContext).save),
-          ),
-        ],
-      ),
-    );
-    if (saved != true) return;
-    await repository.seriesService.setSeries(
-      book.id,
-      nameController.text,
-      double.tryParse(indexController.text.trim()),
-    );
-    if (mounted) _reload();
-  }
-
-  /// Puts a missing volume on the wishlist, carrying this book's author across
-  /// — a series is usually one author's, and typing it again is busywork.
-  Future<void> _wishVolume(
-    BuildContext context,
-    SeriesPlace place,
-    int volume,
-  ) async {
-    final messenger = ScaffoldMessenger.of(context);
-    final l10n = L10n.of(context);
-    final details = await repository.detailsFor(book.id);
-    await repository.wishlist.addSeriesGap(
-      seriesName: place.name,
-      volume: volume,
-      author: details.authors.firstOrNull,
-      title: l10n.wishlistGapTitle(place.name, volume),
-      note: l10n.wishlistGapNote(volume, place.name),
-    );
-    messenger.showSnackBar(SnackBar(
-      content: Text(l10n.seriesVolumeWished(place.name, volume)),
-    ));
-    if (mounted) _reload();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final l10n = L10n.of(context);
-    return FutureBuilder<SeriesPlace?>(
-      future: _place,
-      builder: (context, snapshot) {
-        final place = snapshot.data;
-        if (place == null) {
-          return Align(
-            alignment: Alignment.centerLeft,
-            child: TextButton.icon(
-              onPressed: () => _edit(context),
-              icon: const Icon(Icons.format_list_numbered, size: 18),
-              label: Text(l10n.seriesSet),
-            ),
-          );
-        }
-        final index = place.index;
-        return Padding(
-          padding: const EdgeInsets.symmetric(vertical: 4),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      index == null
-                          ? place.name
-                          : l10n.seriesPosition(
-                              place.name,
-                              '${index % 1 == 0 ? index.toInt() : index}',
-                              place.owned.length),
-                      style: theme.textTheme.bodyMedium,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                  IconButton(
-                    icon: const Icon(Icons.edit_outlined, size: 18),
-                    tooltip: l10n.seriesEditTooltip,
-                    onPressed: () => _edit(context),
-                  ),
-                ],
-              ),
-              if (place.hasGaps) ...[
-                Text(
-                  l10n.seriesMissingVolumes(place.gaps.join(', ')),
-                  style: theme.textTheme.bodySmall
-                      ?.copyWith(color: theme.colorScheme.tertiary),
-                ),
-                // The gap list's natural next question — "so get it" — answered
-                // where it's asked (plan 5 #17 feeding #21a). Volumes already
-                // wished for drop out of `openGaps`, so tapping one doesn't
-                // leave a chip that would add a duplicate.
-                if (place.openGaps.isNotEmpty)
-                  Wrap(
-                    spacing: 6,
-                    children: [
-                      for (final volume in place.openGaps)
-                        ActionChip(
-                          avatar: const Icon(Icons.bookmark_add_outlined,
-                              size: 16),
-                          label: Text(l10n.seriesWantVolume(volume)),
-                          onPressed: () => _wishVolume(context, place, volume),
-                        ),
-                    ],
-                  ),
-              ],
-            ],
-          ),
-        );
-      },
-    );
-  }
+      );
 }

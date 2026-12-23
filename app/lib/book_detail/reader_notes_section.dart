@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../data/database.dart';
 import '../data/library_repository.dart';
 import '../l10n/gen/app_localizations.dart';
+import 'detail_parts.dart';
 
 /// Personal reader notes for a book — stored locally, never synced to a server.
 class ReaderNotesSection extends StatefulWidget {
@@ -47,40 +48,41 @@ class ReaderNotesSectionState extends State<ReaderNotesSection> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
-          children: [
-            Expanded(
-              child: Text(l10n.notesTitle, style: theme.textTheme.titleMedium),
-            ),
-            if (_dirty)
-              TextButton(
-                onPressed: () async {
-                  await widget.repository.setReaderNotes(
-                    widget.book.id,
-                    _controller.text,
-                  );
-                  if (mounted) setState(() => _dirty = false);
-                },
-                child: Text(l10n.save),
-              ),
-          ],
+        SectionHeading(
+          l10n.notesTitle,
+          action: !_dirty
+              ? null
+              : TextButton(
+                  onPressed: () async {
+                    await widget.repository.setReaderNotes(
+                      widget.book.id,
+                      _controller.text,
+                    );
+                    if (mounted) setState(() => _dirty = false);
+                  },
+                  child: Text(l10n.save),
+                ),
         ),
-        Text(
-          l10n.notesPrivate,
-          style: theme.textTheme.bodySmall,
-        ),
-        const SizedBox(height: 8),
         TextField(
           controller: _controller,
-          minLines: 3,
-          maxLines: 8,
+          minLines: 6,
+          maxLines: 12,
+          style: theme.textTheme.bodyMedium,
           onChanged: (_) {
             if (!_dirty) setState(() => _dirty = true);
           },
           decoration: InputDecoration(
             hintText: l10n.notesHint,
-            border: const OutlineInputBorder(),
+            hintMaxLines: 3,
+            filled: true,
+            fillColor: theme.colorScheme.surfaceContainerLow,
           ),
+        ),
+        const SizedBox(height: 8),
+        Text(
+          l10n.notesPrivate,
+          style: theme.textTheme.bodySmall
+              ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
         ),
       ],
     );

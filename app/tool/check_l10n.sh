@@ -47,9 +47,14 @@ MIGRATED=(
   lib/add_book/barcode_camera.dart
   lib/add_book/isbn.dart
   lib/add_book/scan_page.dart
+  lib/book_detail/annotations_section.dart
+  lib/book_detail/book_actions_bar.dart
   lib/book_detail/book_detail_page.dart
+  lib/book_detail/book_heading.dart
+  lib/book_detail/book_jacket.dart
   lib/book_detail/copy_photos.dart
   lib/book_detail/cover_thumb.dart
+  lib/book_detail/detail_parts.dart
   lib/book_detail/edit_book_sheet.dart
   lib/book_detail/formats_section.dart
   lib/book_detail/genres_section.dart
@@ -59,6 +64,8 @@ MIGRATED=(
   lib/book_detail/reader_notes_section.dart
   lib/book_detail/reading_stats_section.dart
   lib/book_detail/send_to_device_sheet.dart
+  lib/book_detail/series_section.dart
+  lib/book_detail/status_and_rating.dart
   lib/data/background_work.dart
   lib/data/backup_crypto.dart
   lib/data/backup_schedule.dart
@@ -238,6 +245,7 @@ MIGRATED=(
   lib/shelf/cover_color.dart
   lib/shelf/cover_image.dart
   lib/shelf/gradient_strip.dart
+  lib/shelf/library_bar.dart
   lib/shelf/library_header.dart
   lib/shelf/new_shelf_dialog.dart
   lib/shelf/series_page.dart
@@ -250,7 +258,9 @@ MIGRATED=(
   lib/stats/duration_label.dart
   lib/stats/goals_dialog.dart
   lib/stats/heatmap_grid.dart
+  lib/stats/insights_charts.dart
   lib/stats/insights_page.dart
+  lib/stats/insights_sections.dart
   lib/stats/library_stats.dart
   lib/stats/library_stats_page.dart
   lib/stats/library_stats_queries.dart
@@ -265,6 +275,7 @@ MIGRATED=(
   lib/stats/session_recorder.dart
   lib/stats/stats_queries.dart
   lib/widgets/adaptive.dart
+  lib/widgets/bottom_bar.dart
   lib/widgets/page_insets.dart
   lib/wishlist/wishlist_page.dart
 )
