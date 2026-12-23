@@ -260,6 +260,24 @@ void main() {
       await close(tester);
     });
 
+    testWidgets('a search shows its matches once, and nothing else',
+        (tester) async {
+      await open(tester, wide);
+      // "Book 0" matches ten books, the one being read among them.
+      await tester.enterText(find.byType(TextField), 'Book 0');
+      await tester.pump(const Duration(milliseconds: 200));
+      await settle(tester);
+      expect(find.text('Continue reading'), findsNothing);
+      expect(find.text('Recently added'), findsNothing);
+      expect(find.byType(BookSpine), findsNWidgets(10));
+
+      await tester.enterText(find.byType(TextField), '');
+      await tester.pump(const Duration(milliseconds: 200));
+      await settle(tester);
+      expect(find.text('Continue reading'), findsOneWidget);
+      await close(tester);
+    });
+
     testWidgets('a small library does not show its newest books twice',
         (tester) async {
       await open(tester, wide, books: 5);

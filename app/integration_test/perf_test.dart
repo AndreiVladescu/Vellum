@@ -35,6 +35,7 @@ import 'package:vellum/settings/book_face.dart';
 import 'package:vellum/settings/preferences_page.dart';
 import 'package:vellum/settings/spine_art.dart';
 import 'package:vellum/shelf/book_list_view.dart';
+import 'package:vellum/shelf/shelf_grouping.dart';
 import 'package:vellum/shelf/shelf_view.dart';
 import 'package:vellum/stats/insights_page.dart';
 import 'package:vellum/stats/month_review_page.dart';
@@ -653,7 +654,12 @@ void _type(WidgetTester tester, Finder field, String text) {
 String _shelfSignature(WidgetTester tester) {
   final shelf = find.byType(ShelfView).evaluate();
   if (shelf.isEmpty) return 'no shelf';
-  final List<Book> books = (shelf.first.widget as ShelfView).books;
+  final view = shelf.first.widget as ShelfView;
+  final books = [
+    for (final g in view.groups ?? const <ShelfGroup>[])
+      for (final e in g.entries) e.book,
+    ...view.books,
+  ];
   return books.isEmpty ? 'empty' : '${books.length}:${books.first.id}';
 }
 

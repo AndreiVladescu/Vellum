@@ -1681,7 +1681,10 @@ class _LibraryPageState extends State<LibraryPage> {
       material: widget.settings.shelfMaterial,
       typography: widget.settings.spineTypography,
       coverFileOf: repository.coverFileOf,
-      highlights: _headerDismissed ? null : _highlightsOf(view),
+      // Someone searching wants the matches, not some of them twice.
+      highlights: _headerDismissed || _query.trim().isNotEmpty
+          ? null
+          : _highlightsOf(view),
       onListen: _openPlayer,
       onDismissHighlights: () => setState(() => _headerDismissed = true),
       title: shelf?.name ?? L10n.of(context).shelfAllBooks,
