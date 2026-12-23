@@ -23,6 +23,7 @@ import '../server/connection_store.dart';
 import '../server/sync_service.dart';
 import 'app_settings.dart';
 import 'preferences_layout.dart';
+import 'app_look.dart';
 import 'appearance.dart';
 import 'book_face.dart';
 import 'spine_art.dart';
@@ -110,6 +111,10 @@ List<PrefsSection> preferencesCatalogue(
             l10n.prefsThemeSystem,
             l10n.prefsThemeLight,
             l10n.prefsThemeDark,
+            l10n.prefsLook,
+            for (final look in AppLook.values) look.label,
+            l10n.prefsTitleFace,
+            for (final face in TitleFace.values) face.labelOf(l10n),
             l10n.prefsColour,
             l10n.prefsShelfMaterial,
             l10n.prefsSpineSize,
@@ -1789,6 +1794,58 @@ class _AppearanceSection extends StatelessWidget {
             onSelectionChanged: (s) => settings.setThemeMode(s.first),
           ),
         ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+          child: Text(l10n.prefsLook, style: theme.textTheme.bodyMedium),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+          child: Wrap(
+            spacing: 12,
+            runSpacing: 12,
+            children: [
+              for (final look in AppLook.values)
+                _LookCard(
+                  look: look,
+                  title: settings.titleFace,
+                  selected: settings.look == look,
+                  onTap: () => settings.setLook(look),
+                ),
+            ],
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+          child: Text(l10n.prefsTitleFace, style: theme.textTheme.bodyMedium),
+        ),
+        RadioGroup<TitleFace>(
+          groupValue: settings.titleFace,
+          onChanged: (v) {
+            if (v != null) settings.setTitleFace(v);
+          },
+          child: Column(
+            children: [
+              for (final face in TitleFace.values)
+                RadioListTile<TitleFace>(
+                  value: face,
+                  // Each name is set in the face it names.
+                  title: Text(
+                    face.labelOf(l10n),
+                    style: face.apply(
+                      theme.textTheme.titleLarge,
+                      size: 22,
+                      look: settings.look,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+          child: Text(l10n.prefsColourInstead,
+              style: theme.textTheme.bodyMedium),
+        ),
         // Material You supersedes the seed, so say so rather than leaving the
         // picker below looking broken.
         if (defaultTargetPlatform == TargetPlatform.android)
@@ -1800,10 +1857,6 @@ class _AppearanceSection extends StatelessWidget {
             onChanged: settings.setUseDynamicColor,
           ),
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
-          child: Text(l10n.prefsColour, style: theme.textTheme.bodyMedium),
-        ),
-        Padding(
           padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
           child: Wrap(
             spacing: 10,
@@ -1813,13 +1866,14 @@ class _AppearanceSection extends StatelessWidget {
                 _SeedSwatch(
                   color: preset.color,
                   label: preset.labelOf(l10n),
-                  selected: settings.seedPreset == preset,
+                  selected:
+                      settings.look == null && settings.seedPreset == preset,
                   onTap: () => settings.setSeedPreset(preset),
                 ),
               _SeedSwatch(
                 color: settings.seedColor,
                 label: l10n.prefsSeedCustom,
-                selected: settings.seedPreset == null,
+                selected: settings.look == null && settings.seedPreset == null,
                 custom: true,
                 onTap: () => _pickCustomSeed(context),
               ),
@@ -1870,6 +1924,82 @@ class _AppearanceSection extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// A designed theme, shown as a small page of itself: its paper, its own
+/// typefaces and its accent, in the brightness the app is in now.
+class _LookCard extends StatelessWidget {
+  const _LookCard({
+    required this.look,
+    required this.title,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final AppLook look;
+  final TitleFace title;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final palette = look.paletteFor(theme.brightness);
+    final radius = BorderRadius.circular(look.corner);
+    return Semantics(
+      label: look.label,
+      button: true,
+      inMutuallyExclusiveGroup: true,
+      selected: selected,
+      excludeSemantics: true,
+      onTap: onTap,
+      child: Material(
+        color: palette.paper,
+        shape: RoundedRectangleBorder(
+          borderRadius: radius,
+          side: BorderSide(
+            color: selected
+                ? theme.colorScheme.primary
+                : theme.colorScheme.outlineVariant,
+            width: selected ? 3 : 1,
+          ),
+        ),
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: radius,
+          child: SizedBox(
+            width: 152,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    look.label,
+                    style: title
+                        .apply(theme.textTheme.titleLarge, size: 22, look: look)
+                        ?.copyWith(color: palette.ink),
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      for (final colour in [
+                        palette.accent,
+                        palette.soft,
+                        palette.muted,
+                        palette.well,
+                      ])
+                        Expanded(child: Container(height: 10, color: colour)),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

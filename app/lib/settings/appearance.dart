@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'app_look.dart';
+
 /// The look of the app, as choices rather than constants (plan 5 #39).
 ///
 /// Vellum's whole point is visual, and until now the only thing the user could
@@ -114,28 +116,46 @@ class SpineTypography {
   double get clampedWidth => widthScale.clamp(min, max);
 }
 
-/// The theme pair for a seed, or for a platform-supplied dynamic scheme.
+/// The theme pair for the chosen [look], or, when it is null, for an accent
+/// colour ([seed]) or a platform-supplied dynamic scheme.
 ///
 /// [dynamicLight]/[dynamicDark] come from Material You on Android and are null
 /// everywhere else; when present *and* enabled they win over [seed], because a
 /// user who switched Material You on is asking for the system's colour rather
-/// than ours.
+/// than ours. A [look] wins over both: it is a whole design, not a colour.
+///
+/// [title] applies either way, to the headline styles only.
 ({ThemeData light, ThemeData dark}) vellumThemes({
   required Color seed,
+  AppLook? look,
+  TitleFace title = TitleFace.sans,
   ColorScheme? dynamicLight,
   ColorScheme? dynamicDark,
   bool useDynamic = false,
 }) {
   final useIt = useDynamic && dynamicLight != null && dynamicDark != null;
-  ThemeData build(Brightness brightness, ColorScheme? dynamicScheme) =>
-      ThemeData(
-        colorScheme: useIt
-            ? dynamicScheme!
-            : ColorScheme.fromSeed(seedColor: seed, brightness: brightness),
-        // Guarantee >=48dp tap targets on every platform (not just the mobile
-        // default) so touch/accessibility targets are always reachable.
-        materialTapTargetSize: MaterialTapTargetSize.padded,
-      );
+  ThemeData build(Brightness brightness, ColorScheme? dynamicScheme) {
+    final base = look != null
+        ? lookTheme(look, brightness)
+        : ThemeData(
+            colorScheme: useIt
+                ? dynamicScheme!
+                : ColorScheme.fromSeed(seedColor: seed, brightness: brightness),
+            // Guarantee >=48dp tap targets on every platform (not just the
+            // mobile default) so touch/accessibility targets are always
+            // reachable.
+            materialTapTargetSize: MaterialTapTargetSize.padded,
+          );
+    final text = base.textTheme;
+    return base.copyWith(
+      textTheme: text.copyWith(
+        headlineLarge: title.apply(text.headlineLarge, size: 32, look: look),
+        headlineMedium: title.apply(text.headlineMedium, size: 28, look: look),
+        headlineSmall: title.apply(text.headlineSmall, size: 24, look: look),
+      ),
+    );
+  }
+
   return (
     light: build(Brightness.light, dynamicLight),
     dark: build(Brightness.dark, dynamicDark),

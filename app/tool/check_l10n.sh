@@ -216,7 +216,9 @@ MIGRATED=(
   lib/server/sync_service.dart
   lib/server/write_access_request.dart
   lib/settings/app_settings.dart
+  lib/settings/app_look.dart
   lib/settings/appearance.dart
+  lib/settings/font_licences.dart
   lib/settings/book_face.dart
   lib/settings/preferences_page.dart
   lib/settings/preferences_layout.dart

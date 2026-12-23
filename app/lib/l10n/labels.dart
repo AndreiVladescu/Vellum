@@ -20,6 +20,7 @@ import '../server/background_sync.dart';
 import '../server/server_client.dart' show ServerErrorKind, classifyServerError;
 import '../server/sync_scope.dart' show SyncScope;
 import '../server/sync_service.dart' show SyncIssue, SyncNote, SyncPhase;
+import '../settings/app_look.dart';
 import '../settings/appearance.dart';
 import '../settings/book_face.dart';
 import '../settings/shelf_group_by.dart';
@@ -98,9 +99,18 @@ extension SpineArtL10n on SpineArt {
 
 extension WallpaperL10n on Wallpaper {
   String labelOf(L10n l10n) => switch (this) {
+    Wallpaper.matched => l10n.prefsWallpaperMatched,
     Wallpaper.parchment => l10n.prefsWallpaperParchment,
     Wallpaper.fern => l10n.prefsWallpaperFern,
     Wallpaper.ocean => l10n.prefsWallpaperOcean,
+  };
+}
+
+extension TitleFaceL10n on TitleFace {
+  String labelOf(L10n l10n) => switch (this) {
+    TitleFace.serif => l10n.prefsTitleFaceSerif,
+    TitleFace.blackletter => l10n.prefsTitleFaceBlackletter,
+    TitleFace.sans => l10n.prefsTitleFaceSans,
   };
 }
 

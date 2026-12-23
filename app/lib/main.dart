@@ -45,6 +45,7 @@ import 'server/sync_service.dart';
 import 'server/sync_foreground_service.dart';
 import 'settings/app_settings.dart';
 import 'settings/appearance.dart';
+import 'settings/font_licences.dart';
 import 'settings/book_face.dart';
 import 'settings/preferences_page.dart';
 import 'settings/shelf_group_by.dart';
@@ -68,6 +69,7 @@ import 'shelf/new_shelf_dialog.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  registerFontLicences();
   // Remember the last few errors for "Copy diagnostics" (in memory only).
   ErrorLog.instance.install();
   // Edge to edge with the system bars showing, everywhere but the reader:
@@ -176,6 +178,8 @@ class VellumApp extends StatelessWidget {
         builder: (lightDynamic, darkDynamic) {
           final themes = vellumThemes(
             seed: settings.seedColor,
+            look: settings.look,
+            title: settings.titleFace,
             dynamicLight: lightDynamic,
             dynamicDark: darkDynamic,
             useDynamic: settings.useDynamicColor,

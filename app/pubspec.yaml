@@ -138,6 +138,35 @@ flutter:
     - assets/logo.png
     # A few public-domain EPUBs for the "try it with sample books" action.
     - assets/samples/
+    # The licences of the fonts below, shown on the About page's licence list.
+    - assets/fonts/HankenGrotesk-OFL.txt
+    - assets/fonts/WixMadeforText-OFL.txt
+    - assets/fonts/WixMadeforDisplay-OFL.txt
+    - assets/fonts/InstrumentSans-OFL.txt
+    - assets/fonts/YoungSerif-OFL.txt
+    - assets/fonts/GrenzeGotisch-OFL.txt
+
+  # The designed themes' typefaces (lib/settings/app_look.dart), all under the
+  # SIL Open Font License. Bundled, never fetched: the app works offline.
+  fonts:
+    - family: Hanken Grotesk
+      fonts:
+        - asset: assets/fonts/HankenGrotesk.ttf
+    - family: Wix Madefor Text
+      fonts:
+        - asset: assets/fonts/WixMadeforText.ttf
+    - family: Wix Madefor Display
+      fonts:
+        - asset: assets/fonts/WixMadeforDisplay.ttf
+    - family: Instrument Sans
+      fonts:
+        - asset: assets/fonts/InstrumentSans.ttf
+    - family: Young Serif
+      fonts:
+        - asset: assets/fonts/YoungSerif.ttf
+    - family: Grenze Gotisch
+      fonts:
+        - asset: assets/fonts/GrenzeGotisch.ttf
 
   # To add assets to your application, add an assets section, like this:
   # assets:

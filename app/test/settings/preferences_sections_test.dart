@@ -16,6 +16,7 @@ import 'package:vellum/l10n/delegates.dart';
 import 'package:vellum/l10n/gen/app_localizations.dart';
 import 'package:vellum/server/connection_store.dart';
 import 'package:vellum/server/sync_service.dart';
+import 'package:vellum/settings/app_look.dart';
 import 'package:vellum/settings/app_settings.dart';
 import 'package:vellum/settings/preferences_layout.dart';
 import 'package:vellum/settings/preferences_page.dart';
@@ -187,6 +188,42 @@ void main() {
     await settle(tester);
     expect(find.text('Borrowing notifications'), findsOneWidget);
     expect(find.byType(SwitchListTile), findsWidgets);
+    await unmount(tester);
+  });
+
+  testWidgets('wide: the settings get 640, not what the window leaves over',
+      (tester) async {
+    tester.view.physicalSize = const Size(1300, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await load(tester);
+    await pump(tester, section: 'appearance');
+    expect(tester.getSize(find.byType(RadioListTile<TitleFace>).first).width,
+        640);
+    await unmount(tester);
+  });
+
+  testWidgets('theme cards and title typefaces apply when tapped',
+      (tester) async {
+    tester.view.physicalSize = const Size(1300, 1400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await load(tester);
+    await pump(tester, section: 'appearance');
+
+    final semantics = tester.ensureSemantics();
+    expect(tester.getSemantics(find.bySemanticsLabel('Vellum')),
+        isSemantics(isSelected: true, isButton: true));
+    await tester.tap(find.text('Spore'));
+    await settle(tester);
+    expect(settings.look, AppLook.spore);
+    expect(tester.getSemantics(find.bySemanticsLabel('Vellum')),
+        isSemantics(isSelected: false));
+
+    await tester.tap(find.text('Blackletter'));
+    await settle(tester);
+    expect(settings.titleFace, TitleFace.blackletter);
+    semantics.dispose();
     await unmount(tester);
   });
 

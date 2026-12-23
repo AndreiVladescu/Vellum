@@ -199,16 +199,21 @@ class _PrefsLayoutState extends State<PrefsLayout> {
             ),
             const VerticalDivider(width: 1),
             Expanded(
-              child: _SectionView(
-                // A new key per section so the scroll position starts at the
-                // top rather than carrying over from the last one.
-                key: ValueKey(selected.id),
-                section: selected,
-                focusEntry: _focusEntry,
-                focusToken: _focusToken,
-                padding: readableInsets(
-                    context, const EdgeInsets.symmetric(vertical: 8),
-                    maxWidth: 640),
+              child: LayoutBuilder(
+                builder: (context, pane) => _SectionView(
+                  // A new key per section so the scroll position starts at the
+                  // top rather than carrying over from the last one.
+                  key: ValueKey(selected.id),
+                  section: selected,
+                  focusEntry: _focusEntry,
+                  focusToken: _focusToken,
+                  padding: readableInsets(
+                    context,
+                    const EdgeInsets.symmetric(vertical: 8),
+                    maxWidth: 640,
+                    available: pane.maxWidth,
+                  ),
+                ),
               ),
             ),
           ],

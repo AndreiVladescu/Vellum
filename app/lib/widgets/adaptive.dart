@@ -23,15 +23,16 @@ const double readableWidth = 720;
 /// mouse wheel would do nothing over the empty margins. Padding *inside* the
 /// scroll view keeps it full-width and only moves the content.
 ///
-/// Measures the window, so it is for a page that fills it — which every page
-/// pushed with `Navigator.push` does.
+/// Measures the window, which suits a page pushed with `Navigator.push`. A list
+/// that has only part of it passes that width as [available].
 EdgeInsets readableInsets(
   BuildContext context,
   EdgeInsets base, {
   double maxWidth = readableWidth,
+  double? available,
 }) =>
     pageInsets(context, base) +
-    _centring(MediaQuery.sizeOf(context).width, maxWidth);
+    _centring(available ?? MediaQuery.sizeOf(context).width, maxWidth);
 
 EdgeInsets _centring(double available, double maxWidth) =>
     EdgeInsets.symmetric(horizontal: math.max(0, (available - maxWidth) / 2));

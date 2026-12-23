@@ -4,8 +4,13 @@ import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:material_ui/material_ui.dart';
 
+import 'app_look.dart';
+
 /// Built-in library wallpapers. Each adapts to light/dark theme.
 enum Wallpaper {
+  /// The wall that belongs to the chosen theme. Without one (a colour scheme)
+  /// it is the parchment, which was the default before themes.
+  matched,
   parchment,
   fern,
   ocean;
@@ -26,12 +31,17 @@ class WallpaperBackground extends StatelessWidget {
   Widget build(BuildContext context) {
     final dark = Theme.of(context).brightness == Brightness.dark;
     final view = View.of(context);
+    final look = Theme.of(context).extension<LookColors>();
     final ramp = _VerticalRamp(switch ((wallpaper, dark)) {
-      (Wallpaper.parchment, false) => const [
+      (Wallpaper.matched, _) when look != null => [
+        look.wallTop,
+        look.wallBottom,
+      ],
+      (Wallpaper.matched || Wallpaper.parchment, false) => const [
         Color(0xFFFAF4E8),
         Color(0xFFEBDCC3),
       ],
-      (Wallpaper.parchment, true) => const [
+      (Wallpaper.matched || Wallpaper.parchment, true) => const [
         Color(0xFF262019),
         Color(0xFF171310),
       ],

@@ -2235,6 +2235,41 @@
     "description": "Spine artwork choice: the cover's dominant colour."
   },
 
+  "prefsWallpaperMatched": "Match the theme",
+  "@prefsWallpaperMatched": {
+    "description": "Name of the wallpaper choice that takes its colours from the chosen theme."
+  },
+
+  "prefsLook": "Theme",
+  "@prefsLook": {
+    "description": "Heading above the three designed themes (Vellum, Dusk, Spore) in Preferences."
+  },
+
+  "prefsTitleFace": "Title typeface",
+  "@prefsTitleFace": {
+    "description": "Heading above the choice of typeface for big titles."
+  },
+
+  "prefsTitleFaceSerif": "Warm serif",
+  "@prefsTitleFaceSerif": {
+    "description": "Title typeface choice: a bookish serif."
+  },
+
+  "prefsTitleFaceBlackletter": "Blackletter",
+  "@prefsTitleFaceBlackletter": {
+    "description": "Title typeface choice: a gothic face, like old printed books."
+  },
+
+  "prefsTitleFaceSans": "Plain",
+  "@prefsTitleFaceSans": {
+    "description": "Title typeface choice: the same plain sans serif as the rest of the app."
+  },
+
+  "prefsColourInstead": "Or a colour of your own",
+  "@prefsColourInstead": {
+    "description": "Heading above the accent colour swatches, below the designed themes. Picking one replaces the theme."
+  },
+
   "prefsWallpaperParchment": "Warm parchment",
   "@prefsWallpaperParchment": {
     "description": "Name of a built-in wallpaper."

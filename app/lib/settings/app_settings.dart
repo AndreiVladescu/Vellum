@@ -9,6 +9,7 @@ import '../stats/insights_range.dart';
 import '../stats/reading_goals.dart';
 import 'package:uuid/uuid.dart';
 
+import 'app_look.dart';
 import 'appearance.dart';
 import 'book_face.dart';
 import 'shelf_group_by.dart';
@@ -50,6 +51,8 @@ class AppSettingsStore extends ChangeNotifier {
   // Appearance (plan 5 #39).
   static const _themeModeKey = 'settings.themeMode';
   static const _seedKey = 'settings.seedColor';
+  static const _lookKey = 'settings.look';
+  static const _titleFaceKey = 'settings.titleFace';
   static const _dynamicColorKey = 'settings.useDynamicColor';
   static const _shelfMaterialKey = 'settings.shelfMaterial';
   static const _spineTitleScaleKey = 'settings.spineTitleScale';
@@ -153,6 +156,45 @@ class AppSettingsStore extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// What [_lookKey] holds when the scheme comes from a colour instead.
+  static const _colourLook = 'colour';
+
+  /// The designed theme, or null when the scheme comes from [seedColor] or
+  /// Material You. With nothing stored it is the default theme, except on an
+  /// install where a colour was picked before the themes existed: that choice
+  /// was deliberate, so it stands.
+  AppLook? get look {
+    final stored = _prefs.getString(_lookKey);
+    if (stored == null) {
+      final pickedColour = (_prefs.getString(_seedKey) ?? '').isNotEmpty;
+      return pickedColour || useDynamicColor ? null : AppLook.fallback;
+    }
+    if (stored == _colourLook) return null;
+    return AppLook.values.where((l) => l.name == stored).firstOrNull ??
+        AppLook.fallback;
+  }
+
+  Future<void> setLook(AppLook value) async {
+    await _prefs.setString(_lookKey, value.name);
+    // A theme replaces the system colours, so their switch must not stay on.
+    await _prefs.setBool(_dynamicColorKey, false);
+    notifyListeners();
+  }
+
+  /// The typeface of big titles. Until one is picked it follows the theme: the
+  /// serif with a designed one, the plain face with a colour scheme, which is
+  /// how those have always looked.
+  TitleFace get titleFace {
+    final stored = _prefs.getString(_titleFaceKey);
+    return TitleFace.values.where((f) => f.name == stored).firstOrNull ??
+        (look == null ? TitleFace.sans : TitleFace.serif);
+  }
+
+  Future<void> setTitleFace(TitleFace value) async {
+    await _prefs.setString(_titleFaceKey, value.name);
+    notifyListeners();
+  }
+
   /// The scheme seed. Stored as a preset name when it is one, and as `#RRGGBB`
   /// when the user picked their own — so a preset survives us restyling it
   /// later, while a custom colour survives us adding presets.
@@ -176,12 +218,15 @@ class AppSettingsStore extends ChangeNotifier {
     return SeedPreset.values.where((p) => p.name == stored).firstOrNull;
   }
 
+  /// Picking a colour also leaves the designed theme: the two are one choice.
   Future<void> setSeedPreset(SeedPreset value) async {
+    await _prefs.setString(_lookKey, _colourLook);
     await _prefs.setString(_seedKey, value.name);
     notifyListeners();
   }
 
   Future<void> setCustomSeed(Color value) async {
+    await _prefs.setString(_lookKey, _colourLook);
     final rgb = value.toARGB32() & 0xFFFFFF;
     await _prefs.setString(
       _seedKey,
@@ -196,6 +241,7 @@ class AppSettingsStore extends ChangeNotifier {
   bool get useDynamicColor => _prefs.getBool(_dynamicColorKey) ?? false;
 
   Future<void> setUseDynamicColor(bool value) async {
+    if (value) await _prefs.setString(_lookKey, _colourLook);
     await _prefs.setBool(_dynamicColorKey, value);
     notifyListeners();
   }
@@ -229,7 +275,7 @@ class AppSettingsStore extends ChangeNotifier {
     return Wallpaper.values
             .where((w) => w.name == stored)
             .firstOrNull ??
-        Wallpaper.parchment;
+        Wallpaper.matched;
   }
 
   Future<void> setWallpaper(Wallpaper value) async {

@@ -8,6 +8,14 @@ follow [semantic versioning](https://semver.org/).
 
 ## Unreleased
 
+### Added
+
+- **Three themes.** Vellum (the new default), Dusk and Spore, each in light and
+  dark, in *Preferences → Appearance*. A colour you had already picked is kept,
+  and the colours are still there below the themes.
+- **Title typefaces.** Book titles in a warm serif, a blackletter or plain.
+- **A wall that matches the theme**, as a fourth wallpaper.
+
 ### Changed
 
 - **One layout at every window size.** The main window has the bottom Shelf /
@@ -15,6 +23,11 @@ follow [semantic versioning](https://semver.org/).
   menu is gone.
 - **Books open as their own page.** A book no longer opens in a pane beside the
   shelf on wide windows.
+
+### Fixed
+
+- **Preferences squeezed on wide windows.** The settings now use the space beside
+  the section list.
 
 ---
 

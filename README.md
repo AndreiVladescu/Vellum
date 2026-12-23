@@ -317,9 +317,10 @@ a bookshop.
 **See what you've been reading.** ☰ → *Reading insights* keeps your sittings,
 pages turned and finished books.
 
-**Make it look how you want.** ☰ → *Preferences* controls the shelf: spine
-colours and lettering, the wallpaper behind the shelves, whether books show
-spine-out or cover-out, and light/dark for the app itself.
+**Make it look how you want.** ☰ → *Preferences* has three themes
+(Vellum, Dusk and Spore) in light and dark, or a colour of your own, and three
+typefaces for titles. It also controls the shelf: spine colours and lettering,
+the wallpaper behind the shelves, and whether books show spine-out or cover-out.
 
 ---
 

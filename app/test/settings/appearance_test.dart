@@ -23,7 +23,8 @@ void main() {
   }
 
   group('persistence', () {
-    test('defaults keep an existing install looking unchanged', () async {
+    // The default theme and typeface are in app_look_test.dart.
+    test('defaults of the colour scheme and the shelf', () async {
       final s = await store();
       expect(s.themeMode, ThemeMode.system);
       expect(s.seedPreset, SeedPreset.leather);
