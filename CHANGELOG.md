@@ -48,6 +48,7 @@ follow [semantic versioning](https://semver.org/).
   and now say so.
 - Double-clicking a title or year in the console's table edits it again, and a
   search that finds nothing no longer says the library is empty.
+- Server: updated the email, JSON and URL libraries for published security fixes.
 
 ---
 
