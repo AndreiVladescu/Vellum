@@ -576,52 +576,63 @@ class _LeadShelf extends StatelessWidget {
   Widget build(BuildContext context) {
     final area = _bookAreaHeight * scale;
     final board = _boardHeightFor(context, labelled: true);
-    return Stack(
-      children: [
-        Positioned(
-          top: area,
-          left: padding.left,
-          right: padding.right,
-          height: board,
-          child: _Board(material: material),
-        ),
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          padding: padding,
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
+    return LayoutBuilder(
+      builder: (context, constraints) => SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        padding: padding,
+        // The board is at least as wide as the shelf below, and as long as the
+        // books when they run past the edge: it scrolls with them.
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            minWidth: math.max(0, constraints.maxWidth - padding.horizontal),
+          ),
+          child: Stack(
             children: [
-              for (final (i, block) in blocks.indexed)
-                SizedBox(
-                  width: block.width + (i == blocks.length - 1 ? 0 : _blockGap),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      SizedBox(
-                        height: area,
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.end,
-                          children: [
-                            for (final book in block.children)
-                              Padding(
-                                padding:
-                                    const EdgeInsets.only(right: _spineGap),
-                                child: book,
-                              ),
-                          ],
-                        ),
+              Positioned(
+                top: area,
+                left: 0,
+                right: 0,
+                height: board,
+                child: _Board(material: material),
+              ),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  for (final (i, block) in blocks.indexed)
+                    SizedBox(
+                      width: block.width +
+                          (i == blocks.length - 1 ? 0 : _blockGap),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          SizedBox(
+                            height: area,
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.end,
+                              children: [
+                                for (final book in block.children)
+                                  Padding(
+                                    padding: const EdgeInsets.only(
+                                        right: _spineGap),
+                                    child: book,
+                                  ),
+                              ],
+                            ),
+                          ),
+                          SizedBox(
+                            height: board + _rowGap,
+                            child: _labelOf(context, block, board),
+                          ),
+                        ],
                       ),
-                      SizedBox(
-                        height: board + _rowGap,
-                        child: _labelOf(context, block, board),
-                      ),
-                    ],
-                  ),
-                ),
+                    ),
+                ],
+              ),
             ],
           ),
         ),
-      ],
+      ),
     );
   }
 
