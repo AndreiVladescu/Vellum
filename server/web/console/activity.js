@@ -22,7 +22,7 @@ export async function showActivity(before){
   }
   const rows = (body.rows||[]).map(r => `
     <div class="row" style="justify-content:space-between; gap:12px;
-        padding:6px 0; border-bottom:1px solid var(--line)">
+        padding:6px 0; border-bottom:1px solid var(--rule)">
       <span><strong>${esc(r.action)}</strong>
         ${r.detail ? '· ' + esc(r.detail) : ''}</span>
       <span class="muted" style="font-size:12px; white-space:nowrap">

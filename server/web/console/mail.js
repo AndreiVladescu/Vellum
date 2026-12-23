@@ -10,8 +10,8 @@ import { ask } from './dialogs.js';
 /// invitation has to be copied out of a dialog and pasted into a chat window,
 /// and nothing on screen said why, or that it could be otherwise.
 export function mailStrip(mail){
-  const box = 'margin:18px 0 0; padding:10px 12px; border:1px solid var(--line);'
-    + ' border-radius:8px; font-size:12px';
+  const box = 'margin:18px 0 0; padding:10px 12px; border:1px solid var(--rule);'
+    + ' border-radius:var(--radius-card); font-size:12px';
   if (mail && mail.enabled) {
     return `
       <div class="row" style="${box}; justify-content:space-between; gap:12px">

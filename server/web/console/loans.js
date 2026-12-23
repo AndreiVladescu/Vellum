@@ -53,7 +53,7 @@ export async function showLoans(){
              data-copy="${esc(r.copy_id)}">Lend</button>`;
     return `
     <div class="row" style="justify-content:space-between; gap:12px;
-        padding:8px 0; border-bottom:1px solid var(--line)">
+        padding:8px 0; border-bottom:1px solid var(--rule)">
       <span><strong>${esc(r.book_title)}</strong>${where}${status}</span>
       <span class="row" style="gap:6px">${action}</span>
     </div>`;
@@ -150,8 +150,8 @@ export async function showBookCopies(bookId){
         + (loan.due_at ? ` · due ${esc(loan.due_at.slice(0,10))}` : ' · no date agreed')
       : 'On the shelf';
     return `
-    <div style="padding:10px 12px; margin-bottom:8px; border:1px solid var(--line);
-        border-radius:8px">
+    <div style="padding:10px 12px; margin-bottom:8px; border:1px solid var(--rule);
+        border-radius:var(--radius-card)">
       <div class="row" style="justify-content:space-between; gap:12px; align-items:flex-start">
         <span>
           <strong>${c.location ? esc(c.location) : '<span class="dim">Somewhere…</span>'}</strong>

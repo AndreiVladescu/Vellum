@@ -140,6 +140,15 @@ while). It is the primary way to manage the library; the app's Sharing screen
 covers the same
 endpoints for on-device use.
 
+**Themes.** The app and the console share three designed themes, Vellum, Dusk
+and Spore, each in light and dark, plus three title typefaces. The palettes are
+written twice and kept in step by hand: `app/lib/settings/app_look.dart` and
+`server/web/theme.css`. In the app a scheme made from one accent colour is the
+alternative to a theme; the console has only the themes. The console's choice
+is per browser (`localStorage`), put on `<html>` by `web/theme.js` before the
+first paint, and the standalone pages (shared book, invitation, reading room)
+follow it. Fonts are bundled in both, never fetched.
+
 **The console is a folder of ES modules** (`server/web/console/`), one per page
 or concern — the API client, state, dialogs, the books table, import, detail,
 loans, shares, people, mail and so on — with `main.js` as the entry point. It

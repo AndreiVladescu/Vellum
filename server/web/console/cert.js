@@ -28,12 +28,12 @@ export async function showCert(){
         (Server → Import) to connect over HTTPS. Check the fingerprint matches the
         one the server logged on startup before trusting it.</p>
       <label>SHA-256 fingerprint</label>
-      <div style="font-family:monospace; font-size:12px; word-break:break-all;
-                  padding:8px 10px; border:1px solid var(--line); border-radius:8px;
-                  background:var(--row); margin-bottom:10px">${esc(cert.fingerprint)}</div>
+      <div style="font-family:var(--mono); font-size:12px; word-break:break-all;
+                  padding:8px 10px; border:1px solid var(--rule); border-radius:var(--radius-inner);
+                  background:var(--paper-3); margin-bottom:10px">${esc(cert.fingerprint)}</div>
       <label>Certificate (PEM)</label>
       <textarea readonly rows="8" onclick="this.select()"
-                style="width:100%; font-family:monospace; font-size:12px">${esc(cert.pem)}</textarea>
+                style="width:100%; font-family:var(--mono); font-size:12px">${esc(cert.pem)}</textarea>
       <div class="row" style="justify-content:flex-end; gap:8px; margin-top:12px">
         <button class="btn" onclick="copyCert()">Copy PEM</button>
         <button class="btn" onclick="downloadCert()">Download cert.pem</button>

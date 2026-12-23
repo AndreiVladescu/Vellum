@@ -120,3 +120,65 @@ async fn nothing_but_the_listed_modules_is_reachable() {
         );
     }
 }
+
+#[tokio::test]
+async fn the_fonts_are_served_from_their_list_and_may_be_cached() {
+    let app = app().await;
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("web/fonts");
+    let mut fonts = 0;
+    for entry in std::fs::read_dir(dir).unwrap() {
+        let name = entry.unwrap().file_name().into_string().unwrap();
+        let res = get(&app, &format!("/assets/fonts/{name}")).await;
+        assert_eq!(res.status(), StatusCode::OK, "{name} is not embedded");
+        if name.ends_with(".woff2") {
+            fonts += 1;
+            assert_eq!(res.headers()[header::CONTENT_TYPE], "font/woff2", "{name}");
+            assert_eq!(
+                res.headers()[header::CACHE_CONTROL],
+                "public, max-age=31536000, immutable",
+                "{name}"
+            );
+            let body = axum::body::to_bytes(res.into_body(), usize::MAX)
+                .await
+                .unwrap();
+            assert_eq!(&body[..4], b"wOF2", "{name}");
+        }
+    }
+    assert_eq!(fonts, 6);
+    for uri in [
+        "/assets/fonts/nope.woff2",
+        "/assets/fonts/",
+        "/assets/fonts/..%2Ftheme.css",
+    ] {
+        let res = get(&app, uri).await;
+        assert!(
+            res.status() == StatusCode::NOT_FOUND || res.status() == StatusCode::BAD_REQUEST,
+            "{uri} answered {}",
+            res.status()
+        );
+    }
+}
+
+#[tokio::test]
+async fn every_page_applies_the_stored_appearance_before_it_draws() {
+    let app = app().await;
+    for (uri, kind) in [
+        ("/assets/theme.css", "text/css; charset=utf-8"),
+        ("/assets/theme.js", "text/javascript; charset=utf-8"),
+    ] {
+        let res = get(&app, uri).await;
+        assert_eq!(res.status(), StatusCode::OK, "{uri}");
+        assert_eq!(res.headers()[header::CONTENT_TYPE], kind, "{uri}");
+    }
+    for uri in ["/", "/join/x", "/reset/x", "/p/x", "/read/x", "/room/x"] {
+        let res = get(&app, uri).await;
+        let body = axum::body::to_bytes(res.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let html = String::from_utf8(body.to_vec()).unwrap();
+        // Blocking, so no `defer`, `async` or `type="module"`.
+        let script = html.find(r#"<script src="/assets/theme.js"></script>"#);
+        let style = html.find(r#"href="/assets/theme.css""#);
+        assert!(script.is_some() && style.is_some(), "{uri}");
+    }
+}

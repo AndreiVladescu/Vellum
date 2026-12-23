@@ -15,6 +15,9 @@ follow [semantic versioning](https://semver.org/).
   and the colours are still there below the themes.
 - **Title typefaces.** Book titles in a warm serif, a blackletter or plain.
 - **A wall that matches the theme**, as a fourth wallpaper.
+- **The same themes in the web console.** *Appearance*, at the foot of its menu,
+  picks theme, light or dark, and title typeface for that browser. Shared-book,
+  invitation and reading-room pages follow it.
 
 ### Changed
 

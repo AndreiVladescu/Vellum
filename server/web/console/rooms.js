@@ -15,7 +15,7 @@ export async function showRooms(){
 
   const list = rooms.length ? rooms.map(r => `
     <div class="row" style="justify-content:space-between; gap:12px;
-        padding:8px 0; border-bottom:1px solid var(--line)">
+        padding:8px 0; border-bottom:1px solid var(--rule)">
       <span><strong>${esc(r.name)}</strong>
         <span class="muted">· revision ${r.revision}${r.mine ? '' : ' · shared with you'}</span></span>
       <span class="row" style="gap:6px">

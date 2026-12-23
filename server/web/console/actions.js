@@ -7,6 +7,7 @@ import { applyView, deleteView, toggleCol } from './views.js';
 import { importToggle } from './import.js';
 import { pickUpload } from './uploads.js';
 import { quickAdd, removeTag } from './tags.js';
+import { setAppearance } from './appearance.js';
 import { cancelDetail, deleteBook, detailPick, enrichFromDetail,
   pickDetailCandidate, saveDetail } from './detail.js';
 import { copyUrl, createLink, openLink, openReader } from './links.js';
@@ -120,6 +121,7 @@ export const CHANGE_ACTIONS = {
   togglerow: el => toggleRow(el.dataset.book, el.checked),
   importtoggle: el => importToggle(Number(el.dataset.index), el.checked),
   togglecol: el => toggleCol(el.dataset.key, el.checked),
+  appearance: el => setAppearance(el.dataset.key, el.value),
 };
 
 export function delegate(type, table, attr) {

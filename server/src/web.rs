@@ -45,6 +45,71 @@ pub async fn console_css() -> impl IntoResponse {
     )
 }
 
+/// The colours, type and shapes every page shares.
+pub async fn theme_css() -> impl IntoResponse {
+    (
+        [
+            (header::CONTENT_TYPE, "text/css; charset=utf-8"),
+            REVALIDATE,
+        ],
+        include_str!("../web/theme.css"),
+    )
+}
+
+/// Puts the stored appearance on a page before it is drawn.
+pub async fn theme_js() -> impl IntoResponse {
+    (
+        [
+            (header::CONTENT_TYPE, "text/javascript; charset=utf-8"),
+            REVALIDATE,
+        ],
+        include_str!("../web/theme.js"),
+    )
+}
+
+macro_rules! font {
+    ($name:literal) => {
+        (
+            $name,
+            include_bytes!(concat!("../web/fonts/", $name)).as_slice(),
+        )
+    };
+}
+
+/// The typefaces and their licences, which have to travel with them. A fixed
+/// list for the same reason as the console modules. The version in a font's
+/// name is what lets it be cached for good, so a changed file needs a new one.
+const FONTS: &[(&str, &[u8])] = &[
+    font!("grenze-gotisch-v1.woff2"),
+    font!("grenze-gotisch-OFL.txt"),
+    font!("hanken-grotesk-v1.woff2"),
+    font!("hanken-grotesk-OFL.txt"),
+    font!("instrument-sans-v1.woff2"),
+    font!("instrument-sans-OFL.txt"),
+    font!("wix-madefor-display-v1.woff2"),
+    font!("wix-madefor-display-OFL.txt"),
+    font!("wix-madefor-text-v1.woff2"),
+    font!("wix-madefor-text-OFL.txt"),
+    font!("young-serif-v1.woff2"),
+    font!("young-serif-OFL.txt"),
+];
+
+pub async fn font(Path(name): Path<String>) -> Response {
+    let Some((name, bytes)) = FONTS.iter().find(|(n, _)| *n == name) else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let (kind, cache) = if name.ends_with(".woff2") {
+        ("font/woff2", "public, max-age=31536000, immutable")
+    } else {
+        ("text/plain; charset=utf-8", REVALIDATE.1)
+    };
+    (
+        [(header::CONTENT_TYPE, kind), (header::CACHE_CONTROL, cache)],
+        *bytes,
+    )
+        .into_response()
+}
+
 /// The console's script, one ES module per page or concern (`web/console/`),
 /// served at `/assets/console/<name>`. Every file is listed here by name and
 /// embedded at compile time, so the binary still carries the whole console and
@@ -66,6 +131,10 @@ const CONSOLE_MODULES: &[(&str, &str)] = &[
         include_str!("../web/console/app_passwords.js"),
     ),
     ("api.js", include_str!("../web/console/api.js")),
+    (
+        "appearance.js",
+        include_str!("../web/console/appearance.js"),
+    ),
     ("books.js", include_str!("../web/console/books.js")),
     ("boot.js", include_str!("../web/console/boot.js")),
     ("bulk.js", include_str!("../web/console/bulk.js")),

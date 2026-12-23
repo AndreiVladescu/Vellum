@@ -97,7 +97,7 @@ export async function setup2fa(){
       html: `
         <div style="text-align:center">
           <img alt="QR code for your authenticator app" width="200" height="200"
-               style="background:#fff; padding:6px; border-radius:6px"
+               class="qr"
                src="data:image/svg+xml;base64,${btoa(s.qr_svg)}">
         </div>
         <p style="margin:8px 0 4px">Or add it by hand with this key:</p>
@@ -128,7 +128,7 @@ export function showRecoveryCodes(codes, justEnabled){
         instead of a code, for the day your phone is lost. Keep them somewhere
         that is not your phone. <strong>This is the only time they are
         shown</strong>${justEnabled ? '' : ' — the old ones no longer work'}.</p>
-      <div class="linkout" style="font-family:monospace; columns:2; line-height:1.7">${
+      <div class="linkout" style="columns:2; line-height:1.7">${
         codes.map(c => `<div>${esc(c)}</div>`).join('')}</div>
       <div class="row">
         <button class="btn" data-act="copysecret" data-secret="${esc(all)}">Copy</button>

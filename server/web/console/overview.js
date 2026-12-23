@@ -109,7 +109,7 @@ export function buildOverview(r, today, isMaster){
   return m;
 }
 
-const ROW = 'justify-content:space-between; gap:12px; padding:6px 0; border-bottom:1px solid var(--line)';
+const ROW = 'justify-content:space-between; gap:12px; padding:6px 0; border-bottom:1px solid var(--rule)';
 
 function section(title, link, inner){
   return `<section class="ov-section">

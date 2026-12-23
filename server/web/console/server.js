@@ -112,7 +112,7 @@ export function sweepHtml(report){
 
 function line(k, v){
   return `<div class="row" style="justify-content:space-between; gap:16px;
-      padding:6px 0; border-bottom:1px solid var(--line)">
+      padding:6px 0; border-bottom:1px solid var(--rule)">
       <span>${esc(k)}</span><strong style="text-align:right; overflow-wrap:anywhere">${esc(String(v))}</strong></div>`;
 }
 

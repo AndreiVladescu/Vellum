@@ -34,7 +34,7 @@ export async function showRequests(){
       : 'no physical copy is on record';
     return `
     <div class="row" style="justify-content:space-between; gap:12px;
-        padding:8px 0; border-bottom:1px solid var(--line)">
+        padding:8px 0; border-bottom:1px solid var(--rule)">
       <span>
         <strong>${esc(r.book_title)}</strong>
         <span class="muted">· ${esc(r.requester_email)}</span>

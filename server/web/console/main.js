@@ -39,6 +39,7 @@ import * as overviewModule from './overview.js';
 import * as serverModule from './server.js';
 import * as activityModule from './activity.js';
 import * as searchModule from './search.js';
+import * as appearanceModule from './appearance.js';
 import * as routerModule from './router.js';
 import { start } from './boot.js';
 
@@ -55,7 +56,7 @@ const modules = [
   tagsModule, bulkModule, detailModule, linksModule,
   certModule, requestsModule, loansModule, remindersModule,
   roomsModule, sharesModule, peopleModule, appPasswordsModule, securityModule, mailModule,
-  overviewModule, serverModule, activityModule, searchModule, routerModule,
+  overviewModule, serverModule, activityModule, searchModule, appearanceModule, routerModule,
 ];
 for (const mod of modules) {
   for (const [name, value] of Object.entries(mod)) {

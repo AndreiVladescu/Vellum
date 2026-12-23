@@ -38,7 +38,7 @@ export async function showPeople(){
 
   const rows = users.map(u => `
     <div class="row" style="justify-content:space-between; gap:12px;
-        padding:8px 0; border-bottom:1px solid var(--line)">
+        padding:8px 0; border-bottom:1px solid var(--rule)">
       <span>
         <strong>${esc(u.display_name || u.email)}</strong>
         ${u.is_master ? '<span class="muted"> · owner</span>' : ''}

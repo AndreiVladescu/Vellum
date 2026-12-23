@@ -5,59 +5,43 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Vellum — shared book</title>
 <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<script src="/assets/theme.js"></script>
+<link rel="stylesheet" href="/assets/theme.css">
 <style>
-  :root {
-    color-scheme: light dark;
-    --bg:#eee9dd; --fg:#2e2822; --muted:#7d7263; --accent:#6e573f;
-    --card:#f8f4e9; --line:#d5ccba; --gilt:#97825a;
-    --laid:rgba(46,40,34,.025);
-    --shadow:0 14px 40px rgba(46,38,28,.18);
-    --serif:'Iowan Old Style','Palatino Linotype',Palatino,'Book Antiqua',Georgia,serif;
-    --sans:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;
-  }
-  @media (prefers-color-scheme: dark) {
-    :root { --bg:#141210; --fg:#dcd5c6; --muted:#8f8674; --accent:#94795a;
-            --card:#1b1814; --line:#353026; --laid:rgba(220,213,198,.02);
-            --shadow:0 14px 40px rgba(0,0,0,.55); }
-  }
   * { box-sizing: border-box; }
   body {
     margin:0; min-height:100vh; display:grid; place-items:center;
-    font-family:var(--sans); color:var(--fg);
-    background:
-      repeating-linear-gradient(0deg, transparent 0 26px, var(--laid) 26px 27px),
-      var(--bg);
   }
   .card {
     position:relative; max-width:480px; margin:24px; padding:32px 30px 28px;
-    border:1px solid var(--line); border-top:3px double var(--gilt);
-    border-radius:12px;
-    background:var(--card); box-shadow:var(--shadow); overflow:hidden;
+    border:1px solid var(--rule); border-top:3px double var(--muted);
+    border-radius:var(--radius-card);
+    background:var(--paper-2); box-shadow:var(--shadow-card); overflow:hidden;
   }
-  .eyebrow {
-    font-size:.62rem; text-transform:uppercase; letter-spacing:.22em;
-    color:var(--muted); margin:6px 0 12px;
+  .eyebrow { font-size:.8rem; color:var(--muted); margin:6px 0 12px; }
+  h1 {
+    font-family:var(--font-title); font-weight:var(--title-weight); font-synthesis:none;
+    font-size:max(1.7rem, var(--title-size)); line-height:1.15; margin:0 0 4px;
   }
-  h1 { font-family:var(--serif); font-size:1.7rem; font-weight:600; line-height:1.15; margin:0 0 4px; }
   .subtitle { font-style:italic; color:var(--muted); margin:0 0 6px; }
   .authors { color:var(--muted); margin:0 0 18px; }
   .desc { line-height:1.6; white-space:pre-wrap; }
   .btn {
     display:inline-block; margin-top:22px; padding:12px 22px; border:0;
-    border-radius:9px; background:var(--accent); color:#fff; font-size:1rem;
-    text-decoration:none; cursor:pointer; transition:filter .12s;
+    border-radius:var(--radius-button); background:var(--accent); color:var(--accent-ink);
+    font:inherit; text-decoration:none; cursor:pointer; transition:filter .12s;
   }
   .btn:hover { filter:brightness(1.08); }
-  .btn:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+  .btn.second { background:var(--paper-3); color:var(--ink); }
   .btn[disabled] { opacity:.5; pointer-events:none; }
   .note { margin-top:14px; font-size:.85rem; color:var(--muted); }
-  .err { color:#b3261e; }
+  .err { color:var(--danger); }
   .lock input {
     width:100%; margin:14px 0 0; padding:11px 13px; font:inherit;
-    border:1px solid var(--line); border-radius:9px;
-    background:var(--bg); color:var(--fg);
+    border:1px solid var(--muted); border-radius:var(--radius-inner);
+    background:var(--paper-2); color:var(--ink);
   }
-  .lock input:focus { outline:none; border-color:var(--accent); }
+  .lock input:focus { border-color:var(--accent); }
 </style>
 </head>
 <body>
@@ -130,7 +114,7 @@
         // safe option and "download" is the one that spends the link.
         html += '<a class="btn" href="/r/' + encodeURIComponent(token) +
           '">Read it here</a> ';
-        html += '<a class="btn" href="/api/public/' + encodeURIComponent(token) +
+        html += '<a class="btn second" href="/api/public/' + encodeURIComponent(token) +
           '/file">Download</a>';
         if (b.one_time) html += '<p class="note">This is a one-time download — ' +
           'the link stops working afterwards.</p>';

@@ -1,0 +1,145 @@
+/* The tokens every page of the server shares: colour, type and shape.
+   Three themes, each light and dark. theme.js puts the choice on <html> as
+   data-theme, data-mode (absent = follow the system) and data-title. No colour
+   or font belongs in any other stylesheet. */
+
+/* The version is in the file name, so these can be cached for good. */
+@font-face { font-family:'Hanken Grotesk'; font-weight:100 900; font-display:swap;
+  src:url(/assets/fonts/hanken-grotesk-v1.woff2) format('woff2'); }
+@font-face { font-family:'Wix Madefor Text'; font-weight:400 800; font-display:swap;
+  src:url(/assets/fonts/wix-madefor-text-v1.woff2) format('woff2'); }
+@font-face { font-family:'Wix Madefor Display'; font-weight:400 800; font-display:swap;
+  src:url(/assets/fonts/wix-madefor-display-v1.woff2) format('woff2'); }
+@font-face { font-family:'Instrument Sans'; font-weight:400 700; font-display:swap;
+  src:url(/assets/fonts/instrument-sans-v1.woff2) format('woff2'); }
+@font-face { font-family:'Young Serif'; font-weight:400; font-display:swap;
+  src:url(/assets/fonts/young-serif-v1.woff2) format('woff2'); }
+@font-face { font-family:'Grenze Gotisch'; font-weight:100 900; font-display:swap;
+  src:url(/assets/fonts/grenze-gotisch-v1.woff2) format('woff2'); }
+/* Wix Madefor has no tabular figures, so Dusk takes its table digits from
+   Hanken, whose digits are all one width. */
+@font-face { font-family:'Dusk Figures'; font-weight:100 900; unicode-range:U+0030-0039;
+  src:url(/assets/fonts/hanken-grotesk-v1.woff2) format('woff2'); }
+
+:root {
+  color-scheme: light dark;
+  --fallback: system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;
+  --mono: ui-monospace,'Cascadia Mono',Menlo,Consolas,monospace;
+  --font-reading: 'Iowan Old Style','Palatino Linotype',Palatino,'Book Antiqua',Georgia,serif;
+  --font-figures: var(--font-body);
+  --font-title: 'Young Serif', Georgia, serif;
+  --title-weight: 400;
+  --title-size: 24px;
+  --ribbon: light-dark(#8c4136, #b57265);
+  --scrim: light-dark(rgba(20,13,6,.45), rgba(0,0,0,.6));
+  --on-scrim: #fff;
+  /* A QR code has to stay dark on white to be scanned. */
+  --qr-bg: #fff;
+}
+:root[data-mode="light"] { color-scheme: light; }
+:root[data-mode="dark"] { color-scheme: dark; }
+
+/* Palettes also match a bare attribute, so the Appearance swatches can show a
+   theme other than the one in use. */
+:root, [data-theme="vellum"] {
+  --paper: light-dark(#F3EADA, #17100B);
+  --paper-2: light-dark(#FAF4E9, #201711);
+  --paper-3: light-dark(#E9DCC7, #2C221A);
+  --ink: light-dark(#261A12, #EFE7D8);
+  --muted: light-dark(#62554A, #AEA394);
+  --rule: light-dark(#BCAB96, #483D34);
+  --accent: light-dark(#2942AB, #90ABF4);
+  --accent-ink: light-dark(#F5EEE0, #0C142D);
+  --soft: light-dark(#D1DBF3, #24325E);
+  --soft-ink: light-dark(#1B2E87, #D7E1F9);
+  --danger: light-dark(#9C2F24, #F0968A);
+  --ok: light-dark(#2F6A3B, #8CC79A);
+  --font-body: 'Hanken Grotesk', var(--fallback);
+  /* printed flat: one small radius, no pills, no shadows */
+  --radius-card: 3px;
+  --radius-inner: 3px;
+  --radius-button: 3px;
+  --radius-pill: 3px;
+  --radius-book: 3px;
+  --shadow-card: none;
+  --shadow-float: none;
+}
+[data-theme="dusk"] {
+  --paper: light-dark(#F3EFEA, #0E1017);
+  --paper-2: light-dark(#FFFDFB, #151820);
+  --paper-3: light-dark(#E9E4DD, #1E212A);
+  --ink: light-dark(#151820, #F4F1ED);
+  --muted: light-dark(#565B64, #999FA9);
+  --rule: light-dark(#C8C3BD, #393D46);
+  --accent: light-dark(#3E4999, #A0B0F4);
+  --accent-ink: light-dark(#FEFBF8, #0F1223);
+  --soft: light-dark(#D9E0FB, #262C47);
+  --soft-ink: light-dark(#20265F, #D9E0FB);
+  --font-body: 'Wix Madefor Text', var(--fallback);
+  --radius-card: 14px;
+  --radius-inner: 10px;
+  --radius-button: 999px;
+  --radius-pill: 999px;
+  --radius-book: 2px 5px 5px 2px;
+  --shadow-card: 0 10px 30px light-dark(rgba(21,24,32,.09), rgba(0,0,0,.4));
+  --shadow-float: 0 8px 24px light-dark(rgba(21,24,32,.14), rgba(0,0,0,.5));
+}
+[data-theme="spore"] {
+  --paper: light-dark(#F1EADC, #0F0A06);
+  --paper-2: light-dark(#F9F5EB, #19120E);
+  --paper-3: light-dark(#E6DDCD, #271D17);
+  --ink: light-dark(#140E09, #EFE7D8);
+  --muted: light-dark(#5E534A, #9D9388);
+  --rule: light-dark(#C1B6A7, #3C342D);
+  --accent: light-dark(#9B3C2F, #E89F92);
+  --accent-ink: light-dark(#F9F5EB, #0F0A06);
+  --soft: light-dark(#F4CDC6, #4C2B26);
+  --soft-ink: light-dark(#652118, #F6C3BA);
+  --font-body: 'Instrument Sans', var(--fallback);
+  --radius-card: 12px;
+  --radius-inner: 8px;
+  --radius-button: 999px;
+  --radius-pill: 999px;
+  --radius-book: 2px 4px 4px 2px;
+  --shadow-card: none;
+  --shadow-float: none;
+}
+:root[data-theme="dusk"] { --font-figures: 'Dusk Figures', var(--font-body); }
+
+/* Blackletter is only legible large. */
+:root[data-title="blackletter"] {
+  --font-title: 'Grenze Gotisch', Georgia, serif;
+  --title-weight: 600;
+  --title-size: 30px;
+}
+:root[data-title="sans"] { --font-title: var(--font-body); --title-weight: 600; }
+:root[data-theme="dusk"][data-title="sans"] {
+  --font-title: 'Wix Madefor Display', var(--font-body);
+  --title-weight: 500;
+}
+
+/* Browsers from before light-dark() (mid 2024) would otherwise get no colours
+   at all, and shared links are opened on old tablets and e-readers. They get
+   Vellum in light, whatever is chosen. */
+@supports not (color: light-dark(#000, #fff)) {
+  :root, [data-theme] {
+    color-scheme: light;
+    --paper: #F3EADA; --paper-2: #FAF4E9; --paper-3: #E9DCC7;
+    --ink: #261A12; --muted: #62554A; --rule: #BCAB96;
+    --accent: #2942AB; --accent-ink: #F5EEE0;
+    --soft: #D1DBF3; --soft-ink: #1B2E87;
+    --danger: #9C2F24; --ok: #2F6A3B;
+    --ribbon: #8c4136; --scrim: rgba(20,13,6,.45);
+    --shadow-card: none; --shadow-float: none;
+  }
+}
+
+body { font-family:var(--font-body); color:var(--ink); background:var(--paper); }
+:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+table, .tabular { font-family:var(--font-figures); font-variant-numeric:tabular-nums; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    transition-duration:.01ms !important; animation-duration:.01ms !important;
+    animation-iteration-count:1 !important;
+  }
+}

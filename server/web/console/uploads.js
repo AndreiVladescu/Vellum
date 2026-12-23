@@ -138,7 +138,7 @@ export async function enrichSelected(){
         usually no ISBN, or nothing matched.</p>
       <div style="max-height:50vh; overflow:auto">${
         failed.map(f=>`<div class="row" style="justify-content:space-between; gap:12px;
-          padding:6px 0; border-bottom:1px solid var(--line)">
+          padding:6px 0; border-bottom:1px solid var(--rule)">
           <span>${esc(f.title)}</span>
           <span class="muted" style="font-size:12px">${esc(f.error)}</span></div>`).join('')
       }</div>

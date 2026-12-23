@@ -159,7 +159,7 @@ function render(){
     const w = p.rotation === 90 ? p.height_m : p.width_m;
     const h = p.rotation === 90 ? p.width_m : p.height_m;
     const known = S.books.get(p.book_id);
-    const fill = known ? spineColour(p.book_id) : 'var(--line)';
+    const fill = known ? spineColour(p.book_id) : 'var(--rule)';
     const label = known
       ? `${known.title}${known.authors && known.authors.length ? ' — ' + known.authors.join(', ') : ''}`
       : 'A book you can’t see';
