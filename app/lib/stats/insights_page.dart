@@ -1,6 +1,6 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart';
 import 'package:intl/intl.dart' show DateFormat;
-import '../widgets/adaptive.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../data/database.dart';
 import '../data/library_repository.dart';
@@ -8,7 +8,9 @@ import 'day_detail_sheet.dart';
 import 'duration_label.dart';
 import 'goals_dialog.dart';
 import 'heatmap_grid.dart';
+import 'insights_charts.dart';
 import 'insights_range.dart';
+import 'insights_sections.dart';
 import 'month_review_page.dart';
 import 'year_review_page.dart';
 import 'reading_goals.dart';
@@ -17,12 +19,17 @@ import 'stats_queries.dart';
 import '../settings/app_settings.dart';
 import '../l10n/formats.dart';
 import '../l10n/gen/app_localizations.dart';
+import '../widgets/adaptive.dart';
+import '../widgets/bottom_bar.dart';
 
 /// Reading insights (plan 5 #19, plan 6 refresh).
 ///
 /// Built from data the app was already collecting and discarding, and it never
 /// leaves the device — unlike a cloud tracker, nothing here is uploaded, and
 /// "Clear reading history" really does delete it.
+///
+/// One ruled page: bands separated by hairlines, no cards, and every action in
+/// the bar along the bottom.
 ///
 /// Charts are hand-drawn with `CustomPaint` rather than pulling in a charting
 /// package: there are a handful of them, they follow the app's colour scheme,
@@ -128,534 +135,879 @@ class _InsightsPageState extends State<InsightsPage> {
 
   @override
   Widget build(BuildContext context) {
-    final l10n = L10n.of(context);
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(l10n.insightsTitle),
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.delete_sweep_outlined),
-            tooltip: l10n.insightsClearTooltip,
-            onPressed: _clearHistory,
-          ),
-        ],
-      ),
-      body: FutureBuilder<_Loaded>(
+    final brightness = Theme.of(context).brightness;
+    // No app bar, so say here which colour the status bar icons should be.
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: brightness == Brightness.dark
+          ? SystemUiOverlayStyle.light
+          : SystemUiOverlayStyle.dark,
+      // Around the whole Scaffold, because the bar depends on the data too.
+      child: FutureBuilder<_Loaded>(
         future: _insights,
         builder: (context, snapshot) {
-          if (!snapshot.hasData) {
-            return const Center(child: CircularProgressIndicator());
-          }
-          final fetched = snapshot.data!.input;
-          final data = snapshot.data!.byRange[_range]!;
-          if (fetched.sessions.isEmpty &&
+          final loaded = snapshot.data;
+          final fetched = loaded?.input;
+          final empty = fetched != null &&
+              fetched.sessions.isEmpty &&
               fetched.listening.isEmpty &&
-              ReadingStats.finishedPerMonth(fetched.books).isEmpty) {
-            return Center(
-              child: Padding(
-                padding: const EdgeInsets.all(24),
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    const Icon(Icons.insights_outlined, size: 48),
-                    const SizedBox(height: 12),
-                    Text(l10n.insightsEmptyTitle),
-                    const SizedBox(height: 8),
-                    Text(
-                      l10n.insightsEmptyBody,
-                      textAlign: TextAlign.center,
-                    ),
-                  ],
-                ),
-              ),
-            );
-          }
-          final theme = Theme.of(context);
-          final listening = _listening ??
-              (fetched.sessions.isEmpty && fetched.listening.isNotEmpty);
-          if (listening) {
-            return _listeningView(context, fetched, data.listen);
-          }
-          return ListView(
-            padding: readableInsets(context, const EdgeInsets.all(16)),
-            children: [
-              if (fetched.listening.isNotEmpty) ...[
-                _ModeSwitch(
-                    listening: false,
-                    onChanged: (v) => setState(() => _listening = v)),
-                const SizedBox(height: 16),
-              ],
-              _RangeControl(range: _range, onChanged: _setRange),
-              const SizedBox(height: 16),
-              Card(
-                margin: EdgeInsets.zero,
-                child: ListTile(
-                  leading: const Icon(Icons.calendar_month_outlined),
-                  title: Text(l10n.insightsMonthEntryTitle),
-                  subtitle: Text(l10n.insightsMonthEntrySub),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
-                    builder: (_) => MonthReviewPage(
-                      repository: widget.repository,
-                      settings: widget.settings,
-                    ),
-                  )),
-                ),
-              ),
-              const SizedBox(height: 12),
-              Card(
-                margin: EdgeInsets.zero,
-                child: ListTile(
-                  leading: const Icon(Icons.auto_awesome_outlined),
-                  title: Text(l10n.yearEntryTitle),
-                  subtitle: Text(l10n.yearEntrySub),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
-                    builder: (_) => YearReviewPage(
-                      repository: widget.repository,
-                      settings: widget.settings,
-                    ),
-                  )),
-                ),
-              ),
-              const SizedBox(height: 12),
-              _GoalsCard(
-                settings: widget.settings,
-                books: fetched.books,
-                minutesPerDay: data.allMinutesPerDay,
-              ),
-              const SizedBox(height: 20),
-              Text(l10n.insightsHabits, style: theme.textTheme.labelLarge),
-              const SizedBox(height: 8),
-              _StatRow(stats: [
-                (
-                  label: l10n.insightsCurrentStreak,
-                  value: l10n.insightsDaysShort(data.currentStreak),
-                  sub: null,
-                ),
-                (
-                  label: l10n.insightsLongestStreak,
-                  value: l10n.insightsDaysShort(data.longestStreak),
-                  sub: null,
-                ),
-                (
-                  label: l10n.insightsDaysRead,
-                  value: l10n.formatInt(data.readingDays.length),
-                  sub: null,
-                ),
-              ]),
-              const SizedBox(height: 20),
-              Text(l10n.insightsTotals, style: theme.textTheme.labelLarge),
-              const SizedBox(height: 8),
-              _StatRow(stats: [
-                (
-                  label: l10n.insightsPagesPerSession,
-                  value: l10n.formatInt(data.averagePages),
-                  sub: null,
-                ),
-                (
-                  label: l10n.insightsPagesRead,
-                  value: l10n.formatInt(data.totalPages),
-                  sub: null,
-                ),
-                (
-                  label: l10n.insightsTimeReading,
-                  value: formatMinutes(l10n, data.totalMinutes),
-                  sub: null,
-                ),
-                (
-                  label: l10n.insightsBooksFinished,
-                  value: l10n.formatInt(data.totalFinished),
-                  sub: null,
-                ),
-                (
-                  label: l10n.insightsThisWeek,
-                  value: l10n.formatInt(data.thisWeekPages),
-                  sub: _weekDeltaLabel(
-                      l10n, data.thisWeekPages, data.lastWeekPages),
-                ),
-              ]),
-              if (data.best != null) ...[
-                const SizedBox(height: 20),
-                _BestDayCard(best: data.best!),
-              ],
-              const SizedBox(height: 24),
-              _Section(
-                title: switch (_range) {
-                  InsightsRange.thisYear => l10n.insightsPagesADayYear,
-                  InsightsRange.allTime => l10n.insightsPagesADayAll,
-                  _ => l10n.insightsPagesADay,
-                },
-                child: SizedBox(
-                  height: 90,
-                  child: CustomPaint(
-                    painter: _SparklinePainter(
-                      values: [for (final p in data.pagesSeries) p.value],
-                      color: theme.colorScheme.primary,
-                    ),
-                    child: const SizedBox.expand(),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 20),
-              _Section(
-                title: l10n.insightsWhenYouRead,
-                subtitle: l10n.insightsWhenYouReadSub,
-                child: SizedBox(
-                  height: 110,
-                  child: CustomPaint(
-                    painter: _HourBarsPainter(
-                      minutesByHour: data.hourSeries,
-                      color: theme.colorScheme.primary,
-                      empty: theme.colorScheme.surfaceContainerHighest,
-                      labelStyle: theme.textTheme.bodySmall,
-                      quarterNames: [
-                        l10n.insightsHourMidnight,
-                        l10n.insightsHourSix,
-                        l10n.insightsHourNoon,
-                        l10n.insightsHourEighteen,
-                      ],
-                    ),
-                    child: const SizedBox.expand(),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 20),
-              _Section(
-                title: l10n.insightsReadingDays,
-                subtitle: l10n.insightsReadingDaysHint,
-                child: HeatmapGrid(
-                  cells: [
-                    for (final d in data.heatmapSeries)
-                      heatmapCellFor(
-                        l10n,
-                        d.day,
-                        minutes: data.allMinutesPerDay,
-                        pages: data.allPagesPerDay,
-                      ),
-                  ],
-                  rows: 7,
-                  columns: 12,
-                  rowMajor: false,
-                  maxCell: 28,
-                  startAtEnd: true,
-                  color: theme.colorScheme.primary,
-                  empty: theme.colorScheme.surfaceContainerHighest,
-                  onColor: theme.colorScheme.onPrimary,
-                  textColor: theme.colorScheme.onSurface,
-                  focusColor: theme.colorScheme.tertiary,
-                  semanticsLabel: l10n.insightsReadingDays,
-                  onDayTap: (day) => showDayDetailSheet(
-                    context,
-                    day: day,
-                    sessions: fetched.sessions,
-                    books: fetched.books,
-                    onOpenBook: (book) => openBookDetail(
-                      context,
-                      repository: widget.repository,
-                      settings: widget.settings,
-                      book: book,
-                    ),
-                  ),
-                ),
-              ),
-              if (data.deviceSeries.length > 1) ...[
-                const SizedBox(height: 20),
-                _Section(
-                  title: l10n.insightsWhereYouRead,
-                  child: Column(
-                    children: [
-                      for (final d in data.deviceSeries)
-                        _BarListRow(
-                          label: d.device == ReadingStats.unknownDevice
-                              ? l10n.insightsUnknownDevice
-                              : d.device,
-                          value: formatMinutes(l10n, d.minutes),
-                          fraction: d.minutes / data.deviceSeries.first.minutes,
-                          color: theme.colorScheme.primary,
-                        ),
-                    ],
-                  ),
-                ),
-              ],
-              if (data.finishedPerMonth.isNotEmpty) ...[
-                const SizedBox(height: 20),
-                _Section(
-                  title: l10n.insightsBooksFinished,
-                  child: Column(
-                    children: [
-                      for (final entry in data.finishedMonthsNewestFirst)
-                        ListTile(
-                          dense: true,
-                          contentPadding: EdgeInsets.zero,
-                          title: Text(DateFormat.yMMMM(l10n.localeName)
-                              .format(entry.key)),
-                          trailing: Text(l10n.formatInt(entry.value)),
-                        ),
-                    ],
-                  ),
-                ),
-              ],
-              if (data.genreSplit.isNotEmpty) ...[
-                const SizedBox(height: 20),
-                _Section(
-                  title: l10n.insightsWhatYouFinish,
-                  child: Column(
-                    children: [
-                      for (final slice in data.genreSplit.take(6))
-                        ListTile(
-                          dense: true,
-                          contentPadding: EdgeInsets.zero,
-                          title: Text(slice.genre),
-                          trailing: Text('${slice.count}'), // i18n-ignore
-                        ),
-                    ],
-                  ),
-                ),
-              ],
-              if (data.formatSplit.isNotEmpty) ...[
-                const SizedBox(height: 20),
-                _Section(
-                  title: l10n.insightsPaperOrScreen,
-                  child: Column(
-                    children: [
-                      for (final slice in data.formatSplit)
-                        ListTile(
-                          dense: true,
-                          contentPadding: EdgeInsets.zero,
-                          title: Text(_formatLabel(slice.format)),
-                          trailing: Text('${slice.count}'), // i18n-ignore
-                        ),
-                    ],
-                  ),
-                ),
-              ],
-              const SizedBox(height: 24),
-              Text(
-                l10n.insightsLocalOnly,
-                style: theme.textTheme.bodySmall,
-              ),
-            ],
+              ReadingStats.finishedPerMonth(fetched.books).isEmpty;
+          final listening = fetched != null &&
+              !empty &&
+              (_listening ??
+                  (fetched.sessions.isEmpty && fetched.listening.isNotEmpty));
+          return Scaffold(
+            body: SafeArea(
+              bottom: false,
+              child: loaded == null
+                  ? const Center(child: CircularProgressIndicator())
+                  : LayoutBuilder(builder: (context, constraints) {
+                      return _page(
+                        context,
+                        loaded.input,
+                        loaded.byRange[_range]!,
+                        width: constraints.maxWidth,
+                        empty: empty,
+                        listening: listening,
+                      );
+                    }),
+            ),
+            bottomNavigationBar: _bar(
+              context,
+              hasData: fetched != null && !empty,
+              hasListening: fetched?.listening.isNotEmpty ?? false,
+              listening: listening,
+            ),
           );
         },
       ),
     );
   }
 
+  /// The page above the bar: the title, then bands split by hairlines.
+  Widget _page(
+    BuildContext context,
+    InsightsInput fetched,
+    InsightsSummary data, {
+    required double width,
+    required bool empty,
+    required bool listening,
+  }) {
+    final l10n = L10n.of(context);
+    final theme = Theme.of(context);
+    // Large text needs the room as much as a small window does.
+    final scale = MediaQuery.textScalerOf(context).scale(1);
+    final wide = width >= wideFrom && width / scale >= 700;
+    final padding = readableInsets(
+      context,
+      EdgeInsets.fromLTRB(wide ? 48 : 16, wide ? 20 : 16, wide ? 48 : 16, 24),
+      maxWidth: wide ? 1440 : readableWidth,
+      available: width,
+    );
+
+    final title = Semantics(
+      header: true,
+      namesRoute: true,
+      child: Text(l10n.insightsTitle, style: theme.textTheme.headlineLarge),
+    );
+    final showNote = !empty && !listening;
+    final heading = Padding(
+      padding: const EdgeInsets.only(bottom: 14),
+      // Full width, so the note can sit at the far right; a Wrap drops it
+      // under the title when the two don't fit side by side.
+      child: SizedBox(
+        width: double.infinity,
+        child: Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.end,
+          spacing: 24,
+          children: [
+            title,
+            if (showNote) Text(l10n.insightsLocalOnly, style: mutedStyle(theme)),
+          ],
+        ),
+      ),
+    );
+
+    if (empty) {
+      return ListView(
+        padding: padding,
+        children: [
+          heading,
+          _emptyMessage(
+            context,
+            icon: Icons.insights_outlined,
+            title: l10n.insightsEmptyTitle,
+            body: l10n.insightsEmptyBody,
+          ),
+        ],
+      );
+    }
+
+    final bands = listening
+        ? _listeningBands(context, fetched, data.listen, width, wide)
+        : _readingBands(context, fetched, data, width, wide);
+    return ListView(
+      padding: padding,
+      children: [
+        heading,
+        for (final band in bands) ...[const Divider(height: 1), band],
+        const Divider(height: 1),
+        const SizedBox(height: 16),
+        // What the range buttons in the bar do, and what ignores them.
+        Text(
+          l10n.insightsRangeNote(switch (_range) {
+            InsightsRange.standard => 'default', // i18n-ignore
+            InsightsRange.last30Days => 'last30', // i18n-ignore
+            InsightsRange.thisYear => 'year', // i18n-ignore
+            InsightsRange.allTime => 'all', // i18n-ignore
+          }),
+          style: mutedStyle(theme),
+        ),
+        Text(l10n.insightsRangeFixedNote, style: mutedStyle(theme)),
+        if (listening) ...[
+          const SizedBox(height: 8),
+          Text(l10n.insightsListeningNote, style: mutedStyle(theme)),
+        ],
+      ],
+    );
+  }
+
+  Widget _emptyMessage(
+    BuildContext context, {
+    required IconData icon,
+    required String title,
+    required String body,
+  }) =>
+      Padding(
+        padding: const EdgeInsets.symmetric(vertical: 48, horizontal: 8),
+        child: Column(
+          children: [
+            Icon(icon, size: 48),
+            const SizedBox(height: 12),
+            Text(title, textAlign: TextAlign.center),
+            const SizedBox(height: 8),
+            Text(body, textAlign: TextAlign.center),
+          ],
+        ),
+      );
+
+  /// Parts side by side on a wide page, sharing the width in the given
+  /// proportions; one under another, split by hairlines, on a narrow one. A
+  /// null part leaves its column empty, so the others keep their places.
+  Widget _band(bool wide, double gap, List<(int, Widget?)> parts) {
+    const padding = EdgeInsets.symmetric(vertical: 18);
+    if (wide) {
+      return Padding(
+        padding: padding,
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            for (var i = 0; i < parts.length; i++) ...[
+              if (i > 0) SizedBox(width: gap),
+              Expanded(
+                flex: parts[i].$1,
+                child: parts[i].$2 ?? const SizedBox(),
+              ),
+            ],
+          ],
+        ),
+      );
+    }
+    final present = [
+      for (final part in parts)
+        if (part.$2 != null) part.$2!,
+    ];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (var i = 0; i < present.length; i++) ...[
+          if (i > 0) const Divider(height: 1),
+          Padding(padding: padding, child: present[i]),
+        ],
+      ],
+    );
+  }
+
+  Widget _figures(
+    BuildContext context,
+    List<Figure> figures,
+    double width,
+    bool wide,
+  ) {
+    final scale = MediaQuery.textScalerOf(context).scale(1);
+    final columns = !wide
+        ? 2
+        : width / scale >= figures.length * 125
+            ? figures.length
+            : 4;
+    return FigureGrid(figures: figures, columns: columns);
+  }
+
+  List<Widget> _readingBands(
+    BuildContext context,
+    InsightsInput fetched,
+    InsightsSummary data,
+    double width,
+    bool wide,
+  ) {
+    final l10n = L10n.of(context);
+    final gap = width >= 1200 ? 72.0 : 32.0;
+    final devices = _deviceList(
+        context, l10n.insightsWhereYouRead, data.deviceSeries);
+    final months = data.finishedPerMonth.isEmpty
+        ? null
+        : data.finishedMonthsNewestFirst;
+    final mostInAMonth = months == null
+        ? 1
+        : months.map((e) => e.value).reduce((a, b) => a > b ? a : b);
+    final genres = data.genreSplit.take(6).toList();
+    final formats = data.formatSplit;
+
+    final monthList = months == null
+        ? null
+        : InsightsSection(
+            title: l10n.insightsBooksFinished,
+            child: Column(
+              children: [
+                for (final entry in months)
+                  BarListRow(
+                    label: DateFormat.yMMMM(l10n.localeName).format(entry.key),
+                    value: l10n.formatInt(entry.value),
+                    fraction: entry.value / mostInAMonth,
+                  ),
+              ],
+            ),
+          );
+    final formatList = formats.isEmpty
+        ? null
+        : InsightsSection(
+            title: l10n.insightsPaperOrScreen,
+            child: Column(
+              children: [
+                for (final slice in formats)
+                  BarListRow(
+                    label: _formatLabel(slice.format),
+                    value: l10n.formatInt(slice.count),
+                    fraction: slice.count / formats.first.count,
+                  ),
+              ],
+            ),
+          );
+
+    return [
+      _figures(
+        context,
+        [
+          (
+            label: l10n.insightsTimeReading,
+            value: formatMinutes(l10n, data.totalMinutes),
+            sub: null,
+          ),
+          (
+            label: l10n.insightsPagesRead,
+            value: l10n.formatInt(data.totalPages),
+            sub: null,
+          ),
+          (
+            label: l10n.insightsBooksFinished,
+            value: l10n.formatInt(data.totalFinished),
+            sub: null,
+          ),
+          (
+            label: l10n.insightsPagesPerSession,
+            value: l10n.formatInt(data.averagePages),
+            sub: null,
+          ),
+          (
+            label: l10n.insightsDaysRead,
+            value: l10n.formatInt(data.readingDays.length),
+            sub: null,
+          ),
+          (
+            label: l10n.insightsCurrentStreak,
+            value: l10n.insightsDaysShort(data.currentStreak),
+            sub: null,
+          ),
+          (
+            label: l10n.insightsLongestStreak,
+            value: l10n.insightsDaysShort(data.longestStreak),
+            sub: null,
+          ),
+          (
+            label: l10n.insightsThisWeek,
+            value: l10n.formatInt(data.thisWeekPages),
+            sub: _weekDeltaLabel(l10n, data.thisWeekPages, data.lastWeekPages),
+          ),
+        ],
+        width,
+        wide,
+      ),
+      _band(wide, 56, [
+        (
+          930,
+          _dayChart(
+            context,
+            title: switch (_range) {
+              InsightsRange.thisYear => l10n.insightsPagesADayYear,
+              InsightsRange.allTime => l10n.insightsPagesADayAll,
+              _ => l10n.insightsPagesADay,
+            },
+            series: data.pagesSeries,
+            formatValue: l10n.formatInt,
+            best: data.best == null
+                ? null
+                : l10n.insightsBestDayInline(
+                    l10n.insightsBestDay(data.best!.pages),
+                    l10n.insightsBestDayDate(data.best!.day),
+                  ),
+          ),
+        ),
+        (
+          358,
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _Goals(
+                settings: widget.settings,
+                books: fetched.books,
+                minutesPerDay: data.allMinutesPerDay,
+              ),
+              if (devices != null) ...[const SizedBox(height: 24), devices],
+            ],
+          ),
+        ),
+      ]),
+      _band(wide, gap, [
+        (
+          400,
+          _hourChart(
+            context,
+            title: l10n.insightsWhenYouRead,
+            subtitle: l10n.insightsWhenYouReadSub,
+            minutesByHour: data.hourSeries,
+          ),
+        ),
+        (
+          360,
+          _heatmap(
+            context,
+            fetched,
+            wide: wide,
+            title: l10n.insightsReadingDays,
+            series: data.heatmapSeries,
+            minutes: data.allMinutesPerDay,
+            pages: data.allPagesPerDay,
+          ),
+        ),
+        (
+          440,
+          genres.isEmpty
+              ? null
+              : InsightsSection(
+                  title: l10n.insightsWhatYouFinish,
+                  subtitle: l10n.insightsWhatYouFinishSub,
+                  child: Column(
+                    children: [
+                      for (final slice in genres)
+                        BarListRow(
+                          label: slice.genre,
+                          value: l10n.formatInt(slice.count),
+                          fraction: slice.count / genres.first.count,
+                        ),
+                    ],
+                  ),
+                ),
+        ),
+      ]),
+      if (monthList != null || formatList != null)
+        _band(wide, gap, [(400, monthList), (360, formatList), (440, null)]),
+    ];
+  }
+
   /// The Listening view: the time-based figures over listening sittings.
   /// Pages, goals and the page-based charts have no meaning here, and *books
   /// finished* counts only the finishes that were listened to.
-  Widget _listeningView(
+  List<Widget> _listeningBands(
     BuildContext context,
     InsightsInput fetched,
     ListeningFigures data,
+    double width,
+    bool wide,
   ) {
     final l10n = L10n.of(context);
-    final theme = Theme.of(context);
-    return ListView(
-      padding: readableInsets(context, const EdgeInsets.all(16)),
-      children: [
-        _ModeSwitch(
-            listening: true, onChanged: (v) => setState(() => _listening = v)),
-        const SizedBox(height: 16),
-        _RangeControl(range: _range, onChanged: _setRange),
-        const SizedBox(height: 16),
-        if (data.isEmpty)
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 32),
-            child: Column(
-              children: [
-                const Icon(Icons.headphones_outlined, size: 48),
-                const SizedBox(height: 12),
-                Text(l10n.insightsListeningEmptyTitle),
-                const SizedBox(height: 8),
-                Text(
-                  l10n.insightsListeningEmptyBody,
-                  textAlign: TextAlign.center,
-                ),
-              ],
-            ),
-          )
-        else ...[
-          Text(l10n.insightsHabits, style: theme.textTheme.labelLarge),
-          const SizedBox(height: 8),
-          _StatRow(stats: [
-            (
-              label: l10n.insightsCurrentStreak,
-              value: l10n.insightsDaysShort(data.currentStreak),
-              sub: null,
-            ),
-            (
-              label: l10n.insightsLongestStreak,
-              value: l10n.insightsDaysShort(data.longestStreak),
-              sub: null,
-            ),
-            (
-              label: l10n.insightsDaysListened,
-              value: l10n.formatInt(data.days.length),
-              sub: null,
-            ),
-          ]),
-          const SizedBox(height: 20),
-          Text(l10n.insightsTotals, style: theme.textTheme.labelLarge),
-          const SizedBox(height: 8),
-          _StatRow(stats: [
-            (
-              label: l10n.insightsTimeListening,
-              value: formatMinutes(l10n, data.totalMinutes),
-              sub: null,
-            ),
-            (
-              label: l10n.insightsListeningSittings,
-              value: l10n.formatInt(data.sittings),
-              sub: null,
-            ),
-            (
-              label: l10n.insightsListenedFinished,
-              value: l10n.formatInt(data.finished.length),
-              sub: null,
-            ),
-            (
-              label: l10n.insightsListenedThisWeek,
-              value: formatMinutes(l10n, data.thisWeekMinutes),
-              sub: l10n.insightsListenedLastWeek(
-                  formatMinutes(l10n, data.lastWeekMinutes)),
-            ),
-          ]),
-          const SizedBox(height: 24),
-          _Section(
-            title: l10n.insightsMinutesListenedADay,
-            child: SizedBox(
-              height: 90,
-              child: CustomPaint(
-                painter: _SparklinePainter(
-                  values: [for (final p in data.minutesSeries) p.value],
-                  color: theme.colorScheme.primary,
-                ),
-                child: const SizedBox.expand(),
-              ),
-            ),
+    if (data.isEmpty) {
+      return [
+        _emptyMessage(
+          context,
+          icon: Icons.headphones_outlined,
+          title: l10n.insightsListeningEmptyTitle,
+          body: l10n.insightsListeningEmptyBody,
+        ),
+      ];
+    }
+    final gap = width >= 1200 ? 72.0 : 32.0;
+    final devices = _deviceList(
+        context, l10n.insightsWhereYouListen, data.deviceSeries);
+    return [
+      _figures(
+        context,
+        [
+          (
+            label: l10n.insightsTimeListening,
+            value: formatMinutes(l10n, data.totalMinutes),
+            sub: null,
           ),
-          const SizedBox(height: 20),
-          _Section(
+          (
+            label: l10n.insightsListeningSittings,
+            value: l10n.formatInt(data.sittings),
+            sub: null,
+          ),
+          (
+            label: l10n.insightsListenedFinished,
+            value: l10n.formatInt(data.finished.length),
+            sub: null,
+          ),
+          (
+            label: l10n.insightsDaysListened,
+            value: l10n.formatInt(data.days.length),
+            sub: null,
+          ),
+          (
+            label: l10n.insightsCurrentStreak,
+            value: l10n.insightsDaysShort(data.currentStreak),
+            sub: null,
+          ),
+          (
+            label: l10n.insightsLongestStreak,
+            value: l10n.insightsDaysShort(data.longestStreak),
+            sub: null,
+          ),
+          (
+            label: l10n.insightsListenedThisWeek,
+            value: formatMinutes(l10n, data.thisWeekMinutes),
+            sub: l10n.insightsListenedLastWeek(
+                formatMinutes(l10n, data.lastWeekMinutes)),
+          ),
+        ],
+        width,
+        wide,
+      ),
+      _band(wide, 56, [
+        (
+          930,
+          _dayChart(
+            context,
+            title: l10n.insightsMinutesListenedADay,
+            series: data.minutesSeries,
+            formatValue: (v) => formatMinutes(l10n, v),
+            minutes: true,
+          ),
+        ),
+        // With one device there is nothing to put beside the chart.
+        if (devices != null) (358, devices),
+      ]),
+      _band(wide, gap, [
+        (
+          400,
+          _hourChart(
+            context,
             title: l10n.insightsWhenYouListen,
             subtitle: l10n.insightsWhenYouListenSub,
-            child: SizedBox(
-              height: 110,
-              child: CustomPaint(
-                painter: _HourBarsPainter(
-                  minutesByHour: data.hourSeries,
-                  color: theme.colorScheme.primary,
-                  empty: theme.colorScheme.surfaceContainerHighest,
-                  labelStyle: theme.textTheme.bodySmall,
-                  quarterNames: [
-                    l10n.insightsHourMidnight,
-                    l10n.insightsHourSix,
-                    l10n.insightsHourNoon,
-                    l10n.insightsHourEighteen,
-                  ],
-                ),
-                child: const SizedBox.expand(),
-              ),
-            ),
+            minutesByHour: data.hourSeries,
           ),
-          const SizedBox(height: 20),
-          _Section(
+        ),
+        (
+          360,
+          _heatmap(
+            context,
+            fetched,
+            wide: wide,
+            listening: true,
             title: l10n.insightsListeningDays,
-            subtitle: l10n.insightsReadingDaysHint,
-            child: HeatmapGrid(
-              cells: [
-                for (final d in data.heatmapSeries)
-                  heatmapCellFor(
-                    l10n,
-                    d.day,
-                    minutes: data.allMinutesPerDay,
-                    listening: true,
+            series: data.heatmapSeries,
+            minutes: data.allMinutesPerDay,
+          ),
+        ),
+        (440, null),
+      ]),
+    ];
+  }
+
+  Widget _dayChart(
+    BuildContext context, {
+    required String title,
+    required List<({DateTime day, int value})> series,
+    required String Function(int) formatValue,
+    bool minutes = false,
+    String? best,
+  }) {
+    final theme = Theme.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // A Wrap drops the best day onto its own line when both don't fit.
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          spacing: 16,
+          children: [
+            SectionHeading(title),
+            if (best != null) Text(best, style: mutedStyle(theme)),
+          ],
+        ),
+        const SizedBox(height: 12),
+        SizedBox(
+          height: 260,
+          child: CustomPaint(
+            painter: DayBarsPainter(
+              series: series,
+              color: theme.colorScheme.primary,
+              grid: theme.colorScheme.outlineVariant,
+              labelStyle: theme.textTheme.bodySmall!.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+                fontFeatures: tabularFigures,
+              ),
+              textScaler: MediaQuery.textScalerOf(context),
+              locale: L10n.of(context).localeName,
+              formatValue: formatValue,
+              minutes: minutes,
+            ),
+            child: const SizedBox.expand(),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _hourChart(
+    BuildContext context, {
+    required String title,
+    required String subtitle,
+    required List<int> minutesByHour,
+  }) {
+    final l10n = L10n.of(context);
+    final theme = Theme.of(context);
+    return InsightsSection(
+      title: title,
+      subtitle: subtitle,
+      child: SizedBox(
+        height: 130,
+        child: CustomPaint(
+          painter: HourBarsPainter(
+            minutesByHour: minutesByHour,
+            color: theme.colorScheme.primary,
+            empty: theme.colorScheme.surfaceContainerHighest,
+            labelStyle: theme.textTheme.bodySmall!
+                .copyWith(color: theme.colorScheme.onSurfaceVariant),
+            textScaler: MediaQuery.textScalerOf(context),
+            quarterNames: [
+              l10n.insightsHourMidnight,
+              l10n.insightsHourSix,
+              l10n.insightsHourNoon,
+              l10n.insightsHourEighteen,
+            ],
+          ),
+          child: const SizedBox.expand(),
+        ),
+      ),
+    );
+  }
+
+  /// The 12-week map. Each day opens what was read or heard on it.
+  Widget _heatmap(
+    BuildContext context,
+    InsightsInput fetched, {
+    required bool wide,
+    required String title,
+    required List<({DateTime day, int value})> series,
+    required Map<DateTime, int> minutes,
+    Map<DateTime, int> pages = const {},
+    bool listening = false,
+  }) {
+    final l10n = L10n.of(context);
+    final theme = Theme.of(context);
+    return InsightsSection(
+      title: title,
+      subtitle: l10n.insightsReadingDaysHint,
+      child: HeatmapGrid(
+        cells: [
+          for (final d in series)
+            heatmapCellFor(
+              l10n,
+              d.day,
+              minutes: minutes,
+              pages: pages,
+              listening: listening,
+            ),
+        ],
+        rows: 7,
+        columns: 12,
+        rowMajor: false,
+        maxCell: wide ? 30 : 28,
+        // Flat beside the hour chart; square under a thumb.
+        maxCellHeight: wide ? 18 : null,
+        startAtEnd: true,
+        color: theme.colorScheme.primary,
+        empty: theme.colorScheme.surfaceContainerHighest,
+        onColor: theme.colorScheme.onPrimary,
+        textColor: theme.colorScheme.onSurface,
+        focusColor: theme.colorScheme.tertiary,
+        semanticsLabel: title,
+        onDayTap: (day) => showDayDetailSheet(
+          context,
+          day: day,
+          sessions: listening ? fetched.listening : fetched.sessions,
+          books: fetched.books,
+          listening: listening,
+          onOpenBook: (book) => openBookDetail(
+            context,
+            repository: widget.repository,
+            settings: widget.settings,
+            book: book,
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Time per device, or null for a single device: no breakdown of one.
+  Widget? _deviceList(
+    BuildContext context,
+    String title,
+    List<({String device, int minutes})> series,
+  ) {
+    if (series.length < 2) return null;
+    final l10n = L10n.of(context);
+    return InsightsSection(
+      title: title,
+      child: Column(
+        children: [
+          for (final d in series)
+            BarListRow(
+              label: d.device == ReadingStats.unknownDevice
+                  ? l10n.insightsUnknownDevice
+                  : d.device,
+              value: formatMinutes(l10n, d.minutes),
+              fraction: d.minutes / series.first.minutes,
+            ),
+        ],
+      ),
+    );
+  }
+
+  void _openMonthReview() =>
+      Navigator.of(context).push(MaterialPageRoute<void>(
+        builder: (_) => MonthReviewPage(
+          repository: widget.repository,
+          settings: widget.settings,
+        ),
+      ));
+
+  void _openYearReview() => Navigator.of(context).push(MaterialPageRoute<void>(
+        builder: (_) => YearReviewPage(
+          repository: widget.repository,
+          settings: widget.settings,
+        ),
+      ));
+
+  /// Back, what is shown and over how long; the rarer actions at the right.
+  Widget _bar(
+    BuildContext context, {
+    required bool hasData,
+    required bool hasListening,
+    required bool listening,
+  }) {
+    final l10n = L10n.of(context);
+    final ranges = {
+      InsightsRange.standard: l10n.insightsRangeDefault,
+      InsightsRange.last30Days: l10n.insightsRangeLast30,
+      InsightsRange.thisYear: l10n.insightsRangeYear,
+      InsightsRange.allTime: l10n.insightsRangeAll,
+    };
+    final showMode = hasData && (hasListening || listening);
+    final actions = [
+      if (hasData && !listening) ...[
+        (
+          icon: Icons.calendar_month_outlined,
+          label: l10n.insightsMonthEntryTitle,
+          tooltip: l10n.insightsMonthEntrySub,
+          run: _openMonthReview,
+        ),
+        (
+          icon: Icons.auto_awesome_outlined,
+          label: l10n.yearEntryTitle,
+          tooltip: l10n.yearEntrySub,
+          run: _openYearReview,
+        ),
+      ],
+      (
+        icon: Icons.delete_sweep_outlined,
+        label: l10n.insightsClearHistory,
+        tooltip: l10n.insightsClearTooltip,
+        run: _clearHistory,
+      ),
+    ];
+
+    return LayoutBuilder(builder: (context, constraints) {
+      final narrow = constraints.maxWidth < wideFrom;
+
+      // Would everything fit in one row? Measured, because it depends on the
+      // language and the text size as much as on the window.
+      final scaler = MediaQuery.textScalerOf(context);
+      final style = Theme.of(context).textTheme.labelLarge;
+      double textWidth(String text) => (TextPainter(
+            text: TextSpan(text: text, style: style),
+            textDirection: TextDirection.ltr,
+            textScaler: scaler,
+          )..layout())
+              .width;
+      // The constants are the icons, paddings and separators around the words.
+      var needed = 16 + 24 + textWidth(l10n.shelfTab) + 28;
+      if (showMode) {
+        needed += 17 +
+            textWidth(l10n.insightsModeReading) +
+            textWidth(l10n.insightsModeListening) +
+            96;
+      }
+      if (hasData) {
+        needed += 17;
+        for (final label in ranges.values) {
+          needed += textWidth(label) + 28;
+        }
+      }
+      for (final action in actions) {
+        needed += textWidth(action.label) + 48;
+      }
+      final inline = !narrow && needed <= constraints.maxWidth;
+
+      return BottomBar(
+        trailing: [
+          if (inline)
+            for (final action in actions)
+              BarAction(
+                icon: action.icon,
+                label: action.label,
+                tooltip: action.tooltip,
+                onPressed: action.run,
+              )
+          else if (actions.length == 1)
+            BarAction(
+              icon: actions.single.icon,
+              label: actions.single.label,
+              tooltip: actions.single.tooltip,
+              compact: true,
+              onPressed: actions.single.run,
+            )
+          else
+            PopupMenuButton<VoidCallback>(
+              icon: const Icon(Icons.more_vert),
+              onSelected: (run) => run(),
+              itemBuilder: (_) => [
+                for (final action in actions)
+                  PopupMenuItem(
+                    value: action.run,
+                    child: Row(
+                      children: [
+                        Icon(action.icon, size: 20),
+                        const SizedBox(width: 12),
+                        Flexible(child: Text(action.label)),
+                      ],
+                    ),
                   ),
               ],
-              rows: 7,
-              columns: 12,
-              rowMajor: false,
-              maxCell: 28,
-              startAtEnd: true,
-              color: theme.colorScheme.primary,
-              empty: theme.colorScheme.surfaceContainerHighest,
-              onColor: theme.colorScheme.onPrimary,
-              textColor: theme.colorScheme.onSurface,
-              focusColor: theme.colorScheme.tertiary,
-              semanticsLabel: l10n.insightsListeningDays,
-              onDayTap: (day) => showDayDetailSheet(
-                context,
-                day: day,
-                sessions: fetched.listening,
-                books: fetched.books,
-                listening: true,
-                onOpenBook: (book) => openBookDetail(
-                  context,
-                  repository: widget.repository,
-                  settings: widget.settings,
-                  book: book,
-                ),
+            ),
+        ],
+        children: [
+          BarAction(
+            icon: Icons.arrow_back,
+            label: l10n.shelfTab,
+            tooltip: l10n.insightsBackToShelf,
+            compact: narrow,
+            onPressed: () => Navigator.of(context).maybePop(),
+          ),
+          if (showMode) ...[
+            const BarSeparator(),
+            Semantics(
+              container: true,
+              explicitChildNodes: true,
+              label: l10n.insightsModeLabel,
+              child: Row(
+                children: [
+                  BarAction(
+                    icon: Icons.menu_book_outlined,
+                    label: l10n.insightsModeReading,
+                    selected: !listening,
+                    onPressed: () => setState(() => _listening = false),
+                  ),
+                  BarAction(
+                    icon: Icons.headphones_outlined,
+                    label: l10n.insightsModeListening,
+                    selected: listening,
+                    onPressed: () => setState(() => _listening = true),
+                  ),
+                ],
               ),
             ),
-          ),
-          if (data.deviceSeries.length > 1) ...[
-            const SizedBox(height: 20),
-            _Section(
-              title: l10n.insightsWhereYouListen,
-              child: Column(
+          ],
+          if (hasData) ...[
+            const BarSeparator(),
+            Semantics(
+              container: true,
+              explicitChildNodes: true,
+              label: l10n.insightsRangeLabel,
+              child: Row(
                 children: [
-                  for (final d in data.deviceSeries)
-                    _BarListRow(
-                      label: d.device == ReadingStats.unknownDevice
-                          ? l10n.insightsUnknownDevice
-                          : d.device,
-                      value: formatMinutes(l10n, d.minutes),
-                      fraction: d.minutes / data.deviceSeries.first.minutes,
-                      color: theme.colorScheme.primary,
+                  for (final entry in ranges.entries)
+                    _RangeChoice(
+                      label: entry.value,
+                      selected: _range == entry.key,
+                      onSelected: () => _setRange(entry.key),
                     ),
                 ],
               ),
             ),
           ],
         ],
-        const SizedBox(height: 24),
-        Text(l10n.insightsListeningNote, style: theme.textTheme.bodySmall),
-      ],
-    );
+      );
+    });
   }
 }
 
-/// The Reading / Listening switch at the top of the page. A segmented button:
-/// two choices, always both visible, announced as one group.
-class _ModeSwitch extends StatelessWidget {
-  const _ModeSwitch({required this.listening, required this.onChanged});
+/// One range button. A chip made to look like the rest of the bar: it is at
+/// least 48 high and tells a screen reader whether it is the chosen one.
+/// (BarAction always has an icon, and these have none.)
+class _RangeChoice extends StatelessWidget {
+  const _RangeChoice({
+    required this.label,
+    required this.selected,
+    required this.onSelected,
+  });
 
-  final bool listening;
-  final ValueChanged<bool> onChanged;
+  final String label;
+  final bool selected;
+  final VoidCallback onSelected;
 
   @override
   Widget build(BuildContext context) {
-    final l10n = L10n.of(context);
-    return Semantics(
-      container: true,
-      label: l10n.insightsModeLabel,
-      child: SegmentedButton<bool>(
-        showSelectedIcon: false,
-        segments: [
-          ButtonSegment(
-            value: false,
-            icon: const Icon(Icons.menu_book_outlined),
-            label: Text(l10n.insightsModeReading),
-          ),
-          ButtonSegment(
-            value: true,
-            icon: const Icon(Icons.headphones_outlined),
-            label: Text(l10n.insightsModeListening),
-          ),
-        ],
-        selected: {listening},
-        onSelectionChanged: (s) => onChanged(s.first),
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 2),
+      child: ChoiceChip(
+        label: Text(label),
+        labelStyle: theme.textTheme.labelLarge?.copyWith(
+          color: selected ? scheme.onSecondaryContainer : scheme.onSurface,
+        ),
+        selected: selected,
+        onSelected: (_) => onSelected(),
+        showCheckmark: false,
+        side: BorderSide.none,
+        // The bar's own colour rather than transparent: a chip stands on a
+        // surface of its own, which would show through as the page colour.
+        color: WidgetStateProperty.resolveWith((states) =>
+            states.contains(WidgetState.selected)
+                ? scheme.secondaryContainer
+                : scheme.surfaceContainerLow),
+        padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 8),
       ),
     );
   }
@@ -665,7 +1017,6 @@ typedef _Loaded = ({
   InsightsInput input,
   Map<InsightsRange, InsightsSummary> byRange,
 });
-
 
 String _formatLabel(String format) => switch (format.toLowerCase()) {
       'pdf' => 'PDF',
@@ -685,354 +1036,13 @@ String _weekDeltaLabel(L10n l10n, int thisWeek, int lastWeek) {
   return l10n.insightsWeekDelta('$sign$delta');
 }
 
-/// The range choices at the top of the page, with a plain statement of what
-/// the chosen one covers and which parts ignore it.
-///
-/// Chips rather than a segmented button: they wrap onto a second line at a
-/// phone width or a large text size instead of overflowing, and each is a
-/// focusable, 48 dp-tall control that announces whether it is selected.
-class _RangeControl extends StatelessWidget {
-  const _RangeControl({required this.range, required this.onChanged});
-
-  final InsightsRange range;
-  final ValueChanged<InsightsRange> onChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = L10n.of(context);
-    final theme = Theme.of(context);
-    final labels = {
-      InsightsRange.standard: l10n.insightsRangeDefault,
-      InsightsRange.last30Days: l10n.insightsRangeLast30,
-      InsightsRange.thisYear: l10n.insightsRangeYear,
-      InsightsRange.allTime: l10n.insightsRangeAll,
-    };
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(l10n.insightsRangeLabel, style: theme.textTheme.labelLarge),
-        const SizedBox(height: 8),
-        Wrap(
-          spacing: 8,
-          runSpacing: 4,
-          children: [
-            for (final entry in labels.entries)
-              ChoiceChip(
-                label: Text(entry.value),
-                selected: range == entry.key,
-                onSelected: (_) => onChanged(entry.key),
-              ),
-          ],
-        ),
-        const SizedBox(height: 8),
-        Text(
-          l10n.insightsRangeNote(switch (range) {
-            InsightsRange.standard => 'default', // i18n-ignore
-            InsightsRange.last30Days => 'last30', // i18n-ignore
-            InsightsRange.thisYear => 'year', // i18n-ignore
-            InsightsRange.allTime => 'all', // i18n-ignore
-          }),
-          style: theme.textTheme.bodySmall,
-        ),
-        Text(
-          l10n.insightsRangeFixedNote,
-          style: theme.textTheme.bodySmall
-              ?.copyWith(color: theme.colorScheme.outline),
-        ),
-      ],
-    );
-  }
-}
-
-class _StatRow extends StatelessWidget {
-  const _StatRow({required this.stats});
-
-  final List<({String label, String value, String? sub})> stats;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Wrap(
-      spacing: 12,
-      runSpacing: 12,
-      children: [
-        for (final stat in stats)
-          Card(
-            margin: EdgeInsets.zero,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(stat.value, style: theme.textTheme.headlineSmall),
-                  Text(stat.label, style: theme.textTheme.bodySmall),
-                  if (stat.sub != null)
-                    Text(
-                      stat.sub!,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: theme.colorScheme.outline,
-                      ),
-                    ),
-                ],
-              ),
-            ),
-          ),
-      ],
-    );
-  }
-}
-
-/// A titled card wrapping one chart or list — the shared frame that makes a
-/// dozen small sections read as one screen instead of a scroll of headings.
-class _Section extends StatelessWidget {
-  const _Section({required this.title, required this.child, this.subtitle});
-
-  final String title;
-  final String? subtitle;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Card(
-      margin: EdgeInsets.zero,
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(title, style: theme.textTheme.titleMedium),
-            if (subtitle != null) ...[
-              const SizedBox(height: 2),
-              Text(subtitle!, style: theme.textTheme.bodySmall),
-            ],
-            const SizedBox(height: 12),
-            child,
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-/// The one record worth a card of its own rather than a row in a table — a
-/// personal best, not a trend.
-class _BestDayCard extends StatelessWidget {
-  const _BestDayCard({required this.best});
-
-  final ({DateTime day, int pages}) best;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final l10n = L10n.of(context);
-    return Card(
-      margin: EdgeInsets.zero,
-      color: theme.colorScheme.primaryContainer,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-        child: Row(
-          children: [
-            Icon(Icons.emoji_events_outlined,
-                color: theme.colorScheme.onPrimaryContainer),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    l10n.insightsBestDay(best.pages),
-                    style: theme.textTheme.titleSmall?.copyWith(
-                      color: theme.colorScheme.onPrimaryContainer,
-                    ),
-                  ),
-                  Text(
-                    l10n.insightsBestDayDate(best.day),
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: theme.colorScheme.onPrimaryContainer,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-/// One row of a simple magnitude table: a label, a value, and a same-hue bar
-/// behind it scaled to the largest row — a table first, a chart only by
-/// accident, which is the right shape for "more than a couple of classes but
-/// each one matters" (the device list is rarely more than two or three).
-class _BarListRow extends StatelessWidget {
-  const _BarListRow({
-    required this.label,
-    required this.value,
-    required this.fraction,
-    required this.color,
-  });
-
-  final String label;
-  final String value;
-  final double fraction;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Expanded(child: Text(label, style: theme.textTheme.bodyMedium)),
-              Text(value, style: theme.textTheme.bodyMedium),
-            ],
-          ),
-          const SizedBox(height: 4),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(3),
-            child: LinearProgressIndicator(
-              value: fraction.clamp(0.0, 1.0),
-              minHeight: 6,
-              backgroundColor: theme.colorScheme.surfaceContainerHighest,
-              color: color,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-/// A bare sparkline: no axes, no grid, no legend — the shape is the message.
-class _SparklinePainter extends CustomPainter {
-  _SparklinePainter({required this.values, required this.color});
-
-  final List<int> values;
-  final Color color;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    if (values.length < 2) return;
-    final max = values.reduce((a, b) => a > b ? a : b);
-    if (max == 0) return;
-    final dx = size.width / (values.length - 1);
-    final path = Path();
-    for (var i = 0; i < values.length; i++) {
-      final x = dx * i;
-      final y = size.height - (values[i] / max) * size.height;
-      i == 0 ? path.moveTo(x, y) : path.lineTo(x, y);
-    }
-    canvas.drawPath(
-      path,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 2
-        ..strokeJoin = StrokeJoin.round
-        ..color = color,
-    );
-    // A soft fill under the line, so a flat stretch still reads as "some".
-    final fill = Path.from(path)
-      ..lineTo(size.width, size.height)
-      ..lineTo(0, size.height)
-      ..close();
-    canvas.drawPath(fill, Paint()..color = color.withValues(alpha: 0.12));
-  }
-
-  @override
-  bool shouldRepaint(_SparklinePainter old) =>
-      old.values != values || old.color != color;
-}
-
-/// Minutes read by hour of day, as 24 columns — one sequential hue, tallest at
-/// the hours you actually reach for a book. Rounded at the top like every
-/// other bar in the app, square at the baseline, with hour labels at the
-/// quarters rather than one per bar, which nobody could read at that width.
-class _HourBarsPainter extends CustomPainter {
-  _HourBarsPainter({
-    required this.minutesByHour,
-    required this.color,
-    required this.empty,
-    required this.labelStyle,
-    required this.quarterNames,
-  });
-
-  final List<int> minutesByHour;
-  final Color color;
-  final Color empty;
-  final TextStyle? labelStyle;
-
-  /// Labels for hours 0, 6, 12 and 18, already localised.
-  final List<String> quarterNames;
-
-  static const _labelHeight = 16.0;
-  static const _quarters = [0, 6, 12, 18];
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final chartHeight = size.height - _labelHeight;
-    if (chartHeight <= 0 || minutesByHour.isEmpty) return;
-    final max = minutesByHour.reduce((a, b) => a > b ? a : b);
-    final cell = size.width / minutesByHour.length;
-    final gap = (cell * 0.2).clamp(1.0, 6.0);
-    final barWidth = (cell - gap).clamp(1.0, 24.0);
-    for (var hour = 0; hour < minutesByHour.length; hour++) {
-      final value = minutesByHour[hour];
-      final intensity = max == 0 ? 0.0 : (value / max).clamp(0.0, 1.0);
-      // A sliver even at the lowest nonzero value, so an hour that saw one
-      // short sitting is still visible next to the hours that saw none.
-      final barHeight =
-          value == 0 ? 2.0 : (chartHeight * 0.12) + chartHeight * 0.88 * intensity;
-      final left = hour * cell + gap / 2;
-      final rect = Rect.fromLTWH(
-        left,
-        chartHeight - barHeight,
-        barWidth,
-        barHeight,
-      );
-      canvas.drawRRect(
-        RRect.fromRectAndCorners(
-          rect,
-          topLeft: const Radius.circular(3),
-          topRight: const Radius.circular(3),
-        ),
-        Paint()..color = value == 0 ? empty : color,
-      );
-    }
-    final style = labelStyle;
-    if (style == null) return;
-    for (var i = 0; i < _quarters.length; i++) {
-      final hour = _quarters[i];
-      final centre = hour * cell + cell / 2;
-      final painter = TextPainter(
-        text: TextSpan(text: quarterNames[i], style: style),
-        textDirection: TextDirection.ltr,
-      )..layout();
-      // Clamped so the first and last labels don't run past the chart's own
-      // edges — a label that overflows its box is worse than one nudged in.
-      final x = (centre - painter.width / 2)
-          .clamp(0.0, size.width - painter.width);
-      painter.paint(canvas, Offset(x, size.height - _labelHeight + 2));
-    }
-  }
-
-  @override
-  bool shouldRepaint(_HourBarsPainter old) =>
-      old.minutesByHour != minutesByHour || old.color != color;
-}
-
 /// The reading goals (v1.3.1): both optional, off until the reader sets one.
 ///
-/// Listens to the settings store so a change made in the dialog redraws the
-/// card at once. The wording is neutral on purpose: "behind" is a fact about
-/// the calendar, not a reprimand, and a goal that is off says nothing at all.
-class _GoalsCard extends StatelessWidget {
-  const _GoalsCard({
+/// Listens to the settings store so a change made in the dialog redraws them
+/// at once. The wording is neutral on purpose: "behind" is a fact about the
+/// calendar, not a reprimand, and a goal that is off says nothing at all.
+class _Goals extends StatelessWidget {
+  const _Goals({
     required this.settings,
     required this.books,
     required this.minutesPerDay,
@@ -1052,45 +1062,44 @@ class _GoalsCard extends StatelessWidget {
         final bookGoal = settings.readingGoalBooks;
         final minuteGoal = settings.readingGoalMinutes;
         final now = DateTime.now();
-        return Card(
-          margin: EdgeInsets.zero,
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        l10n.insightsGoalsTitle,
-                        style: theme.textTheme.titleMedium,
-                      ),
-                    ),
-                    IconButton(
-                      icon: const Icon(Icons.edit_outlined),
-                      tooltip: l10n.insightsGoalsEditTooltip,
+        // The edit button lies over the top corner: as a row beside the
+        // heading it would be 48 high and push everything under it down.
+        return Stack(
+          children: [
+            Padding(
+              padding: const EdgeInsetsDirectional.only(end: 44),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SectionHeading(l10n.insightsGoalsTitle),
+                  const SizedBox(height: 6),
+                  if (bookGoal == null && minuteGoal == null) ...[
+                    Text(l10n.insightsGoalsEmpty, style: mutedStyle(theme)),
+                    const SizedBox(height: 12),
+                    OutlinedButton.icon(
+                      icon: const Icon(Icons.add),
+                      label: Text(l10n.insightsGoalsSetAction),
                       onPressed: () => showGoalsDialog(context, settings),
                     ),
                   ],
-                ),
-                if (bookGoal == null && minuteGoal == null) ...[
-                  Text(l10n.insightsGoalsEmpty),
-                  const SizedBox(height: 8),
-                  TextButton(
-                    onPressed: () => showGoalsDialog(context, settings),
-                    child: Text(l10n.insightsGoalsSetAction),
-                  ),
+                  if (bookGoal != null) _yearGoal(context, l10n, bookGoal, now),
+                  if (bookGoal != null && minuteGoal != null)
+                    const SizedBox(height: 16),
+                  if (minuteGoal != null)
+                    _dayGoal(context, l10n, minuteGoal, now),
                 ],
-                if (bookGoal != null)
-                  _yearGoal(context, l10n, bookGoal, now),
-                if (bookGoal != null && minuteGoal != null)
-                  const SizedBox(height: 16),
-                if (minuteGoal != null)
-                  _dayGoal(context, l10n, minuteGoal, now),
-              ],
+              ),
             ),
-          ),
+            PositionedDirectional(
+              top: 0,
+              end: 0,
+              child: IconButton(
+                icon: const Icon(Icons.edit_outlined),
+                tooltip: l10n.insightsGoalsEditTooltip,
+                onPressed: () => showGoalsDialog(context, settings),
+              ),
+            ),
+          ],
         );
       },
     );
@@ -1153,7 +1162,11 @@ class _GoalRow extends StatelessWidget {
       children: [
         Text(title, style: theme.textTheme.labelLarge),
         const SizedBox(height: 4),
-        Text(progressText, style: theme.textTheme.headlineSmall),
+        Text(
+          progressText,
+          style: theme.textTheme.titleLarge
+              ?.copyWith(fontFeatures: tabularFigures),
+        ),
         const SizedBox(height: 8),
         // A bar alone says nothing to a screen reader, so it carries the same
         // sentence the text above shows.
@@ -1172,8 +1185,7 @@ class _GoalRow extends StatelessWidget {
         const SizedBox(height: 6),
         Text(
           status,
-          style: theme.textTheme.bodySmall
-              ?.copyWith(color: theme.colorScheme.outline),
+          style: mutedStyle(theme),
         ),
       ],
     );

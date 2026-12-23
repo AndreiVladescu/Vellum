@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
@@ -51,10 +53,12 @@ class HeatmapLayout {
     return index < count ? index : -1;
   }
 
-  /// The slot under a point, [cell] pixels per square, or -1 if none.
-  int indexAtPoint(Offset point, double cell) {
-    if (cell <= 0 || point.dx < 0 || point.dy < 0) return -1;
-    return indexAt((point.dx / cell).floor(), (point.dy / cell).floor());
+  /// The slot under a point, [cell] pixels wide and [height] high (square
+  /// when not given), or -1 if none.
+  int indexAtPoint(Offset point, double cell, [double? height]) {
+    final h = height ?? cell;
+    if (cell <= 0 || h <= 0 || point.dx < 0 || point.dy < 0) return -1;
+    return indexAt((point.dx / cell).floor(), (point.dy / h).floor());
   }
 
   /// The slot reached by stepping [dCol]/[dRow] from [index], or [index]
@@ -91,6 +95,7 @@ class HeatmapGrid extends StatefulWidget {
     required this.textColor,
     required this.focusColor,
     this.maxCell = 32,
+    this.maxCellHeight,
     this.showDayNumbers = false,
     this.startAtEnd = false,
     this.onDayTap,
@@ -110,6 +115,10 @@ class HeatmapGrid extends StatefulWidget {
   final Color textColor;
   final Color focusColor;
   final double maxCell;
+
+  /// Lower than [maxCell] makes the days wide rather than square, for a map
+  /// that has to sit level with a short chart beside it.
+  final double? maxCellHeight;
   final bool showDayNumbers;
 
   /// Whether keyboard focus starts on the last day (the most recent) rather
@@ -185,7 +194,8 @@ class _HeatmapGridState extends State<HeatmapGrid> {
     return LayoutBuilder(builder: (context, constraints) {
       final available = constraints.maxWidth.isFinite ? constraints.maxWidth : 320.0;
       final cell = (available / widget.columns).clamp(4.0, widget.maxCell);
-      final size = Size(cell * widget.columns, cell * widget.rows);
+      final cellHeight = math.min(cell, widget.maxCellHeight ?? cell);
+      final size = Size(cell * widget.columns, cellHeight * widget.rows);
       final hasFocus = _focus.hasFocus;
       final ring = hasFocus ? (_focused ?? _initialIndex()) : -1;
       return Align(
@@ -206,7 +216,8 @@ class _HeatmapGridState extends State<HeatmapGrid> {
                 onTapUp: onTap == null
                     ? null
                     : (details) {
-                        final i = _layout.indexAtPoint(details.localPosition, cell);
+                        final i = _layout.indexAtPoint(
+                            details.localPosition, cell, cellHeight);
                         if (!_filled(i)) return;
                         _focus.requestFocus();
                         setState(() => _focused = i);
@@ -220,6 +231,7 @@ class _HeatmapGridState extends State<HeatmapGrid> {
                       cells: widget.cells,
                       layout: _layout,
                       cell: cell,
+                      cellHeight: cellHeight,
                       color: widget.color,
                       empty: widget.empty,
                       onColor: widget.onColor,
@@ -248,6 +260,7 @@ class _GridPainter extends CustomPainter {
     required this.cells,
     required this.layout,
     required this.cell,
+    required this.cellHeight,
     required this.color,
     required this.empty,
     required this.onColor,
@@ -263,6 +276,7 @@ class _GridPainter extends CustomPainter {
   final List<HeatmapCell?> cells;
   final HeatmapLayout layout;
   final double cell;
+  final double cellHeight;
   final Color color;
   final Color empty;
   final Color onColor;
@@ -276,7 +290,8 @@ class _GridPainter extends CustomPainter {
 
   Rect _rect(int i) {
     final p = layout.position(i);
-    return Rect.fromLTWH(p.col * cell, p.row * cell, cell, cell);
+    return Rect.fromLTWH(
+        p.col * cell, p.row * cellHeight, cell, cellHeight);
   }
 
   @override
@@ -285,7 +300,7 @@ class _GridPainter extends CustomPainter {
     for (final c in cells) {
       if (c != null && c.value > max) max = c.value;
     }
-    final gap = cell * 0.15;
+    final gap = math.min(cell * 0.15, cellHeight * 0.25);
     for (var i = 0; i < cells.length; i++) {
       final c = cells[i];
       if (c == null) continue;

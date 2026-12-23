@@ -106,14 +106,19 @@ void main() {
   testWidgets('a library with no reading history says so', (tester) async {
     await pumpInsights(tester, seed: false);
     expect(find.text('Nothing to show yet'), findsOneWidget);
-    expect(find.text('Totals'), findsNothing);
+    expect(find.text('Pages read'), findsNothing);
+    // The way back and clearing stay in the bar.
+    expect(find.byTooltip('Back to shelf'), findsOneWidget);
+    expect(find.byTooltip('Clear reading history'), findsOneWidget);
   });
 
   testWidgets('real history renders every new section', (tester) async {
     await pumpInsights(tester, seed: true);
 
-    expect(find.text('Habits'), findsOneWidget);
-    expect(find.text('Totals'), findsOneWidget);
+    // One row of totals, the streaks among them.
+    expect(find.text('Current streak'), findsOneWidget);
+    expect(find.text('Longest streak'), findsOneWidget);
+    expect(find.text('Days read'), findsOneWidget);
     // Lifetime totals: page 1->30 then 30->60 is 29 + 30 = 59 pages, over
     // 40 + 30 = 70 minutes. Bare small integers like a book count of "1" are
     // left unchecked here — too many tiles could coincidentally show one.
@@ -293,11 +298,75 @@ void main() {
 
   testWidgets('the Month by month entry opens the review', (tester) async {
     await pumpInsights(tester, seed: true);
+    // Under 840 wide the rarer actions are in the bar's menu.
+    await tester.tap(find.byType(PopupMenuButton<VoidCallback>));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Month by month'));
     await tester.pumpAndSettle();
     expect(find.byTooltip('Previous month'), findsOneWidget);
     // Drift's stream cleanup posts a zero-duration timer; unmount in-test.
     await tester.pumpWidget(const SizedBox());
     await tester.pump(Duration.zero);
+  });
+
+  testWidgets('a wide window has every action on the bar', (tester) async {
+    await pumpInsights(tester, seed: true);
+    // Wider than a real desktop needs: the test font's letters are very wide.
+    tester.view.physicalSize = const Size(1800, 900);
+    await tester.pumpAndSettle();
+    expect(find.byType(PopupMenuButton<VoidCallback>), findsNothing);
+    for (final label in [
+      'Shelf',
+      'Month by month',
+      'Year in review',
+      'Clear history'
+    ]) {
+      expect(find.text(label), findsOneWidget);
+    }
+  });
+
+  testWidgets('one day of history fills the page without trouble',
+      (tester) async {
+    growView(tester);
+    late LibraryRepository repo;
+    await tester.runAsync(() async {
+      SharedPreferences.setMockInitialValues({});
+      settings = await AppSettingsStore.load();
+      // All time and this year both size the chart from the sittings.
+      await settings.setInsightsRange(InsightsRange.allTime);
+      repo = await LibraryRepository.forTesting(
+          VellumDatabase(NativeDatabase.memory()), dir);
+      await repo.db.into(repo.db.books).insert(
+          BooksCompanion.insert(id: 'b1', title: 'Piranesi'));
+      final now = DateTime.now();
+      await repo.db
+          .into(repo.db.readingSessions)
+          .insert(ReadingSessionsCompanion.insert(
+            id: 's1',
+            bookId: 'b1',
+            startedAt: now.subtract(const Duration(minutes: 20)),
+            endedAt: now,
+            startPage: const Value(1),
+            endPage: const Value(8),
+          ));
+    });
+    for (final scale in [1.0, 2.0]) {
+      tester.platformDispatcher.textScaleFactorTestValue = scale;
+      for (final size in const [
+        Size(360, 800),
+        Size(900, 700),
+        Size(1440, 900)
+      ]) {
+        tester.view.physicalSize = size;
+        await tester.pumpWidget(MaterialApp(
+            locale: const Locale('ro'),
+            localizationsDelegates: appLocalizationsDelegates,
+            supportedLocales: L10n.supportedLocales,
+            home: InsightsPage(repository: repo, settings: settings)));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull, reason: '$size at ${scale}x');
+      }
+    }
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
   });
 }
