@@ -3,7 +3,7 @@
 import { rememberRole, S } from './state.js';
 import { toast } from './dom.js';
 import { loadAll } from './books.js';
-import { renderViews } from './views.js';
+import { renderDensity, renderViews } from './views.js';
 import { revealContentSearch } from './search.js';
 import { startRouter } from './router.js';
 
@@ -94,8 +94,9 @@ export function logout(){
 export function showApp(){
   document.getElementById('login').classList.add('hidden');
   document.getElementById('app').classList.remove('hidden');
-  document.getElementById('who').textContent = S.email || '';
-  document.getElementById('tbl').classList.toggle('compact', S.compact);
+  const who = document.getElementById('who');
+  who.textContent = who.title = S.email || '';
+  renderDensity();
   revealContentSearch();
   renderViews();
   loadAll();

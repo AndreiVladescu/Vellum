@@ -35,7 +35,7 @@ export async function searchContents(){
     <div class="row" style="flex-direction:column; align-items:flex-start; gap:2px;
         padding:8px 0; border-bottom:1px solid var(--rule)">
       <div><strong>${esc(h.title)}</strong>
-        <span class="muted">· p. ${esc(String(h.page))}</span></div>
+        <span class="muted">page ${esc(String(h.page))}</span></div>
       <div class="muted" style="font-size:13px">${
         esc(h.snippet).replace(/\[/g,'<mark>').replace(/\]/g,'</mark>')
       }</div>

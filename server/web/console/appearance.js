@@ -53,12 +53,14 @@ export function openAppearance(){
 
 export function setAppearance(key, value){
   window.VellumTheme.set(key, value);
-  // The top bar's height follows the typeface, and the table header sits under it.
+  // The header's height follows the typeface, and the table header sits under it.
   window.dispatchEvent(new Event('resize'));
 }
 
 export function closeAppearance(){
   closeModal();
+  // On a narrow screen that button is inside the menu that opening this closed.
   const opener = document.getElementById('appearance-btn');
   if (opener) opener.focus();
+  if (opener && opener.offsetParent === null) document.getElementById('nav-toggle').focus();
 }

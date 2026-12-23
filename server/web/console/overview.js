@@ -130,9 +130,9 @@ function loanLines(list, words){
   return list.map(l => `
     <div class="row" style="${ROW}">
       <span><strong>${esc(l.book_title)}</strong>
-        <span class="muted">· with ${esc(l.borrower)}</span></span>
-      <span class="muted" style="white-space:nowrap">${esc(words(l))}
-        · ${esc(l.due_at.slice(0, 10))}</span>
+        <span class="muted">with ${esc(l.borrower)}</span></span>
+      <span class="muted" style="white-space:nowrap">${esc(words(l))},
+        ${esc(l.due_at.slice(0, 10))}</span>
     </div>`).join('');
 }
 
@@ -189,7 +189,7 @@ export function overviewHtml(m){
       inner = Q.pending.slice(0, 5).map(x => `
         <div class="row" style="${ROW}">
           <span><strong>${esc(x.book_title)}</strong>
-            <span class="muted">· ${esc(x.requester_email)}</span></span>
+            <span class="muted">from ${esc(x.requester_email)}</span></span>
           <span class="muted" style="white-space:nowrap">${esc((x.created_at || '').slice(0, 10))}</span>
         </div>`).join('');
       if (Q.pending.length > 5){
@@ -228,16 +228,16 @@ export function overviewHtml(m){
     else {
       inner = A.rows.map(a => `
         <div class="row" style="${ROW}">
-          <span><strong>${esc(a.action)}</strong>${a.detail ? ' · ' + esc(a.detail) : ''}</span>
+          <span><strong>${esc(a.action)}</strong>${a.detail ? ' ' + esc(a.detail) : ''}</span>
           <span class="muted" style="font-size:12px; white-space:nowrap">
-            ${esc(a.actor_email || 'unknown')} · ${esc((a.at || '').replace('T', ' ').slice(0, 16))}</span>
+            ${esc(a.actor_email || 'unknown')}, ${esc((a.at || '').replace('T', ' ').slice(0, 16))}</span>
         </div>`).join('');
     }
     parts.push(section('Recent activity', A.ok && A.enabled ? more('#/server/activity', 'Full log') : '', inner));
   }
 
-  return parts.join('') + `<div class="row" style="margin-top:18px">
-      <button class="btn sm" data-act="refreshoverview">Refresh</button></div>`;
+  return parts.join('')
+    || '<p class="muted">There is nothing here for this account yet. Refresh to look again.</p>';
 }
 
 export async function showOverview(){
@@ -252,5 +252,6 @@ export async function showOverview(){
   ]);
   const model = buildOverview({ books, stats, loans, requests, notes, audit },
     stamp(new Date()).slice(0, 10), S.isMaster);
-  openPage('Overview', 'Where the library stands today.', overviewHtml(model));
+  openPage('Overview', 'Where the library stands today.', overviewHtml(model),
+    '<button type="button" class="tool" data-act="refreshoverview">Refresh</button>');
 }

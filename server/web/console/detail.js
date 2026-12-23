@@ -26,7 +26,7 @@ export async function openDetail(id){
   const authors = (d.authors||[]).join(', ');
   const genres = (d.genres||[]);
   const list = (d.files||[]).map(f =>
-    '<div class="ab-item"><div style="flex:1">'+esc(f.format.toUpperCase())+' · '+fmtSize(f.size_bytes)+'</div>'+
+    '<div class="ab-item"><div style="flex:1">'+esc(f.format.toUpperCase())+', '+fmtSize(f.size_bytes)+'</div>'+
     '<button class="btn" data-fid="'+esc(f.id)+'" data-fname="'+esc(d.title+'.'+f.format)+'">Download</button></div>'
   ).join('');
   const upBtn = '<button class="btn" onclick="detailPick(\''+id+'\',\'.pdf,.epub\')">Upload</button>';
@@ -47,7 +47,7 @@ export async function openDetail(id){
           <label>Subtitle</label><input id="d-subtitle" type="text" value="${esc(d.subtitle||'')}">
           <label>Year</label><input id="d-year" type="text" value="${d.published_year??''}">
           <div class="muted" style="margin-top:8px">${
-            [authors?('by '+esc(authors)):'', d.publisher?esc(d.publisher):'', d.isbn?('ISBN '+esc(d.isbn)):''].filter(Boolean).join(' · ')
+            [authors?('by '+esc(authors)):'', d.publisher?esc(d.publisher):'', d.isbn?('ISBN '+esc(d.isbn)):''].filter(Boolean).map(x=>'<div>'+x+'</div>').join('')
           }</div>
           ${genres.length?('<div style="margin-top:6px">'+genres.map(g=>'<span class="chip">'+esc(g)+'</span>').join('')+'</div>'):''}
         </div>
@@ -171,7 +171,7 @@ export async function enrichFromDetail(id){
       ? 'https://covers.openlibrary.org/b/id/'+r.cover_id+'-S.jpg'
       : (r.cover_url || '');
     const meta = [(r.authors||[]).join(', '), r.first_publish_year||'', r.publisher||'']
-      .filter(Boolean).join(' · ');
+      .filter(Boolean).join(', ');
     return '<div class="ab-item" data-act="pickdetail" data-i="'+i+'">'+
       (cover ? '<img src="'+esc(cover)+'" alt="" onerror="this.remove()">'
              : '<div class="ab-noimg"></div>')+

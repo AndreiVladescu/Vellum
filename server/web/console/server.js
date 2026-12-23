@@ -157,11 +157,9 @@ export function serverHtml(r){
       database and every cover and book file. It is built on the server first, then
       downloaded; for a very large library, <code>curl</code> (see the deployment guide)
       streams it without holding it in the browser.</p>
-    <button class="btn" data-act="downloadbackup">Download a backup</button>
     <p style="margin:18px 0 4px"><strong>Orphaned files</strong></p>
     <p class="muted" style="margin:0 0 8px">Compares the database with the files on disk.
       Checking changes nothing; deleting is a separate step you confirm.</p>
-    <button class="btn" data-act="sweepcheck">Check for orphaned files</button>
     <div id="sweep-report" style="margin-top:10px" aria-live="polite"></div>`));
 
   if (r.config.ok){
@@ -189,7 +187,9 @@ export async function showServer(){
     return;
   }
   openPage('Server', 'The running server: its version, what it holds, and how to look after it.',
-    serverHtml({ stats, config, caps }));
+    serverHtml({ stats, config, caps }),
+    `<button type="button" class="tool" data-act="downloadbackup">Download a backup</button>
+     <button type="button" class="tool" data-act="sweepcheck">Check for orphaned files</button>`);
 }
 
 let lastSweep = null;
@@ -197,7 +197,10 @@ let lastSweep = null;
 function showSweep(report){
   lastSweep = report;
   const host = document.getElementById('sweep-report');
-  if (host) host.innerHTML = sweepHtml(report);
+  if (!host) return;
+  host.innerHTML = sweepHtml(report);
+  // Asked for from the bar below, so the answer may be off screen.
+  if (host.scrollIntoView) host.scrollIntoView({ block: 'nearest' });
 }
 
 export async function checkOrphans(){

@@ -187,12 +187,18 @@ The nav hides the four master-only pages (and email setup) from a member, using
 the `is_master` the sign-in already returned, kept in `sessionStorage` beside the
 token. That is a courtesy, not a gate — the endpoints answer 403 regardless —
 and it only ever removes: a tab whose role is unknown is offered everything, as
-before, and a page whose loader is refused falls back to the books. Below 760px
-the nav folds behind a Menu button (`aria-expanded`, Escape closes it and returns
-focus), the toolbars stop being sticky, and the books table scrolls sideways in
-its own box rather than the page; its header then sticks to that box, which is
-the trade for a page that never scrolls sideways. On a route change focus moves
-to the page's heading, so a screen reader says where you landed.
+before, and a page whose loader is refused falls back to the books.
+
+**The frame is the app's: content first, one bar along the bottom.** The four
+groups are menus in the header (`menus.js`: arrow keys, Escape closes and returns
+focus), so the book table has the full width. The bottom bar holds the current
+page's tools: search, filters, saved views and *Add book* on the books, the way
+back and that page's actions elsewhere. A selection adds its own bar above it.
+At 800px and below the groups fold behind one Menu button, the filters behind
+another, and each book becomes a short block instead of a row. The page itself
+never scrolls sideways; a table with too many columns does, in its own box. On a
+route change focus moves to the page's heading, so a screen reader says where
+you landed.
 
 ## Email (optional)
 

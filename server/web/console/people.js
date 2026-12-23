@@ -41,8 +41,8 @@ export async function showPeople(){
         padding:8px 0; border-bottom:1px solid var(--rule)">
       <span>
         <strong>${esc(u.display_name || u.email)}</strong>
-        ${u.is_master ? '<span class="muted"> · owner</span>' : ''}
-        ${u.two_factor ? '<span class="muted"> · 2FA on</span>' : ''}
+        ${u.is_master ? '<span class="pill">owner</span>' : ''}
+        ${u.two_factor ? '<span class="pill">2FA on</span>' : ''}
         <div class="muted" style="font-size:12px; margin-top:3px">${esc(u.email)}</div>
       </span>
       <span class="row" style="gap:6px">
@@ -66,9 +66,9 @@ export async function showPeople(){
         padding:6px 0; font-size:13px">
       <span>
         ${i.display_name ? `<strong>${esc(i.display_name)}</strong>
-          <span class="muted">· ${esc(i.email)}</span>`
+          <span class="muted">${esc(i.email)}</span>`
           : esc(i.email)}
-        <span class="muted">· ${esc(i.as_owner ? 'an owner'
+        <span class="pill">${esc(i.as_owner ? 'an owner'
           : accessLabel(i.permission))}</span>
       </span>
       <button class="btn sm" data-act="revokeinvite" data-id="${esc(i.id)}">Withdraw</button>
@@ -80,39 +80,31 @@ export async function showPeople(){
       + 'see the whole library; a member sees only what has been shared with them.',
     `${rows}${pending}
      <p class="sharehead" style="margin-top:22px">Invite someone</p>
-     <div class="row" style="gap:16px 20px; align-items:flex-end; flex-wrap:wrap">
-       <span style="display:flex; flex-direction:column; flex:1 1 180px">
-         <label for="inv-name">Name</label>
-         <input id="inv-name" type="text" placeholder="Ana" style="width:100%"
-                autocomplete="off">
-       </span>
-       <span style="display:flex; flex-direction:column; flex:2 1 240px">
-         <label for="inv-email">Email address</label>
-         <input id="inv-email" type="email" placeholder="ana@example.com"
-                style="width:100%" autocomplete="off"
-                onkeydown="if(event.key==='Enter')invitePerson()">
-       </span>
-       <span style="display:flex; flex-direction:column">
-         <label for="inv-perm">Access</label>
-         <select id="inv-perm" style="width:100%">
-           <option value="viewer">View only</option>
-           <option value="editor">Read &amp; write</option>
-           <option value="owner">Owner</option>
-         </select>
-       </span>
-       <button class="btn primary" data-act="invite">Invite</button>
-     </div>
-     <p class="muted" style="font-size:12px; margin:8px 0 0">
+     <p class="muted sharesub">
        The invitation goes to the <strong>email address</strong> — that is what
        the account is. The name is just what to call them, and they can change
        it when they join. They choose their own password, and without SMTP the
        link is shown here to pass along yourself.</p>
-     <p class="muted" style="font-size:12px; margin:6px 0 0">
+     <p class="muted sharesub">
        <strong>View only</strong> and <strong>read &amp; write</strong> share
        your whole library with them — the difference is whether they can change
        what they find. An <strong>owner</strong> is not shared with at all:
        they see and manage everything on the server, including other people.</p>
      ${mailStrip(mail)}`,
+    `<label for="inv-name">Name</label>
+     <input id="inv-name" type="text" placeholder="Ana" autocomplete="off">
+     <label for="inv-email">Email address</label>
+     <input id="inv-email" type="email" placeholder="ana@example.com" autocomplete="off"
+            onkeydown="if(event.key==='Enter')invitePerson()">
+     <label for="inv-perm">Access</label>
+     <select id="inv-perm">
+       <option value="viewer">View only</option>
+       <option value="editor">Read &amp; write</option>
+       <option value="owner">Owner</option>
+     </select>
+     <span class="spacer"></span>
+     <button type="button" class="btn primary" data-act="invite">Invite</button>`,
+    'Invite someone',
   );
 }
 

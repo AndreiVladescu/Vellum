@@ -44,18 +44,19 @@ export async function showSecurity(){
        authenticator app after your password.</p>
      <p style="margin:0 0 14px" class="${st.recovery_codes_left <= 3 ? 'err' : 'muted'}">
        ${st.recovery_codes_left} of 10 recovery codes left${st.recovery_codes_left <= 3
-         ? ' — make new ones before you run out' : ''}.</p>
-     <div class="row" style="gap:8px">
-       <button class="btn" data-act="regen2fa">New recovery codes…</button>
-       <button class="btn danger" data-act="disable2fa">Turn off…</button>
-     </div>`
+         ? ' — make new ones before you run out' : ''}.</p>`
     : `
      <p class="sharehead">Two-factor sign-in is off</p>
      <p class="muted" style="margin:0 0 14px">Turn it on and signing in also asks
        for a six-digit code from an authenticator app on your phone (Aegis, 2FAS,
        Google Authenticator, 1Password…), so a password that leaks is not enough
-       on its own.</p>
-     <button class="btn primary" data-act="setup2fa">Set up two-factor…</button>`;
+       on its own.</p>`;
+  const tools = st.enabled
+    ? `<button type="button" class="tool" data-act="regen2fa">New recovery codes…</button>
+       <span class="spacer"></span>
+       <button type="button" class="tool danger" data-act="disable2fa">Turn off…</button>`
+    : `<span class="spacer"></span>
+       <button type="button" class="btn primary" data-act="setup2fa">Set up two-factor…</button>`;
 
   openPage(
     'Account security',
@@ -68,6 +69,7 @@ export async function showSecurity(){
          works on an e-reader at all, so give each one an app password.
          Sessions already signed in stay signed in.</p>
      </div>`,
+    tools,
   );
 }
 

@@ -54,11 +54,10 @@ export async function showReminders(){
     ${field('rm-db', 'Message', s.due_body, 5)}
     <h3>Once it is late</h3>
     ${field('rm-os', 'Subject', s.overdue_subject)}
-    ${field('rm-ob', 'Message', s.overdue_body, 5)}
-    <div class="row" style="gap:8px; margin-top:8px">
-      <button class="btn primary" data-act="savereminders" ${off ? 'disabled' : ''}>Save</button>
-      <button class="btn" data-act="runreminders" ${off ? 'disabled' : ''}>Send any due now</button>
-    </div>`,
+    ${field('rm-ob', 'Message', s.overdue_body, 5)}`,
+    `<button type="button" class="tool" data-act="runreminders" ${off ? 'disabled' : ''}>Send any due now</button>
+     <span class="spacer"></span>
+     <button type="button" class="btn primary" data-act="savereminders" ${off ? 'disabled' : ''}>Save</button>`,
   );
 }
 

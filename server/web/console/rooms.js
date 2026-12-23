@@ -17,7 +17,7 @@ export async function showRooms(){
     <div class="row" style="justify-content:space-between; gap:12px;
         padding:8px 0; border-bottom:1px solid var(--rule)">
       <span><strong>${esc(r.name)}</strong>
-        <span class="muted">· revision ${r.revision}${r.mine ? '' : ' · shared with you'}</span></span>
+        <span class="muted">revision ${r.revision}${r.mine ? '' : ', shared with you'}</span></span>
       <span class="row" style="gap:6px">
         <button class="btn sm" data-act="viewroom" data-id="${esc(r.id)}">View</button>
         ${r.mine ? `<button class="btn sm" data-act="shareroom" data-id="${esc(r.id)}" data-name="${esc(r.name)}">Public link</button>` : ''}

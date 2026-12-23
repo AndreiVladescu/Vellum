@@ -6,7 +6,7 @@
 import { S } from './state.js';
 import { closeModal } from './dialogs.js';
 import { pageOpen } from './pages.js';
-import { closeMenus } from './menus.js';
+import { closeMenus, closeTools, menuAway, menuKey, menuOpen, toolsOpen } from './menus.js';
 import { ACTIONS, CHANGE_ACTIONS, DBL_ACTIONS, delegate } from './actions.js';
 import { showApp } from './session.js';
 import { checkRegistration } from './first_run.js';
@@ -29,9 +29,14 @@ export function start(){
   document.addEventListener('keydown', e=>{
     if (!document.getElementById('login').classList.contains('hidden')) return;   // logged out
     const modalOpen = document.getElementById('modal-root').innerHTML !== '';
-    // The collapsed nav is the topmost thing on screen when it is open, so
-    // Escape closes it before it closes anything under it.
-    if (e.key === 'Escape' && !modalOpen && navOpen()){ closeNav(true); return; }
+    // An open menu, then the collapsed nav or the folded tools, is the topmost
+    // thing on screen, so Escape closes it before it closes anything under it.
+    if (!modalOpen){
+      if (menuKey(e)) return;
+      if (e.key === 'Escape' && menuOpen()){ closeMenus(true); return; }
+      if (e.key === 'Escape' && navOpen()){ closeNav(true); return; }
+      if (e.key === 'Escape' && toolsOpen()){ closeTools(true); return; }
+    }
     if (pageOpen() && !modalOpen && e.key !== 'Escape') return;
     if (e.key === 'Escape'){
       if (modalOpen) closeModal();
@@ -43,9 +48,11 @@ export function start(){
     if (tag==='input' || tag==='textarea' || tag==='select' || t.isContentEditable) return;
 
     if (e.key === '/'){ e.preventDefault(); document.getElementById('q').focus(); return; }
-    // Arrows, space and Enter belong to the table — not to a focused nav link,
-    // where Enter has to follow the link rather than also open a book.
-    if (t.closest && t.closest('#nav')) return;
+    // Arrows, space and Enter belong to the table, not to the bars; and space
+    // and Enter not to any focused button or link, where they have to press it
+    // rather than also open a book.
+    if (t.closest && t.closest('#nav, #topbar')) return;
+    if ((tag==='button' || tag==='a') && (e.key===' ' || e.key==='Enter')) return;
     if (!S.view.length) return;
     if (e.key === 'ArrowDown'){ e.preventDefault(); S.cursor = Math.min(S.view.length-1, S.cursor+1); afterCursorMove(); }
     else if (e.key === 'ArrowUp'){ e.preventDefault(); S.cursor = Math.max(0, S.cursor<0?0:S.cursor-1); afterCursorMove(); }
@@ -53,16 +60,14 @@ export function start(){
     else if (e.key === 'Enter' && S.cursor>=0){ openDetail(S.view[S.cursor].id); }
   });
 
-  window.addEventListener('resize', ()=>{
-    const tb = document.getElementById('topbar');
-    if (tb) document.documentElement.style.setProperty('--thead-top', tb.offsetHeight+'px');
-  });
-
   // boot
   if (S.token) showApp(); else checkRegistration();
 
-  document.addEventListener('click', closeMenus);
-  document.addEventListener('keydown', e => { if (e.key === 'Escape') closeMenus(); });
+  document.addEventListener('click', ev => {
+    menuAway(ev);
+    if (navOpen() && !ev.composedPath().includes(document.getElementById('nav'))) closeNav(false);
+  });
+  document.addEventListener('focusin', menuAway);
 
   addEventListener('resize', syncStickyHead);
 }

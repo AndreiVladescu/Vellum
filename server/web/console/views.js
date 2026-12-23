@@ -1,7 +1,7 @@
 // Table preferences: columns, density, and saved views.
 
 import { OPT_COLS, S } from './state.js';
-import { esc, key, toast } from './dom.js';
+import { esc, icon, key, toast } from './dom.js';
 import { ask } from './dialogs.js';
 import { reload, renderFilters, showLabelIf } from './books.js';
 import { render } from './table.js';
@@ -28,7 +28,13 @@ export function toggleCol(k, on){
 export function toggleDensity(){
   S.compact = !S.compact;
   localStorage.setItem('vellum_density', S.compact?'1':'0');
+  renderDensity();
+}
+/// The table's spacing, and the menu item that says which it is.
+export function renderDensity(){
   document.getElementById('tbl').classList.toggle('compact', S.compact);
+  document.getElementById('density').innerHTML =
+    `<button type="button" aria-pressed="${S.compact}" onclick="pick(toggleDensity)">${icon('check')}Compact rows</button>`;
 }
 
 // ---- saved views (plan 5 #35) -------------------------------------------
@@ -86,12 +92,12 @@ export function renderViews(){
   const host = document.getElementById('views');
   if (!host) return;
   const views = savedViews();
-  // No saved views means no "Views:" label — it would introduce a heading for
-  // an empty space, which is how the filter row came to look busy.
+  // No saved views means no label: it would introduce a heading for nothing.
   showLabelIf('viewslabel', views.length > 0);
   host.innerHTML = views.map(v =>
-    `<span class="fchip">
-       <span class="link" data-act="applyview" data-name="${esc(v.name)}">${esc(v.name)}</span>
-       <button title="Forget this view" data-act="deleteview" data-name="${esc(v.name)}">×</button>
-     </span>`).join('');
+    `<div class="menu-row">
+       <button type="button" data-act="applyview" data-name="${esc(v.name)}">${esc(v.name)}</button>
+       <button type="button" class="io" title="Forget this view" aria-label="Forget the view ${esc(v.name)}"
+               data-act="deleteview" data-name="${esc(v.name)}">${icon('close')}</button>
+     </div>`).join('');
 }

@@ -35,11 +35,11 @@ export async function showLoans(){
 
   const out = rows.filter(r => r.loan_id);
   const body = rows.length ? rows.map(r => {
-    const where = r.location ? ` <span class="muted">· ${esc(r.location)}</span>` : '';
+    const where = r.location ? ` <span class="muted">${esc(r.location)}</span>` : '';
     const status = r.loan_id
       ? `<div class="muted" style="font-size:12px">With ${esc(r.borrower)}`
         + ` since ${esc((r.loaned_at||'').slice(0,10))}`
-        + (r.due_at ? ` · due ${esc(r.due_at.slice(0,10))}` : ' · no date agreed')
+        + (r.due_at ? `, due ${esc(r.due_at.slice(0,10))}` : ', no date agreed')
         + '</div>'
       : '<div class="muted" style="font-size:12px">On the shelf</div>';
     // A reader can see where a book is but cannot move it, so they get the
@@ -147,11 +147,10 @@ export async function showBookCopies(bookId){
     const canEdit = loan ? loan.can_edit : true;
     const status = loan && loan.loan_id
       ? `With ${esc(loan.borrower)} since ${esc((loan.loaned_at||'').slice(0,10))}`
-        + (loan.due_at ? ` · due ${esc(loan.due_at.slice(0,10))}` : ' · no date agreed')
+        + (loan.due_at ? `, due ${esc(loan.due_at.slice(0,10))}` : ', no date agreed')
       : 'On the shelf';
     return `
-    <div style="padding:10px 12px; margin-bottom:8px; border:1px solid var(--rule);
-        border-radius:var(--radius-card)">
+    <div style="padding:10px 0; border-bottom:1px solid var(--rule)">
       <div class="row" style="justify-content:space-between; gap:12px; align-items:flex-start">
         <span>
           <strong>${c.location ? esc(c.location) : '<span class="dim">Somewhere…</span>'}</strong>

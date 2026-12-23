@@ -1,7 +1,7 @@
 // Loading the library a page at a time, and the search/sort/filter controls.
 
 import { S } from './state.js';
-import { esc, key, toast } from './dom.js';
+import { esc, icon, key, toast } from './dom.js';
 import { api } from './api.js';
 import { render } from './table.js';
 
@@ -96,11 +96,27 @@ export function showLabelIf(id, hasContent){
   if (el) el.classList.toggle('hidden', !hasContent);
 }
 
+const MISSING = [['file','No file'],['cover','No cover'],['year','No year'],['author','No author']];
+
+export function filtered(){ return !!(S.q.trim() || S.fTag || S.fMissing); }
+
+/// The two filter menus. The button says what is chosen, so a filtered table
+/// never has to be explained by opening a menu.
 export function renderFilters(){
+  const item = (on, attrs, label) =>
+    `<button type="button" aria-pressed="${on}" ${attrs}>${icon('check')}${esc(label)}</button>`;
   document.getElementById('tagfilters').innerHTML =
-    S.groups.map(g=>`<button class="fchip ${S.fTag===g.id?'on':''}" data-act="tagfilter" data-id="${esc(g.id)}">${esc(g.name)}</button>`).join('')
-    + `<button class="fchip ${S.fTag==='untagged'?'on':''}" onclick="toggleUntagged()">Untagged</button>`;
+    S.groups.map(g=>item(S.fTag===g.id, `data-act="tagfilter" data-id="${esc(g.id)}"`, g.name)).join('')
+    + item(S.fTag==='untagged', 'onclick="toggleUntagged()"', 'Untagged');
   document.getElementById('missingfilters').innerHTML =
-    [['file','No file'],['cover','No cover'],['year','No year'],['author','No author']]
-      .map(([k,l])=>`<button class="fchip ${S.fMissing===k?'on':''}" data-act="missing" data-key="${esc(k)}">${l}</button>`).join('');
+    MISSING.map(([k,l])=>item(S.fMissing===k, `data-act="missing" data-key="${esc(k)}"`, l)).join('');
+
+  const tag = S.fTag === 'untagged' ? 'Untagged' : (S.groups.find(g=>g.id===S.fTag) || {}).name;
+  const missing = (MISSING.find(([k])=>k===S.fMissing) || [])[1];
+  document.getElementById('tag-label').textContent = tag || 'Any tag';
+  document.getElementById('missing-label').textContent = missing || 'Missing';
+  document.getElementById('tagbtn').classList.toggle('on', !!S.fTag);
+  document.getElementById('missingbtn').classList.toggle('on', !!S.fMissing);
+  document.getElementById('tools-toggle').classList.toggle('on', !!(S.fTag || S.fMissing));
+  showLabelIf('clearfilters', filtered());
 }

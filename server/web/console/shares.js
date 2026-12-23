@@ -33,9 +33,9 @@ export function shareRow(s){
     <div class="row shareline">
       <span>
         <strong>${esc(s.grantee_email)}</strong>
-        <span class="muted"> · ${esc(s.permission)}</span>
-        <div class="muted sharesub">${esc(target)} · shared by ${esc(s.owner_email)}
-          · ${esc((s.created_at||'').slice(0,10))}</div>
+        <span class="pill">${esc(s.permission)}</span>
+        <div class="muted sharesub">${esc(target)}, shared by ${esc(s.owner_email)}
+          on ${esc((s.created_at||'').slice(0,10))}</div>
       </span>
       <button class="btn sm danger" data-act="revokeshare" data-id="${esc(s.id)}">Revoke</button>
     </div>`;
@@ -66,7 +66,7 @@ export function linkRow(l){
         <strong>${esc(l.book_title)}</strong>
         ${l.has_password ? '<span class="pill">password</span>' : ''}
         <span class="pill ${st.cls}">${st.label}</span>
-        <div class="muted sharesub">${bits.join(' · ')}</div>
+        <div class="muted sharesub">${bits.join(', ')}</div>
         ${url}
       </span>
       ${st.label === 'Live'
@@ -109,33 +109,26 @@ export async function showShares(){
     <p class="sharehead">Give someone access</p>
     <p class="muted sharesub" style="margin:0 0 8px">Read lets them see and
       sync; read &amp; write also lets them edit and upload. Revoking is on the
-      list below.</p>
-    <div class="row" style="gap:8px; flex-wrap:wrap; align-items:flex-end">
-      <span style="display:flex; flex-direction:column">
-        <label for="g-email">Person</label>
-        <input id="g-email" type="email" list="g-people" placeholder="their email"
-               style="min-width:220px">
-        <datalist id="g-people">
-          ${people.map(u => `<option value="${esc(u.email)}"></option>`).join('')}
-        </datalist>
-      </span>
-      <span style="display:flex; flex-direction:column">
-        <label for="g-scope">What</label>
-        <select id="g-scope" style="width:100%">
-          <option value="all">The whole library</option>
-          ${selected ? `<option value="selected">The ${selected} book${selected===1?'':'s'} you ticked</option>` : ''}
-          ${S.groups.map(g => `<option value="group:${esc(g.id)}">Tag: ${esc(g.name)}</option>`).join('')}
-        </select>
-      </span>
-      <span style="display:flex; flex-direction:column">
-        <label for="g-perm">Access</label>
-        <select id="g-perm" style="width:100%">
-          <option value="viewer">Read</option>
-          <option value="editor">Read &amp; write</option>
-        </select>
-      </span>
-      <button class="btn primary" data-act="grantaccess">Grant</button>
-    </div>`;
+      list below.</p>`;
+  const form = `
+    <label for="g-email">Person</label>
+    <input id="g-email" type="email" list="g-people" placeholder="their email">
+    <datalist id="g-people">
+      ${people.map(u => `<option value="${esc(u.email)}"></option>`).join('')}
+    </datalist>
+    <label for="g-scope">What</label>
+    <select id="g-scope">
+      <option value="all">The whole library</option>
+      ${selected ? `<option value="selected">The ${selected} book${selected===1?'':'s'} you ticked</option>` : ''}
+      ${S.groups.map(g => `<option value="group:${esc(g.id)}">Tag: ${esc(g.name)}</option>`).join('')}
+    </select>
+    <label for="g-perm">Access</label>
+    <select id="g-perm">
+      <option value="viewer">Read</option>
+      <option value="editor">Read &amp; write</option>
+    </select>
+    <span class="spacer"></span>
+    <button type="button" class="btn primary" data-act="grantaccess">Grant</button>`;
 
   openPage(
     'Shares',
@@ -150,6 +143,8 @@ export async function showShares(){
      <p class="muted sharesub" style="margin:0 0 8px">Current only — revoking
        one removes the record with it.</p>
      ${shareList}`,
+    form,
+    'Give access',
   );
 }
 

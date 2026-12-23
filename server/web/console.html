@@ -73,90 +73,107 @@
 
 <!-- App -->
 <div id="app" class="hidden">
- <div class="shell">
-  <!-- Four groups, one address per page (router.js). On a narrow screen the
-       groups fold behind the Menu button and the bar shows where you are. -->
-  <nav id="nav" aria-label="Console">
+  <!-- Four menus, one address per page (router.js). On a narrow screen they
+       fold into one, and the header shows where you are. -->
+  <header id="nav">
     <div class="nav-head">
-      <img class="logo" src="/assets/logo.svg" alt="" width="26" height="26">
-      <span class="nav-brand">Vellum <span class="eyebrow">Console</span></span>
+      <img class="logo" src="/assets/logo.svg" alt="" width="24" height="24">
+      <span class="nav-brand">Vellum console</span>
       <span class="nav-current" id="nav-current"></span>
-      <button class="btn sm" id="nav-toggle" type="button" aria-expanded="false"
-              aria-controls="nav-body" onclick="toggleNav()">Menu</button>
+      <button class="tool" id="nav-toggle" type="button" aria-expanded="false"
+              aria-controls="nav-body" onclick="toggleNav()">Menu<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
     </div>
     <div class="nav-body" id="nav-body">
-      <div id="nav-groups"></div>
+      <nav id="nav-groups" class="menubar" aria-label="Console"></nav>
       <div class="nav-foot">
         <span class="muted" id="who"></span>
-        <button class="btn sm quiet" type="button" id="appearance-btn"
+        <button class="tool" type="button" id="appearance-btn"
                 onclick="openAppearance()">Appearance</button>
-        <button class="btn sm quiet" type="button" onclick="refresh()">Refresh</button>
-        <button class="btn sm quiet" type="button" onclick="logout()">Log out</button>
+        <button class="tool" type="button" id="refresh-btn" title="Refresh"
+                onclick="refresh()"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.7M20 3v5h-5"/></svg><span>Refresh</span></button>
+        <button class="tool" type="button" onclick="logout()">Log out</button>
       </div>
     </div>
-  </nav>
+  </header>
 
   <main id="main">
-  <div id="topbar">
-    <div class="toolbar">
-      <button class="btn primary" onclick="openAddBook()">Add book</button>
-      <input id="q" type="search" placeholder="Search title, author, ISBN…"
-             aria-label="Search the library"
-             oninput="setQ(this.value)" autocomplete="off">
-      <!-- Content search (plan 5 #32). Hidden unless this server advertises
-           `content_search`: a button that can only 400 is worse than none. -->
-      <span class="sep hidden" id="contentsep"></span>
-      <button class="btn sm hidden" id="contentbtn"
-              onclick="searchContents()">Search inside books</button>
-      <span class="spacer"></span>
-      <span class="muted" id="count"></span>
-      <div class="menu-wrap">
-        <button class="btn sm" onclick="toggleMenu(event,'m-library')">Table</button>
-        <div class="menu hidden" id="m-library">
-          <div class="label">Export</div>
-          <button onclick="pick(exportCSV)">Export CSV</button>
-          <button onclick="pick(exportJSON)">Export JSON</button>
-          <div class="label">This table</div>
-          <button onclick="pick(openColumns)">Choose columns…</button>
-          <button onclick="pick(toggleDensity)">Compact rows</button>
-          <button onclick="pick(saveView)">Save this view…</button>
-        </div>
-      </div>
-    </div>
-
-    <!-- Only rendered while rows are selected: these are the controls that
-         used to sit on screen doing nothing most of the time. -->
-    <div class="toolbar hidden" id="selbar"></div>
-
-    <div class="toolbar">
-      <span class="muted">Tags:</span>
-      <span id="tagfilters"></span>
-      <span id="missingfilters"></span>
-      <span class="muted hidden" id="viewslabel">Views:</span>
-      <span id="views"></span>
-      <span class="spacer"></span>
-      <button class="btn sm quiet" onclick="clearFilters()">Clear filters</button>
-    </div>
-  </div>
-
   <!-- What focus lands on when the books are the page (router.js). -->
   <h1 id="books-heading" class="sr-only" tabindex="-1">Books</h1>
-  <!-- On a narrow screen the table scrolls sideways in here, not the page. -->
   <div class="tablewrap">
     <table id="tbl">
       <thead id="thead"></thead>
       <tbody id="rows"></tbody>
     </table>
   </div>
-  <div id="loadmore" class="hidden" style="text-align:center; padding:16px">
+  <div id="loadmore" class="hidden">
     <button class="btn" onclick="loadMoreBooks()"></button>
   </div>
 
   <!-- Where Shares, People, Borrow requests and the rest are read. A page in
        the same place the table sits, rather than a box floating over it. -->
   <div id="page" class="hidden"></div>
+
+  <!-- The books' controls, along the bottom of the window. The id is from when
+       they were at the top; pages.js hides them by it. -->
+  <div id="topbar">
+    <!-- Only rendered while rows are selected: these are the controls that
+         used to sit on screen doing nothing most of the time. -->
+    <div class="toolbar hidden" id="selbar" role="group" aria-label="Selected books"></div>
+
+    <div class="toolbar" id="bookbar">
+      <label class="search">
+        <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M10.5 16.5a6 6 0 1 0 0-12 6 6 0 0 0 0 12zM15 15l5 5"/></svg>
+        <input id="q" type="search" placeholder="Search title, author, ISBN"
+               aria-label="Search the library"
+               oninput="setQ(this.value)" autocomplete="off">
+      </label>
+      <button class="tool fold-btn" type="button" id="tools-toggle" data-act="tools"
+              aria-expanded="false" aria-controls="bar-tools">Filters<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg></button>
+      <div class="bar-tools" id="bar-tools">
+        <!-- Content search (plan 5 #32). Hidden unless this server advertises
+             `content_search`: a button that can only 400 is worse than none. -->
+        <button class="tool hidden" type="button" id="contentbtn"
+                onclick="pick(searchContents)">Search inside books</button>
+        <span class="sep hidden" id="contentsep"></span>
+        <div class="menu-wrap">
+          <button class="tool" type="button" id="tagbtn" data-act="menu"
+                  aria-expanded="false" aria-controls="m-tags"><span id="tag-label">Any tag</span><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg></button>
+          <div class="menu up hidden" id="m-tags"><div id="tagfilters"></div></div>
+        </div>
+        <div class="menu-wrap">
+          <button class="tool" type="button" id="missingbtn" data-act="menu"
+                  aria-expanded="false" aria-controls="m-missing"><span id="missing-label">Missing</span><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg></button>
+          <div class="menu up hidden" id="m-missing"><div id="missingfilters"></div></div>
+        </div>
+        <div class="menu-wrap">
+          <button class="tool" type="button" data-act="menu"
+                  aria-expanded="false" aria-controls="m-views">Views<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg></button>
+          <div class="menu up hidden" id="m-views">
+            <p class="label hidden" id="viewslabel">Saved views</p>
+            <div id="views"></div>
+            <button type="button" onclick="pick(saveView)">Save this view…</button>
+          </div>
+        </div>
+        <div class="menu-wrap">
+          <button class="tool" type="button" data-act="menu"
+                  aria-expanded="false" aria-controls="m-library">Table<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg></button>
+          <div class="menu up hidden" id="m-library">
+            <button type="button" onclick="pick(openColumns)">Choose columns…</button>
+            <div id="density"></div>
+            <hr>
+            <button type="button" onclick="pick(exportCSV)">Export CSV</button>
+            <button type="button" onclick="pick(exportJSON)">Export JSON</button>
+          </div>
+        </div>
+        <button class="tool hidden" type="button" id="clearfilters" onclick="clearFilters()">Clear filters</button>
+        <span class="spacer"></span>
+        <span class="muted" id="count" role="status"></span>
+      </div>
+      <button class="btn primary" type="button" id="addbook"
+              onclick="openAddBook()"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Add book</button>
+    </div>
+  </div>
   </main>
- </div>
 </div>
 
 <div id="modal-root"></div>

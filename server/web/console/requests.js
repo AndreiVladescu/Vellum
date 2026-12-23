@@ -37,7 +37,7 @@ export async function showRequests(){
         padding:8px 0; border-bottom:1px solid var(--rule)">
       <span>
         <strong>${esc(r.book_title)}</strong>
-        <span class="muted">· ${esc(r.requester_email)}</span>
+        <span class="muted">from ${esc(r.requester_email)}</span>
         ${r.note ? `<div class="muted" style="font-size:12px">“${esc(r.note)}”</div>` : ''}
         ${canLend ? '' : `<div class="muted" style="font-size:12px">Can’t lend — ${why}.</div>`}
       </span>
@@ -56,7 +56,7 @@ export async function showRequests(){
     <p class="muted" style="margin:14px 0 4px">Answered</p>` + answered.map(r => `
     <div class="row" style="justify-content:space-between; gap:12px;
         padding:4px 0; font-size:13px">
-      <span>${esc(r.book_title)} <span class="muted">· ${esc(r.requester_email)}</span></span>
+      <span>${esc(r.book_title)} <span class="muted">from ${esc(r.requester_email)}</span></span>
       <span class="muted">${esc(r.status)}</span>
     </div>`).join('') : '';
 

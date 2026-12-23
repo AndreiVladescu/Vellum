@@ -24,19 +24,17 @@ export async function showActivity(before){
     <div class="row" style="justify-content:space-between; gap:12px;
         padding:6px 0; border-bottom:1px solid var(--rule)">
       <span><strong>${esc(r.action)}</strong>
-        ${r.detail ? '· ' + esc(r.detail) : ''}</span>
+        ${r.detail ? esc(r.detail) : ''}</span>
       <span class="muted" style="font-size:12px; white-space:nowrap">
-        ${esc(r.actor_email || 'unknown')} · ${esc((r.at||'').replace('T',' '))}</span>
+        ${esc(r.actor_email || 'unknown')}, ${esc((r.at||'').replace('T',' '))}</span>
     </div>`).join('') || '<p class="muted">Nothing recorded yet.</p>';
 
   openPage(
     'Activity',
     'Who changed what on this server. The oldest entries are trimmed automatically.',
-    `${rows}
-      ${body.next_before
-        ? `<div class="row" style="margin-top:12px">
-             <button class="btn" data-act="activity" data-before="${esc(body.next_before ?? '')}">Older</button>
-           </div>`
-        : ''}`,
+    rows,
+    body.next_before
+      ? `<button type="button" class="tool" data-act="activity" data-before="${esc(body.next_before)}">Older</button>`
+      : '',
   );
 }

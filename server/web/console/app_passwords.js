@@ -51,7 +51,7 @@ export function appPasswordRow(p){
         <strong>${esc(p.label)}</strong>
         <span class="pill">${esc(p.prefix)}-…</span>
         ${p.koreader ? '<span class="pill">KOReader sync</span>' : ''}
-        <div class="muted sharesub">created ${appPasswordTime(p.created_at)} · ${used}</div>
+        <div class="muted sharesub">created ${appPasswordTime(p.created_at)}, ${used}</div>
         ${send}
       </span>
       ${toggle}
@@ -108,10 +108,9 @@ export async function showAppPasswords(){
          that place — the start of the chapter for an EPUB, the page for a PDF.
          Switch that off per device below.</p>
      </div>
-     <div class="row" style="justify-content:flex-end; margin-bottom:8px">
-       <button class="btn primary" data-act="newapppassword">New app password…</button>
-     </div>
      ${rows}`,
+    `<span class="spacer"></span>
+     <button type="button" class="btn primary" data-act="newapppassword">New app password…</button>`,
   );
 }
 

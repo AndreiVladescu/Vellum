@@ -15,7 +15,7 @@ follow [semantic versioning](https://semver.org/).
   and the colours are still there below the themes.
 - **Title typefaces.** Book titles in a warm serif, a blackletter or plain.
 - **A wall that matches the theme**, as a fourth wallpaper.
-- **The same themes in the web console.** *Appearance*, at the foot of its menu,
+- **The same themes in the web console.** *Appearance*, at the top right,
   picks theme, light or dark, and title typeface for that browser. Shared-book,
   invitation and reading-room pages follow it.
 
@@ -34,6 +34,10 @@ follow [semantic versioning](https://semver.org/).
   the bottom bar. A book no longer opens in a pane beside the shelf.
 - **Reading insights on one page,** ruled like a ledger instead of split into
   cards, with dates and a scale on the pages-a-day chart.
+- **A denser web console.** The sidebar is gone: its four groups are menus along
+  the top, the book table has the whole width, and search, filters and the
+  current page's actions are on a bar along the bottom. On a phone the groups
+  fold into one Menu button.
 
 ### Fixed
 
@@ -42,6 +46,8 @@ follow [semantic versioning](https://semver.org/).
 - **Who can see your reading.** Insights and *My notes* said they never leave
   the device. They do sync if you connect a server, where only you can see them,
   and now say so.
+- Double-clicking a title or year in the console's table edits it again, and a
+  search that finds nothing no longer says the library is empty.
 
 ---
 

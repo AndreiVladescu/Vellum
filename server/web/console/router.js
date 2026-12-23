@@ -11,7 +11,8 @@
 // could only ever be refused, and never to show a member more than before.
 
 import { S } from './state.js';
-import { esc, toast } from './dom.js';
+import { esc, icon, toast } from './dom.js';
+import { closeMenus, menuAttrs } from './menus.js';
 import { closePage, pageOpen, pageOpens } from './pages.js';
 import { loadAll } from './books.js';
 import { openImport } from './import.js';
@@ -108,18 +109,23 @@ export function resolveRoute(hash, isMaster){
   return { route: ROUTES.find(r => r.path === HOME), redirect: true };
 }
 
-/// The nav's markup for one account, with the current page marked.
+/// The nav's markup for one account, with the current page marked: one menu per
+/// group. A narrow screen shows the same lists under their labels, all open,
+/// inside the one Menu button's panel; which of the two is CSS's to say.
 export function navHtml(current, isMaster){
   return NAV_GROUPS.map(g => {
     const links = ROUTES.filter(r => r.group === g.id && allowed(r, isMaster)).map(r =>
       `<li><a href="#${r.path}"${r.path === current ? ' aria-current="page"' : ''}>${esc(r.label)}</a></li>`);
-    const acts = NAV_ACTIONS.filter(a => a.group === g.id && allowed(a, isMaster)).map(a =>
-      `<li><button type="button" class="nav-act" data-act="navaction" data-id="${esc(a.id)}">${esc(a.label)}</button></li>`);
+    const acts = NAV_ACTIONS.filter(a => a.group === g.id && allowed(a, isMaster)).map((a, i) =>
+      `<li${i === 0 && links.length ? ' class="rule"' : ''}><button type="button" class="nav-act" data-act="navaction" data-id="${esc(a.id)}">${esc(a.label)}</button></li>`);
     const items = links.concat(acts);
     if (!items.length) return '';
-    return `<div class="nav-group">
+    const here = ROUTES.some(r => r.group === g.id && r.path === current);
+    return `<div class="nav-group menu-wrap">
       <p class="nav-label" id="ng-${g.id}">${esc(g.label)}</p>
-      <ul aria-labelledby="ng-${g.id}">${items.join('')}</ul>
+      <button type="button" class="tool menu-btn${here ? ' on' : ''}" ${menuAttrs('nm-' + g.id)}>${esc(g.label)}${
+        here ? '<span class="sr-only"> (you are here)</span>' : ''}${icon('down')}</button>
+      <ul class="menu hidden" id="nm-${g.id}" aria-labelledby="ng-${g.id}">${items.join('')}</ul>
     </div>`;
   }).join('');
 }
@@ -189,7 +195,8 @@ export function runNavAction(id){
   const a = NAV_ACTIONS.find(x => x.id === id);
   if (!a) return;
   if (!allowed(a, S.isMaster)) { toast('Only the library owner can do that.'); return; }
-  closeNav(false);
+  closeMenus(true);
+  closeNav(true);
   a.run();
 }
 
@@ -222,7 +229,7 @@ export function toggleNav(){
   else {
     document.getElementById('nav').classList.add('open');
     document.getElementById('nav-toggle').setAttribute('aria-expanded', 'true');
-    const first = document.querySelector('#nav-groups a, #nav-groups button');
+    const first = document.querySelector('#nav-groups .menu a, #nav-groups .menu button');
     if (first) first.focus();
   }
 }

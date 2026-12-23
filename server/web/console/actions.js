@@ -6,7 +6,7 @@ import { startEdit, titleClick, titleDbl, toggleRow } from './table.js';
 import { applyView, deleteView, toggleCol } from './views.js';
 import { importToggle } from './import.js';
 import { pickUpload } from './uploads.js';
-import { quickAdd, removeTag } from './tags.js';
+import { bulkTag, quickAdd, removeTag } from './tags.js';
 import { setAppearance } from './appearance.js';
 import { cancelDetail, deleteBook, detailPick, enrichFromDetail,
   pickDetailCandidate, saveDetail } from './detail.js';
@@ -26,6 +26,7 @@ import { showActivity } from './activity.js';
 import { showOverview } from './overview.js';
 import { checkOrphans, deleteOrphans, downloadBackup } from './server.js';
 import { openAddBook } from './add_book.js';
+import { closeMenus, toggleMenu, toggleTools } from './menus.js';
 import { runNavAction } from './router.js';
 
 // ---- delegated events ---------------------------------------------------
@@ -46,6 +47,13 @@ import { runNavAction } from './router.js';
 // text — escaped once as HTML, read back through `dataset`, never parsed as
 // code — so the nesting simply does not exist.
 export const ACTIONS = {
+  menu: (el, ev) => toggleMenu(ev, el.getAttribute('aria-controls')),
+  tools: el => toggleTools(el.getAttribute('aria-controls')),
+  bulktag: el => {
+    document.getElementById('bulktag').value = el.dataset.id;
+    closeMenus(true);
+    bulkTag(el.dataset.add === '1');
+  },
   tagfilter: el => toggleTagFilter(el.dataset.id),
   missing: el => toggleMissing(el.dataset.key),
   sort: el => sortBy(el.dataset.col),
