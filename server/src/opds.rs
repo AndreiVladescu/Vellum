@@ -38,6 +38,8 @@ const PAGE_SIZE: i64 = 50;
 pub struct FeedQuery {
     pub page: Option<i64>,
     pub q: Option<String>,
+    /// The author or genre, for the feeds that are about one.
+    pub name: Option<String>,
 }
 
 impl FeedQuery {
@@ -159,6 +161,22 @@ pub async fn recent(
     .await
 }
 
+/// `GET /opds/author?name=…`
+///
+/// The name travels in the query, not in the path: a proxy may decode or refuse
+/// an encoded slash there, so "AC/DC" had no feed anybody could open.
+pub async fn author(
+    State(state): State<AppState>,
+    user: AuthUser,
+    headers: HeaderMap,
+    Query(q): Query<FeedQuery>,
+) -> AppResult<Response> {
+    let name = q.name.clone().unwrap_or_default();
+    author_feed(&state, &user, &headers, &name, &q).await
+}
+
+/// `GET /opds/authors/{name}`, where the feeds pointed before `/opds/author`.
+/// Kept for the links readers have saved.
 pub async fn by_author(
     State(state): State<AppState>,
     user: AuthUser,
@@ -166,24 +184,46 @@ pub async fn by_author(
     Path(name): Path<String>,
     Query(q): Query<FeedQuery>,
 ) -> AppResult<Response> {
+    author_feed(&state, &user, &headers, &name, &q).await
+}
+
+async fn author_feed(
+    state: &AppState,
+    user: &AuthUser,
+    headers: &HeaderMap,
+    name: &str,
+    q: &FeedQuery,
+) -> AppResult<Response> {
     let filter = Filter {
         sql: "EXISTS (SELECT 1 FROM book_author ba JOIN author a ON a.id = ba.author_id \
               WHERE ba.book_id = b.id AND a.name = ?)",
-        bind: name.clone(),
+        bind: name.to_string(),
     };
     page_feed(
-        &state,
-        &user,
-        &headers,
-        &q,
+        state,
+        user,
+        headers,
+        q,
         &format!("Books by {name}"),
-        &format!("/opds/authors/{}", urlencode(&name)),
+        &format!("/opds/author?name={}", urlencode(name)),
         "b.title, b.id",
         Some(filter),
     )
     .await
 }
 
+/// `GET /opds/genre?name=…`, by query for the same reason as [`author`].
+pub async fn genre(
+    State(state): State<AppState>,
+    user: AuthUser,
+    headers: HeaderMap,
+    Query(q): Query<FeedQuery>,
+) -> AppResult<Response> {
+    let name = q.name.clone().unwrap_or_default();
+    genre_feed(&state, &user, &headers, &name, &q).await
+}
+
+/// `GET /opds/genres/{name}`, kept like [`by_author`].
 pub async fn by_genre(
     State(state): State<AppState>,
     user: AuthUser,
@@ -191,18 +231,28 @@ pub async fn by_genre(
     Path(name): Path<String>,
     Query(q): Query<FeedQuery>,
 ) -> AppResult<Response> {
+    genre_feed(&state, &user, &headers, &name, &q).await
+}
+
+async fn genre_feed(
+    state: &AppState,
+    user: &AuthUser,
+    headers: &HeaderMap,
+    name: &str,
+    q: &FeedQuery,
+) -> AppResult<Response> {
     let filter = Filter {
         sql: "EXISTS (SELECT 1 FROM book_genre bg JOIN genre g ON g.id = bg.genre_id \
               WHERE bg.book_id = b.id AND g.name = ?)",
-        bind: name.clone(),
+        bind: name.to_string(),
     };
     page_feed(
-        &state,
-        &user,
-        &headers,
-        &q,
-        &name,
-        &format!("/opds/genres/{}", urlencode(&name)),
+        state,
+        user,
+        headers,
+        q,
+        name,
+        &format!("/opds/genre?name={}", urlencode(name)),
         "b.title, b.id",
         Some(filter),
     )
@@ -337,7 +387,14 @@ pub async fn authors(State(state): State<AppState>, user: AuthUser) -> AppResult
     .bind(&user.id)
     .fetch_all(&state.db)
     .await?;
-    Ok(name_list(&state, "By author", "/opds/authors", &names).await)
+    Ok(name_list(
+        &state,
+        "By author",
+        "/opds/authors",
+        "/opds/author?name=",
+        &names,
+    )
+    .await)
 }
 
 pub async fn genres(State(state): State<AppState>, user: AuthUser) -> AppResult<Response> {
@@ -353,7 +410,14 @@ pub async fn genres(State(state): State<AppState>, user: AuthUser) -> AppResult<
     .bind(&user.id)
     .fetch_all(&state.db)
     .await?;
-    Ok(name_list(&state, "By genre", "/opds/genres", &names).await)
+    Ok(name_list(
+        &state,
+        "By genre",
+        "/opds/genres",
+        "/opds/genre?name=",
+        &names,
+    )
+    .await)
 }
 
 /// Tags (groups) the caller can actually see books in — an empty tag would be a
@@ -390,17 +454,24 @@ pub async fn groups(State(state): State<AppState>, user: AuthUser) -> AppResult<
     Ok(nav_response(&base, "By tag", "/opds/groups", entries, &now))
 }
 
-async fn name_list(state: &AppState, title: &str, path: &str, names: &[String]) -> Response {
+/// A navigation feed of names, each linking to `one` + the encoded name.
+async fn name_list(
+    state: &AppState,
+    title: &str,
+    path: &str,
+    one: &str,
+    names: &[String],
+) -> Response {
     let base = base_of(state);
     let now = now_rfc3339(state).await;
     let mut entries = String::new();
     for name in names {
         entries.push_str(&format!(
             "  <entry>\n\
-             \x20   <id>{base}{path}/{slug}</id>\n\
+             \x20   <id>{base}{one}{slug}</id>\n\
              \x20   <title>{label}</title>\n\
              \x20   <updated>{now}</updated>\n\
-             \x20   <link rel=\"subsection\" href=\"{base}{path}/{slug}\" type=\"{ACQUISITION}\"/>\n\
+             \x20   <link rel=\"subsection\" href=\"{base}{one}{slug}\" type=\"{ACQUISITION}\"/>\n\
              \x20 </entry>\n",
             slug = urlencode(name),
             label = escape(name),
@@ -584,7 +655,8 @@ fn feed_response(
     tag: Option<String>,
 ) -> Response {
     let base = base_of(state);
-    let joiner = if path.contains('?') { "&" } else { "?" };
+    // Written straight into XML attributes, where a bare `&` is a syntax error.
+    let joiner = if path.contains('?') { "&amp;" } else { "?" };
     let last_page = ((total + PAGE_SIZE - 1) / PAGE_SIZE).max(1);
 
     let mut paging = format!(
@@ -750,8 +822,16 @@ fn urlencode(raw: &str) -> String {
     out
 }
 
+/// Text for the feed's XML. Control characters go too: XML has no way to write
+/// them, escaped or not, and one in a description makes the whole feed invalid.
 fn escape(s: &str) -> String {
-    s.replace('&', "&amp;")
+    let writable = |c: &char| {
+        matches!(c, '\t' | '\n' | '\r') || (*c >= ' ' && !matches!(c, '\u{FFFE}' | '\u{FFFF}'))
+    };
+    s.chars()
+        .filter(writable)
+        .collect::<String>()
+        .replace('&', "&amp;")
         .replace('<', "&lt;")
         .replace('>', "&gt;")
         .replace('"', "&quot;")
@@ -775,13 +855,14 @@ mod tests {
     #[test]
     fn xml_special_characters_are_escaped() {
         assert_eq!(escape("Ana & <Bob>"), "Ana &amp; &lt;Bob&gt;");
+        assert_eq!(escape("a\u{0}b\u{1f}c\nd é"), "abc\nd é");
     }
 
     #[test]
     fn paging_offsets_start_at_zero_and_never_go_negative() {
         let q = |page: i64| FeedQuery {
             page: Some(page),
-            q: None,
+            ..FeedQuery::default()
         };
         assert_eq!(q(1).offset(), 0);
         assert_eq!(q(3).offset(), PAGE_SIZE * 2);

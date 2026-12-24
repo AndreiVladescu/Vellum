@@ -264,7 +264,11 @@ async fn browsing_by_author_and_genre_reaches_the_right_books() {
     assert!(authors.contains("Jane Austen"));
 
     // Percent-encoded in the link, because a raw space is not a URL.
-    assert!(authors.contains("/opds/authors/Frank%20Herbert"));
+    assert!(authors.contains("/opds/author?name=Frank%20Herbert"));
+    let linked = feed(&app, "/opds/author?name=Frank%20Herbert").await;
+    assert!(linked.contains("<title>Dune</title>"));
+    assert!(!linked.contains("<title>Emma</title>"));
+    // The links feeds carried before keep working: readers save them.
     let herbert = feed(&app, "/opds/authors/Frank%20Herbert").await;
     assert!(herbert.contains("<title>Dune</title>"));
     assert!(!herbert.contains("<title>Emma</title>"));
@@ -274,6 +278,71 @@ async fn browsing_by_author_and_genre_reaches_the_right_books() {
     let scifi = feed(&app, "/opds/genres/Science%20Fiction").await;
     assert!(scifi.contains("<title>Dune</title>"));
     assert!(!scifi.contains("<title>Emma</title>"));
+}
+
+/// Every `&` starts an entity: the mistake that makes a reader reject a feed.
+fn assert_ampersands_are_escaped(xml: &str) {
+    for (at, _) in xml.match_indices('&') {
+        let rest = &xml[at..];
+        assert!(
+            ["&amp;", "&lt;", "&gt;", "&quot;", "&apos;"]
+                .iter()
+                .any(|entity| rest.starts_with(entity)),
+            "a bare & in: {}",
+            rest.chars().take(80).collect::<String>()
+        );
+    }
+}
+
+/// The `href` of the link with this `rel`, as a client resolves it.
+fn link(xml: &str, rel: &str) -> String {
+    let line = xml
+        .lines()
+        .find(|l| l.contains(&format!("rel=\"{rel}\"")))
+        .unwrap_or_else(|| panic!("no {rel} link in {xml}"));
+    let href = line
+        .split("href=\"")
+        .nth(1)
+        .unwrap()
+        .split('"')
+        .next()
+        .unwrap();
+    let path = href.find("/opds").unwrap();
+    href[path..].replace("&amp;", "&")
+}
+
+#[tokio::test]
+async fn feeds_about_a_name_or_a_search_are_valid_and_can_be_paged() {
+    let app = app(false).await;
+    let token = register(&app).await;
+    // More than one page of each, under names that are awkward in a URL.
+    for i in 0..51 {
+        add_book_with(
+            &app,
+            &token,
+            &format!("Song {i:02}"),
+            &["AC/DC"],
+            &["Rock & Roll"],
+        )
+        .await;
+    }
+
+    for list in ["/opds/authors", "/opds/genres"] {
+        let names = feed(&app, list).await;
+        assert_ampersands_are_escaped(&names);
+        let first = feed(&app, &link(&names, "subsection")).await;
+        assert_ampersands_are_escaped(&first);
+        assert_eq!(first.matches("<entry>").count(), 50, "{list}");
+        let second = feed(&app, &link(&first, "next")).await;
+        assert_ampersands_are_escaped(&second);
+        assert_eq!(second.matches("<entry>").count(), 1, "{list}");
+        assert!(second.contains("<title>Song 50</title>"));
+    }
+
+    let found = feed(&app, "/opds/search?q=song").await;
+    assert_ampersands_are_escaped(&found);
+    let second = feed(&app, &link(&found, "next")).await;
+    assert_eq!(second.matches("<entry>").count(), 1);
 }
 
 #[tokio::test]
