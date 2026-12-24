@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../data/database.dart';
 import '../data/library_repository.dart';
+import '../l10n/formats.dart';
 import '../l10n/gen/app_localizations.dart';
 import 'detail_parts.dart';
 
@@ -32,7 +33,10 @@ class _SeriesSectionState extends State<SeriesSection> {
 
   Future<SeriesPlace?> _load() => repository.seriesService.placeOf(book);
 
-  void _reload() => setState(() => _place = _load());
+  // A block, not `=>`: setState refuses a callback that returns a Future.
+  void _reload() => setState(() {
+        _place = _load();
+      });
 
   Future<void> _edit(BuildContext context) async {
     final names = await repository.seriesService.watchNames().first;
@@ -47,65 +51,84 @@ class _SeriesSectionState extends State<SeriesSection> {
               ? book.seriesIndex!.toInt().toString()
               : book.seriesIndex!.toString()),
     );
+    // Whether Save was pressed on a volume that isn't a number.
+    var unreadable = false;
     final saved = await showDialog<bool>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: Text(L10n.of(dialogContext).seriesEditTitle),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Autocomplete<String>(
-              initialValue: TextEditingValue(text: current),
-              optionsBuilder: (value) {
-                final q = value.text.trim().toLowerCase();
-                if (q.isEmpty) return names;
-                return names
-                    .where((n) => n.toLowerCase().contains(q))
-                    .toList();
-              },
-              onSelected: (value) => nameController.text = value,
-              fieldViewBuilder:
-                  (context, controller, focusNode, onFieldSubmitted) {
-                controller.addListener(
-                    () => nameController.text = controller.text);
-                return TextField(
-                  controller: controller,
-                  focusNode: focusNode,
-                  decoration: InputDecoration(
-                    labelText: L10n.of(context).seriesNameLabel,
-                    helperText: L10n.of(context).seriesNameHelper,
-                  ),
-                );
-              },
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: indexController,
-              keyboardType: const TextInputType.numberWithOptions(decimal: true),
-              decoration: InputDecoration(
-                labelText: L10n.of(dialogContext).seriesVolumeLabel,
-                helperText: L10n.of(dialogContext).seriesVolumeHelper,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, setDialogState) => AlertDialog(
+          title: Text(L10n.of(dialogContext).seriesEditTitle),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Autocomplete<String>(
+                initialValue: TextEditingValue(text: current),
+                optionsBuilder: (value) {
+                  final q = value.text.trim().toLowerCase();
+                  if (q.isEmpty) return names;
+                  return names
+                      .where((n) => n.toLowerCase().contains(q))
+                      .toList();
+                },
+                onSelected: (value) => nameController.text = value,
+                fieldViewBuilder:
+                    (context, controller, focusNode, onFieldSubmitted) {
+                  controller.addListener(
+                      () => nameController.text = controller.text);
+                  return TextField(
+                    controller: controller,
+                    focusNode: focusNode,
+                    decoration: InputDecoration(
+                      labelText: L10n.of(context).seriesNameLabel,
+                      helperText: L10n.of(context).seriesNameHelper,
+                    ),
+                  );
+                },
               ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: indexController,
+                onChanged: (_) {
+                  if (unreadable) setDialogState(() => unreadable = false);
+                },
+                keyboardType:
+                    const TextInputType.numberWithOptions(decimal: true),
+                decoration: InputDecoration(
+                  labelText: L10n.of(dialogContext).seriesVolumeLabel,
+                  helperText: L10n.of(dialogContext).seriesVolumeHelper,
+                  errorText: unreadable
+                      ? L10n.of(dialogContext).numberUnreadable
+                      : null,
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: Text(L10n.of(dialogContext).cancel),
+            ),
+            FilledButton(
+              onPressed: () {
+                // Left empty is an answer: a companion has no number.
+                if (indexController.text.trim().isNotEmpty &&
+                    parseDecimal(indexController.text) == null) {
+                  setDialogState(() => unreadable = true);
+                  return;
+                }
+                Navigator.pop(dialogContext, true);
+              },
+              child: Text(L10n.of(dialogContext).save),
             ),
           ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, false),
-            child: Text(L10n.of(dialogContext).cancel),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(dialogContext, true),
-            child: Text(L10n.of(dialogContext).save),
-          ),
-        ],
       ),
     );
     if (saved != true) return;
     await repository.seriesService.setSeries(
       book.id,
       nameController.text,
-      double.tryParse(indexController.text.trim()),
+      parseDecimal(indexController.text),
     );
     if (mounted) _reload();
   }

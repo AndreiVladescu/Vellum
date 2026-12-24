@@ -6,6 +6,7 @@ import 'bookcase_template.dart';
 import 'room_measure.dart';
 
 import '../data/database.dart';
+import '../l10n/formats.dart';
 import '../l10n/gen/app_localizations.dart';
 import '../l10n/labels.dart';
 import 'physical_metrics.dart';
@@ -84,16 +85,19 @@ class _ShelfDialogState extends State<ShelfDialog> {
   /// neither.
   ShelfSpec? get _spec {
     final label = _label.text.trim().isEmpty ? null : _label.text.trim();
-    final y = double.tryParse(_height.text) ?? widget.defaultY;
+    final y = parseDecimal(_height.text);
+    if (y == null) return null;
     if (_isUpright) {
-      final x = double.tryParse(_left.text) ?? 0;
-      final top = double.tryParse(_top.text) ?? (y + 0.9);
+      final x = parseDecimal(_left.text);
+      final top = parseDecimal(_top.text);
+      if (x == null || top == null) return null;
       if ((top - y).abs() < 0.01) return null;
       return ShelfSpec(x, x, math.min(y, top), label, _kind,
           y2: math.max(y, top));
     }
-    final left = double.tryParse(_left.text) ?? 0;
-    final right = double.tryParse(_right.text) ?? 1;
+    final left = parseDecimal(_left.text);
+    final right = parseDecimal(_right.text);
+    if (left == null || right == null) return null;
     if (_kind != ShelfKind.marker && right - left < 0.01) return null;
     return ShelfSpec(left, right, y, label, _kind);
   }
@@ -118,6 +122,10 @@ class _ShelfDialogState extends State<ShelfDialog> {
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
             decoration: InputDecoration(
               labelText: label,
+              errorText: parseDecimal(c.text) == null
+                  ? L10n.of(context).numberUnreadable
+                  : null,
+              errorMaxLines: 2,
               border: const OutlineInputBorder(),
               isDense: true,
             ),
@@ -401,8 +409,8 @@ class _SizeDialogState extends State<SizeDialog> {
         ),
         FilledButton(
           onPressed: () {
-            final t = double.tryParse(_thickness.text);
-            final h = double.tryParse(_height.text);
+            final t = parseDecimal(_thickness.text);
+            final h = parseDecimal(_height.text);
             if (t == null || h == null || t <= 0 || h <= 0) {
               setState(() => _problem = l10n.roomSizeNotNumbers);
               return;
@@ -505,8 +513,8 @@ class _BookcaseDialogState extends State<BookcaseDialog> {
       });
 
   BookcaseSpec? get _spec {
-    final w = double.tryParse(_width.text);
-    final h = double.tryParse(_height.text);
+    final w = parseDecimal(_width.text);
+    final h = parseDecimal(_height.text);
     final n = int.tryParse(_shelves.text);
     if (w == null || h == null || n == null) return null;
     if (w < 0.1 || h < 0.1 || n < 1) return null;
@@ -529,6 +537,10 @@ class _BookcaseDialogState extends State<BookcaseDialog> {
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
             decoration: InputDecoration(
               labelText: label,
+              errorText: parseDecimal(c.text) == null
+                  ? L10n.of(context).numberUnreadable
+                  : null,
+              errorMaxLines: 2,
               border: const OutlineInputBorder(),
               isDense: true,
             ),

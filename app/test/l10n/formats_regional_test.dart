@@ -10,6 +10,18 @@ import 'package:vellum/l10n/gen/app_localizations.dart';
 void main() {
   final day = DateTime(2026, 11, 20, 14, 5);
 
+  test('a typed number may use a comma or a dot', () {
+    expect(parseDecimal('1,5'), 1.5);
+    expect(parseDecimal(' 1.5 '), 1.5);
+    expect(parseDecimal('-0,2'), -0.2);
+    expect(parseDecimal('2'), 2);
+    for (final text in ['', 'abc', '1,2,3', '1.234,5', 'NaN', 'Infinity']) {
+      expect(parseDecimal(text), isNull, reason: '"$text"');
+    }
+    // What a tiny drag leaves in a field is still a number.
+    expect(parseDecimal('${5.5e-17}'), 5.5e-17);
+  });
+
   setUpAll(() => initializeDateFormatting());
   tearDown(() => debugSystemLocale = null);
 

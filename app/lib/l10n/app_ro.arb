@@ -1314,6 +1314,7 @@
   "roomSizeHeight": "Înălțime (cm)",
   "roomSizeLimit": "Până la A3 – {thickness} cm grosime și {height} cm înălțime.",
   "roomSizeReset": "Resetează",
+  "numberUnreadable": "Scrie un număr, de exemplu 1,5",
   "roomSizeNotNumbers": "Ambele dimensiuni trebuie să fie numere mai mari decât zero.",
   "roomSizeTooBig": "Nimic mai mare decât A3: cel mult {thickness} cm grosime și {height} cm înălțime.",
   "roomBookcaseAddTitle": "Adaugă un corp de bibliotecă",

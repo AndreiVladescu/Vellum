@@ -37,6 +37,13 @@ String _formatLocale(String localeName) {
   return DateFormat.localeExists(regional) ? regional : localeName;
 }
 
+/// The number somebody typed, or null when it isn't one. The decimal sign may
+/// be a comma or a dot: Romanian writes 1,5, but the dot is on every keyboard.
+double? parseDecimal(String text) {
+  final value = double.tryParse(text.trim().replaceAll(',', '.'));
+  return value != null && value.isFinite ? value : null;
+}
+
 extension L10nFormats on L10n {
   String get _fmt => _formatLocale(localeName);
 

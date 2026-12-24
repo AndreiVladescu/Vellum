@@ -7620,6 +7620,11 @@
     "description": "Button that resets the book to its default size."
   },
 
+  "numberUnreadable": "Type a number, such as 1.5",
+  "@numberUnreadable": {
+    "description": "Error under a number field when what was typed is not a number. Write the example with the language's own decimal sign."
+  },
+
   "roomSizeNotNumbers": "Both sizes have to be numbers greater than zero.",
   "@roomSizeNotNumbers": {
     "description": "Error in the book size dialog."

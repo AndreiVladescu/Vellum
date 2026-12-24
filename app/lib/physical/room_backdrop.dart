@@ -9,6 +9,7 @@ import 'package:path/path.dart' as p;
 import 'package:uuid/uuid.dart';
 
 import '../data/library_repository.dart';
+import '../l10n/formats.dart';
 import '../l10n/gen/app_localizations.dart';
 import 'room_measure.dart';
 
@@ -217,8 +218,8 @@ class _BackdropCalibrationDialogState extends State<BackdropCalibrationDialog> {
         FilledButton(
           onPressed: () => Navigator.of(context).pop(
             BackdropCalibration(
-              pixelDistance: double.tryParse(_pixels.text.trim()) ?? 0,
-              realMetres: double.tryParse(_metres.text.trim()) ?? 0,
+              pixelDistance: parseDecimal(_pixels.text) ?? 0,
+              realMetres: parseDecimal(_metres.text) ?? 0,
             ),
           ),
           child: Text(l10n.backdropApply),
