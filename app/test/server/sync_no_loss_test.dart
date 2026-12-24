@@ -174,4 +174,115 @@ void main() {
       expect(await repo.watchAllBooks().first, isEmpty);
     });
   });
+
+  group('private notes', () {
+    test('one written offline beats the older one on the server', () async {
+      await book('b1');
+      await repo.setReaderNotes('b1', 'written offline');
+      String? sent;
+      await SyncService(repo).sync(_fake([], on: (r) async {
+        if (r.method == 'PUT' && r.url.path == '/api/notes/b1') {
+          sent = (jsonDecode(r.body) as Map)['note'] as String?;
+        }
+        return null;
+      }, lists: {
+        '/api/notes': [
+          {'book_id': 'b1', 'note': 'old', 'updated_at': '2026-01-01 00:00:00'},
+        ],
+      }));
+      expect((await repo.watchBook('b1').first)!.readerNotes, 'written offline');
+      expect(sent, 'written offline');
+    });
+
+    test('a newer one from another device still arrives', () async {
+      await book('b1');
+      await repo.setReaderNotes('b1', 'mine');
+      await SyncService(repo).pull(_fake([], lists: {
+        '/api/notes': [
+          {'book_id': 'b1', 'note': 'theirs', 'updated_at': '2099-01-01 00:00:00'},
+        ],
+      }));
+      final b = (await repo.watchBook('b1').first)!;
+      expect((b.readerNotes, b.readerNotesNeedsPush), ('theirs', false));
+    });
+
+    test('typing on while the note is being sent stays queued', () async {
+      await book('b1');
+      await repo.setReaderNotes('b1', 'first');
+      await SyncService(repo).push(_fake([], on: (r) async {
+        if (r.url.path == '/api/notes/b1') {
+          await repo.setReaderNotes('b1', 'first and more');
+        }
+        return null;
+      }));
+      expect((await repo.watchBook('b1').first)!.readerNotesNeedsPush, isTrue);
+    });
+  });
+
+  group('an edit made while a sync is running', () {
+    test('is still sent when its book was uploading', () async {
+      await book('b1', dirty: true);
+      final sync = SyncService(repo);
+      final titles = <String>[];
+      Future<http.Response?> on(http.Request r) async {
+        if (r.method != 'PUT' || r.url.path != '/api/books/b1') return null;
+        titles.add((jsonDecode(r.body) as Map)['title'] as String);
+        if (titles.length == 1) {
+          await repo.updateBookDetails('b1', title: 'Dune Messiah');
+        }
+        return null;
+      }
+
+      await sync.push(_fake([], on: on));
+      await sync.push(_fake([], on: on));
+      expect(titles, ['Dune', 'Dune Messiah']);
+      expect((await repo.watchBook('b1').first)!.needsPush, isFalse);
+    });
+
+    test('is still sent when its cover was downloading', () async {
+      await SyncService(repo).pull(_fake([], lists: {
+        '/api/books': [
+          {
+            'id': 'b1',
+            'title': 'Dune',
+            'cover_path': 'covers/b1.jpg',
+            'updated_at': '2026-01-01 00:00:00',
+          },
+        ],
+      }, on: (r) async {
+        if (r.url.path != '/api/books/b1/cover') return null;
+        await repo.updateBookDetails('b1', title: 'Dune Messiah');
+        return http.Response('', 404);
+      }));
+      final b = (await repo.watchBook('b1').first)!;
+      expect((b.title, b.needsPush), ('Dune Messiah', true));
+    });
+
+    test('a copy, a loan and a highlight wait their turn too', () async {
+      await book('b1');
+      await db.into(db.physicalCopies).insert(PhysicalCopiesCompanion.insert(
+          id: 'c1', bookId: 'b1', needsPush: const Value(true)));
+      await db.into(db.loans).insert(LoansCompanion.insert(
+          id: 'l1', copyId: 'c1', borrower: 'Ana', needsPush: const Value(true)));
+      await db.into(db.annotations).insert(AnnotationsCompanion.insert(
+          id: 'a1', bookId: 'b1', kind: 'note', needsPush: const Value(true)));
+      await SyncService(repo).push(_fake([], on: (r) async {
+        switch (r.url.path) {
+          case '/api/copies/c1':
+            await db.update(db.physicalCopies)
+                .write(const PhysicalCopiesCompanion(notes: Value('signed')));
+          case '/api/loans/l1':
+            await db.update(db.loans)
+                .write(const LoansCompanion(notes: Value('by Friday')));
+          case '/api/annotations/a1':
+            await db.update(db.annotations)
+                .write(const AnnotationsCompanion(note: Value('longer')));
+        }
+        return null;
+      }));
+      expect((await db.select(db.physicalCopies).getSingle()).needsPush, isTrue);
+      expect((await db.select(db.loans).getSingle()).needsPush, isTrue);
+      expect((await db.select(db.annotations).getSingle()).needsPush, isTrue);
+    });
+  });
 }

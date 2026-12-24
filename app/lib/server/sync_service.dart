@@ -437,6 +437,15 @@ class SyncService {
     // had been skipped (a trashed book leaves a tombstone and no row), and the
     // file was fetched and recorded regardless. Ask the database which ids are
     // really here instead of assuming.
+    // Everything we adopted matches the server at this point, so none of it is
+    // waiting to go. Before the downloads, not after them: they can take
+    // minutes, and a book edited meanwhile has something to send again.
+    if (applied.isNotEmpty) {
+      await (db.update(db.books)
+            ..where((x) => x.id.isIn([for (final b in applied) b.id])))
+          .write(const BooksCompanion(needsPush: Value(false)));
+    }
+
     final presentIds = {
       for (final row
           in await (db.selectOnly(db.books)
@@ -638,15 +647,6 @@ class SyncService {
           );
         }
       }
-    }
-
-    // Everything we adopted now matches the server, so clear the dirty flag the
-    // metadata/authors/genres writes set — there is nothing local to push for
-    // these rows. Books we kept (local newer, not in `applied`) keep their flag.
-    if (applied.isNotEmpty) {
-      await (db.update(db.books)
-            ..where((x) => x.id.isIn([for (final b in applied) b.id])))
-          .write(const BooksCompanion(needsPush: Value(false)));
     }
 
     // Shelves, copies, and loans ride the same cursor window as books; pulled
@@ -1056,6 +1056,20 @@ class SyncService {
     return (pulled: adopted.length, deletedLocally: deletedLocally);
   }
 
+  /// Clears a pushed row's dirty flag, unless the row changed while the request
+  /// was out: that change has not been sent, so it keeps its place in the queue.
+  ///
+  /// Compares the whole row rather than its clock, which only counts seconds.
+  Future<void> _sentUnlessEdited<T extends Table, R>(
+    TableInfo<T, R> table,
+    R sent,
+    Expression<bool> Function(T) where,
+    Insertable<R> clear,
+  ) => _db.transaction(() async {
+    final now = await (_db.select(table)..where(where)).getSingleOrNull();
+    if (now == sent) await (_db.update(table)..where(where)).write(clear);
+  });
+
   /// Pushes local books (and their covers/files) up to the server, propagating
   /// local deletes first and upserting by id so pull and push stay consistent.
   /// Only dirty books are sent. Books the caller can't write on the server (e.g.
@@ -1254,10 +1268,13 @@ class SyncService {
           }
         }
         // Fully pushed: clear the dirty flag so the next sync skips this book
-        // until it changes again.
-        await (db.update(db.books)..where((x) => x.id.equals(b.id))).write(
-          const BooksCompanion(needsPush: Value(false)),
-        );
+        // until it changes again. Which it may have done already: a big file
+        // takes minutes to go up, and an edit made meanwhile has moved the
+        // clock on. That edit is still to be sent.
+        await (db.update(db.books)..where(
+              (x) => x.id.equals(b.id) & x.updatedAt.equals(b.updatedAt),
+            ))
+            .write(const BooksCompanion(needsPush: Value(false)));
         pushed++;
       } catch (e) {
         // Read-only, rejected, or a blob error — leave it dirty and record it.
@@ -1447,9 +1464,9 @@ class SyncService {
         if (file.existsSync()) {
           await client.uploadCopyPhotoImage(photo.id, await file.readAsBytes());
         }
-        await (db.update(db.copyPhotos)
-              ..where((row) => row.id.equals(photo.id)))
-            .write(const CopyPhotosCompanion(needsPush: Value(false)));
+        await _sentUnlessEdited(
+            db.copyPhotos, photo, (row) => row.id.equals(photo.id),
+            const CopyPhotosCompanion(needsPush: Value(false)));
         pushed++;
       } catch (e) {
         // View-only, or a copy the server doesn't have yet. It stays dirty and
@@ -1743,7 +1760,18 @@ class SyncService {
       try {
         final notes = await requests.notes;
         for (final n in notes.entries) {
-          if (!known.contains(n.bookId)) continue;
+          final local = await (db.select(
+            db.books,
+          )..where((b) => b.id.equals(n.bookId))).getSingleOrNull();
+          if (local == null) continue;
+          // Last-write-wins, as for annotations. Our own push comes back on
+          // the next pull, so without this a note written on since then was
+          // replaced by its earlier self.
+          final mine = local.readerNotesUpdatedAt;
+          final theirs = n.updatedAt;
+          if (mine != null && (theirs == null || !mine.isBefore(theirs))) {
+            continue;
+          }
           await (db.update(
             db.books,
           )..where((b) => b.id.equals(n.bookId))).write(
@@ -1864,8 +1892,8 @@ class SyncService {
           createdAt: a.createdAt,
           updatedAt: a.updatedAt,
         );
-        await (db.update(db.annotations)..where((row) => row.id.equals(a.id)))
-            .write(const AnnotationsCompanion(needsPush: Value(false)));
+        await _sentUnlessEdited(db.annotations, a, (row) => row.id.equals(a.id),
+            const AnnotationsCompanion(needsPush: Value(false)));
         pushed++;
       } catch (e) {
         // A book the server doesn't have (or won't share) is not an error worth
@@ -1929,9 +1957,12 @@ class SyncService {
           note: b.readerNotes ?? '',
           updatedAt: b.readerNotesUpdatedAt,
         );
-        await (db.update(db.books)..where((row) => row.id.equals(b.id))).write(
-          const BooksCompanion(readerNotesNeedsPush: Value(false)),
-        );
+        await (db.update(db.books)..where(
+              (row) =>
+                  row.id.equals(b.id) &
+                  row.readerNotes.equalsNullable(b.readerNotes),
+            ))
+            .write(const BooksCompanion(readerNotesNeedsPush: Value(false)));
         pushed++;
       } catch (e) {
         issues.add(_personalIssue('push', SyncNote.readerNotePush, e));
@@ -2068,9 +2099,8 @@ class SyncService {
           updatedAt: s.updatedAt,
           personal: s.isPersonal,
         );
-        await (db.update(db.shelves)..where((x) => x.id.equals(s.id))).write(
-          const ShelvesCompanion(needsPush: Value(false)),
-        );
+        await _sentUnlessEdited(db.shelves, s, (x) => x.id.equals(s.id),
+            const ShelvesCompanion(needsPush: Value(false)));
         pushed++;
       } catch (e) {
         issues.add(
@@ -2125,8 +2155,8 @@ class SyncService {
           notes: c.notes,
           updatedAt: c.updatedAt,
         );
-        await (db.update(db.physicalCopies)..where((x) => x.id.equals(c.id)))
-            .write(const PhysicalCopiesCompanion(needsPush: Value(false)));
+        await _sentUnlessEdited(db.physicalCopies, c, (x) => x.id.equals(c.id),
+            const PhysicalCopiesCompanion(needsPush: Value(false)));
         pushed++;
       } catch (e) {
         issues.add(
@@ -2196,9 +2226,8 @@ class SyncService {
           remind: l.remind,
           updatedAt: l.updatedAt,
         );
-        await (db.update(db.loans)..where((x) => x.id.equals(l.id))).write(
-          const LoansCompanion(needsPush: Value(false)),
-        );
+        await _sentUnlessEdited(db.loans, l, (x) => x.id.equals(l.id),
+            const LoansCompanion(needsPush: Value(false)));
         pushed++;
       } catch (e) {
         issues.add(
