@@ -94,6 +94,7 @@ void main() {
         books: books,
         genresByBook: const {},
         formatsByBook: const {},
+        paperBooks: const {},
       );
 
   group('reading figures do not move when listening is present', () {

@@ -3746,7 +3746,7 @@
 
   "insightsClearHistory": "Clear history",
   "@insightsClearHistory": {
-    "description": "Bottom bar button on the insights page that deletes recorded reading sessions."
+    "description": "Bar button on the insights page that deletes recorded reading sessions."
   },
 
   "insightsBackToShelf": "Back to shelf",

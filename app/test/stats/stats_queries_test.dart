@@ -282,17 +282,42 @@ void main() {
           'a': ['pdf', 'epub'], // kept in both
           'b': ['epub'],
         },
+        paperBooks: const {},
       );
       expect(split.first, (format: 'epub', count: 2));
       expect(split.last, (format: 'pdf', count: 1));
     });
 
-    test('a physical-only finished book has no format and is absent', () {
+    test('every finished book is counted: on paper, on both, or with no copy',
+        () {
+      final split = ReadingStats.finishedByFormat(
+        books: [
+          _book(id: 'paper', finishedAt: DateTime(2026, 6, 1)),
+          _book(id: 'both', finishedAt: DateTime(2026, 6, 2)),
+          _book(id: 'borrowed', finishedAt: DateTime(2026, 6, 3)),
+          _book(id: 'unread'),
+        ],
+        formatsByBook: const {
+          'both': ['pdf'],
+        },
+        paperBooks: const {'paper', 'both', 'unread'},
+      );
+      expect(split, [
+        (format: ReadingStats.onPaper, count: 2),
+        (format: ReadingStats.noCopy, count: 1),
+        (format: 'pdf', count: 1),
+      ]);
+    });
+
+    test('an audiobook in many files is one book', () {
       final split = ReadingStats.finishedByFormat(
         books: [_book(id: 'a', finishedAt: DateTime(2026, 6, 1))],
-        formatsByBook: const {},
+        formatsByBook: const {
+          'a': ['mp3', 'mp3', 'mp3'],
+        },
+        paperBooks: const {},
       );
-      expect(split, isEmpty);
+      expect(split, [(format: 'mp3', count: 1)]);
     });
   });
 

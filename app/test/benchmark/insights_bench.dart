@@ -68,6 +68,7 @@ void main() {
         books: books,
         genresByBook: const {},
         formatsByBook: const {},
+        paperBooks: const {},
       );
       for (final range in InsightsRange.values) {
         final sw = Stopwatch()..start();

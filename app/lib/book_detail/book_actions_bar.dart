@@ -28,7 +28,7 @@ class BookAction {
   final bool destructive;
 }
 
-/// Everything you can do with a book, along the bottom of its page.
+/// Everything you can do with a book, along the top of its page.
 ///
 /// Three shapes, by how much fits: every action with its name; on a smaller
 /// window the same actions as icons; on a phone Read, [main] and a More menu

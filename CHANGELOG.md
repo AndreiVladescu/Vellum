@@ -19,9 +19,13 @@ follow [semantic versioning](https://semver.org/).
 - A book's page shows its cover alone, without the spine beside it.
 - Covers under *Continue reading* are no longer cropped, with your page along
   the foot.
+- *On paper or on screen* in Insights counts every finished book: paper copies
+  too, and books you have no copy of.
 
 ### Fixed
 
+- An audiobook in several files counts as one book in that list, not one per
+  file.
 - The mouse's forward button, and Alt+Right, return to a book you just left.
 
 ---

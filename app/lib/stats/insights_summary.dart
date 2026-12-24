@@ -11,6 +11,7 @@ class InsightsInput {
     required this.books,
     required this.genresByBook,
     required this.formatsByBook,
+    required this.paperBooks,
     this.listening = const [],
   });
 
@@ -24,6 +25,9 @@ class InsightsInput {
   final List<Book> books;
   final Map<String, List<String>> genresByBook;
   final Map<String, List<String>> formatsByBook;
+
+  /// Books with at least one physical copy.
+  final Set<String> paperBooks;
 }
 
 /// Everything the page shows: one fetch, with a range applied.
@@ -70,6 +74,7 @@ class InsightsSummary {
     formatSplit = ReadingStats.finishedByFormat(
       books: inRange,
       formatsByBook: f.formatsByBook,
+      paperBooks: f.paperBooks,
     );
     listen = ListeningFigures(f, range, today, inRange);
     currentStreak = ReadingStats.currentStreak(allReadingDays, today: today);

@@ -305,19 +305,31 @@ class ReadingStats {
     return out;
   }
 
+  /// What [finishedByFormat] calls a book you own on paper, and one with
+  /// neither a file nor a copy (borrowed, given away). The page shows its own
+  /// translated names for them instead of this text.
+  static const onPaper = 'paper'; // i18n-ignore
+  static const noCopy = 'none'; // i18n-ignore
+
   /// Format split of finished books, commonest first — the same "count once
   /// per thing it has, not a partition" rule as [finishedByGenre], so a book
-  /// kept as both a PDF and an EPUB counts in both. A physical-only book has
-  /// no format and is silently absent, which is correct: it was never read on
-  /// a screen.
+  /// kept as a PDF and on paper counts in both. Every finished book is in
+  /// there at least once.
   static List<({String format, int count})> finishedByFormat({
     required List<Book> books,
     required Map<String, List<String>> formatsByBook,
+    required Set<String> paperBooks,
   }) {
     final counts = <String, int>{};
     for (final book in books) {
       if (book.finishedAt == null) continue;
-      for (final format in formatsByBook[book.id] ?? const <String>[]) {
+      // A set: an audiobook in thirty files is still one book.
+      final kinds = {
+        ...?formatsByBook[book.id],
+        if (paperBooks.contains(book.id)) onPaper,
+      };
+      if (kinds.isEmpty) kinds.add(noCopy);
+      for (final format in kinds) {
         counts[format] = (counts[format] ?? 0) + 1;
       }
     }

@@ -29,7 +29,7 @@ import '../widgets/page_bar.dart';
 /// "Clear reading history" really does delete it.
 ///
 /// One ruled page: bands separated by hairlines, no cards, and every action in
-/// the bar along the bottom.
+/// the bar along the top.
 ///
 /// Charts are hand-drawn with `CustomPaint` rather than pulling in a charting
 /// package: there are a handful of them, they follow the app's colour scheme,
@@ -91,12 +91,14 @@ class _InsightsPageState extends State<InsightsPage> {
     for (final file in files) {
       (formatsByBook[file.bookId] ??= []).add(file.format);
     }
+    final copies = await db.select(db.physicalCopies).get();
     final input = InsightsInput(
       sessions: sessions,
       listening: listening,
       books: books,
       genresByBook: genresByBook,
       formatsByBook: formatsByBook,
+      paperBooks: {for (final copy in copies) copy.bookId},
     );
     return (
       input: input,
@@ -388,7 +390,7 @@ class _InsightsPageState extends State<InsightsPage> {
               children: [
                 for (final slice in formats)
                   BarListRow(
-                    label: _formatLabel(slice.format),
+                    label: _formatLabel(l10n, slice.format),
                     value: l10n.formatInt(slice.count),
                     fraction: slice.count / formats.first.count,
                   ),
@@ -1020,7 +1022,10 @@ typedef _Loaded = ({
   Map<InsightsRange, InsightsSummary> byRange,
 });
 
-String _formatLabel(String format) => switch (format.toLowerCase()) {
+String _formatLabel(L10n l10n, String format) =>
+    switch (format.toLowerCase()) {
+      ReadingStats.onPaper => l10n.libraryStatsFormatPhysical,
+      ReadingStats.noCopy => l10n.libraryStatsFormatNone,
       'pdf' => 'PDF',
       'epub' => 'EPUB',
       _ => format,

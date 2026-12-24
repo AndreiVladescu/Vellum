@@ -41,7 +41,7 @@ import 'series_section.dart';
 
 /// A book's own page: the book standing on a shelf with who it is beside it,
 /// everything recorded about it below the board, and what you can do with it
-/// along the bottom.
+/// along the top.
 class BookDetailPage extends StatelessWidget {
   const BookDetailPage({
     super.key,

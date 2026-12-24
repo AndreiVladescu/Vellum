@@ -69,6 +69,8 @@ void main() {
               sizeBytes: 1024,
               sha256: 'x',
             ));
+        await repo.db.into(repo.db.physicalCopies).insert(
+            PhysicalCopiesCompanion.insert(id: 'c1', bookId: 'b1'));
         // Two sittings on two different days, so streaks, totals and the
         // hour-of-day bars all have something real to draw.
         await repo.db
@@ -142,9 +144,10 @@ void main() {
     expect(find.text('Pixel'), findsOneWidget);
     expect(find.text('Desk'), findsOneWidget);
 
-    // One finished book, kept as an EPUB.
+    // One finished book, kept as an EPUB and on paper.
     expect(find.text('On paper or on screen'), findsOneWidget);
     expect(find.text('EPUB'), findsOneWidget);
+    expect(find.text('Physical'), findsOneWidget);
   });
 
   testWidgets('a single device earns no breakdown of one', (tester) async {
