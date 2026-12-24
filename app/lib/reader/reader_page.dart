@@ -59,6 +59,8 @@ class ReaderPage extends StatefulWidget {
     this.initialPage,
   });
 
+  /// The book to read, carrying the place to open at (`lastReadPage`): for a
+  /// book with several files, [file]'s own place.
   final Book book;
   final File file;
 

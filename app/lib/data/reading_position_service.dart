@@ -266,6 +266,24 @@ class ReadingPositionService {
         );
   }
 
+  /// [book] as the reader of one of its *several* files should see it: with
+  /// that file's own place, not the book row's, which is wherever the file read
+  /// last had got to.
+  ///
+  /// A file not read yet starts at its beginning. The one exception is a book
+  /// none of whose files has a place although the book itself does (read
+  /// before places were kept per file): which file that was is not known, so
+  /// the book's place stands.
+  Future<Book> atPlaceInFile(Book book, String fileId) async {
+    final places = await positionsForBook(book.id);
+    if (places.isEmpty) return book;
+    final here = places.where((p) => p.fileId == fileId).firstOrNull;
+    return book.copyWith(
+      readingProgress: Value(here?.progress),
+      lastReadPage: Value(here?.lastReadPage),
+    );
+  }
+
   /// Whether another *file* of the same book is further along, and by enough to
   /// be worth offering.
   ///

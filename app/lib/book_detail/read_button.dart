@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:drift/drift.dart' show Value;
 import 'package:material_ui/material_ui.dart';
 
 import '../audio/audio_formats.dart';
@@ -29,11 +30,12 @@ class ReadButton extends StatelessWidget {
   /// clears it — so with the feature off there is nothing to offer and this
   /// costs one empty query.
   ///
-  /// Returns once any accepted jump has been written, so the reader opens at the
-  /// new position. Never adopts a remote position silently: two devices disagreeing
+  /// Returns whether a jump was accepted, once it has been written. [book] is
+  /// the book at the place of the file being opened. Never adopts a remote position silently: two devices disagreeing
   /// about where you are is exactly the case where guessing is worse than
   /// asking.
-  Future<void> _maybeOfferJump(BuildContext context, String localUnit) async {
+  Future<bool> _maybeOfferJump(
+      BuildContext context, Book book, String localUnit) async {
     final positions = repository.readingPositions;
     final remotes = await positions.watchRemotePositions(book.id).first;
     final offer = positions.offerFor(
@@ -41,7 +43,7 @@ class ReadButton extends StatelessWidget {
       remotes: remotes,
       localUnit: localUnit,
     );
-    if (offer == null || !context.mounted) return;
+    if (offer == null || !context.mounted) return false;
 
     final here = book.lastReadPage;
     final jump = await showDialog<bool>(
@@ -72,7 +74,9 @@ class ReadButton extends StatelessWidget {
         ],
       ),
     );
-    if (jump == true) await positions.applyOffer(book.id, offer);
+    if (jump != true) return false;
+    await positions.applyOffer(book.id, offer);
+    return true;
   }
 
   /// How many chapters an EPUB has, or 0 if it cannot be read.
@@ -97,23 +101,42 @@ class ReadButton extends StatelessWidget {
   /// Asked, never applied: a translation and a first edition do not share a
   /// page number, so the percentage is a guess about where the same passage
   /// falls. A guess is a fine thing to offer and a terrible thing to apply.
-  Future<void> _openFile(BuildContext context, BookFile file) async {
+  ///
+  /// [several] says the book has more than one file to read. Each then opens at
+  /// its own place; with one, the book's place is the file's.
+  Future<void> _openFile(BuildContext context, BookFile file,
+      {required bool several}) async {
     final navigator = Navigator.of(context);
+    final positions = repository.readingPositions;
     final unit = readingUnitForFormats([file.format]);
-    await _maybeOfferJump(context, unit);
+    final before =
+        several ? await positions.atPlaceInFile(book, file.id) : book;
+    if (!context.mounted) return;
+    final jumped = await _maybeOfferJump(context, before, unit);
     await repository.readingStatus.noteOpened(book.id);
     if (!context.mounted) return;
 
-    final current = await repository.watchBook(book.id).first ?? book;
+    var current = await repository.watchBook(book.id).first ?? book;
+    if (several && jumped) {
+      // The jump is on the book row, in this file's unit; it is the file's
+      // place too from now on.
+      await positions.saveFilePosition(
+        fileId: file.id,
+        bookId: book.id,
+        progress: current.readingProgress ?? 0,
+        page: current.lastReadPage ?? 1,
+      );
+    } else if (several) {
+      current = await positions.atPlaceInFile(current, file.id);
+    }
     // What this file turns in: a PDF's pages, or an EPUB's chapters. The
     // chapter count means opening the EPUB after reading the PDF gets the same
     // offer as the other way round — which is the case that prompted this.
     final pageCount = file.format == 'pdf'
         ? (current.pageCount ?? 0)
         : await _chapterCount(repository.fileOf(file));
-    var startAt = 0;
-    if (pageCount > 0 && context.mounted) {
-      final offer = await repository.readingPositions.offerFromAnotherFile(
+    if (pageCount > 0 && !jumped && context.mounted) {
+      final offer = await positions.offerFromAnotherFile(
         bookId: book.id,
         openingFileId: file.id,
         pageCount: pageCount,
@@ -144,7 +167,15 @@ class ReadButton extends StatelessWidget {
             ],
           ),
         );
-        if (take == true) startAt = offer.page;
+        if (take == true) {
+          final page = offer.page;
+          current = current.copyWith(
+            lastReadPage: Value(page),
+            // The top of that chapter, or that page.
+            readingProgress: Value(
+                (file.format == 'pdf' ? page : page - 1) / pageCount),
+          );
+        }
       }
     }
     if (!context.mounted) return;
@@ -156,14 +187,12 @@ class ReadButton extends StatelessWidget {
               file: repository.fileOf(file),
               bookFile: file,
               repository: repository,
-              initialPage: startAt > 0 ? startAt : null,
             )
           : EpubReaderPage(
               book: current,
               file: repository.fileOf(file),
               bookFile: file,
               repository: repository,
-              initialChapter: startAt > 0 ? startAt - 1 : null,
             ),
     ));
   }
@@ -242,13 +271,13 @@ class ReadButton extends StatelessWidget {
         files: readable,
         label: label,
         started: started,
-        onOpen: (file) => _openFile(context, file),
+        onOpen: (file) => _openFile(context, file, several: true),
       );
     }
     return FilledButton.icon(
       onPressed: readable.isEmpty
           ? null
-          : () => _openFile(context, readable.single),
+          : () => _openFile(context, readable.single, several: false),
       icon: Icon(started ? Icons.play_arrow : Icons.menu_book),
       label: Text(label),
     );
