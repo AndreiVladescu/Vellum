@@ -662,3 +662,20 @@ async fn a_book_you_cannot_see_cannot_be_tagged() {
         assert_eq!(body["error"], json!("book not found"));
     }
 }
+
+#[tokio::test]
+async fn a_tag_lists_the_books_the_caller_may_see() {
+    let w = world().await;
+    let group = share_a_tag(&w.app, &w.viewer, &w.book, "unrelated@lib.test", "viewer").await;
+    let uri = format!("/api/groups/{group}");
+
+    let (status, body) = call(&w.app, "GET", &uri, Some(&w.viewer), None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["name"], json!("Passing on"));
+    assert_eq!(body["books"][0]["title"], json!("Dune"));
+
+    // The tag is shared with them; the book in it is not theirs to pass on.
+    let (status, body) = call(&w.app, "GET", &uri, Some(&w.unrelated), None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["books"], json!([]));
+}

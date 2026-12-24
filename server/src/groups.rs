@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use crate::AppState;
 use crate::access::{book_access, group_access};
 use crate::auth::AuthUser;
-use crate::books::BookDto;
+use crate::books::{BOOK_COLUMNS, BookDto, access_predicate};
 use crate::error::{AppError, AppResult};
 
 #[derive(Serialize, sqlx::FromRow)]
@@ -81,14 +81,17 @@ pub async fn get(
         return Err(AppError::NotFound("group not found".into()));
     }
     let group = single_group(&state, &id).await?;
-    let books = sqlx::query_as::<_, BookDto>(
-        "SELECT b.id, b.title, b.subtitle, b.description, b.isbn, b.publisher, \
-            b.published_year, b.page_count, b.cover_path, b.spine_style, b.owner_id, \
-            b.created_at, b.updated_at \
-         FROM book b JOIN book_group_item gi ON gi.book_id = b.id \
-         WHERE gi.group_id = ? ORDER BY b.title",
-    )
+    // Filtered to what this caller may see: a tag can hold books its owner sees
+    // through a share, and being shown the tag does not extend to those.
+    let books = sqlx::query_as::<_, BookDto>(sqlx::AssertSqlSafe(format!(
+        "SELECT {BOOK_COLUMNS} FROM book b JOIN book_group_item gi ON gi.book_id = b.id \
+         WHERE gi.group_id = ? AND {} ORDER BY b.title, b.id",
+        access_predicate()
+    )))
     .bind(&id)
+    .bind(&user.id)
+    .bind(user.is_master)
+    .bind(&user.id)
     .fetch_all(&state.db)
     .await?;
     Ok(Json(GroupDetail { group, books }))
