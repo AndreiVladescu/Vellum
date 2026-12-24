@@ -904,6 +904,12 @@ fn validate_credentials(email: &str, password: &str) -> AppResult<()> {
     if !email.contains('@') {
         return Err(AppError::BadRequest("a valid email is required".into()));
     }
+    check_new_password(password)
+}
+
+/// The rules for a password somebody is choosing, however they came to choose
+/// it: registering, accepting an invitation, or resetting.
+fn check_new_password(password: &str) -> AppResult<()> {
     if password.len() < 8 {
         return Err(AppError::BadRequest(
             "password must be at least 8 characters".into(),
@@ -1076,7 +1082,7 @@ pub async fn reset(
     State(state): State<AppState>,
     Json(input): Json<ResetInput>,
 ) -> AppResult<Json<serde_json::Value>> {
-    check_password_length(&input.password)?;
+    check_new_password(&input.password)?;
     let hash = sha256_hex(input.token.trim());
 
     let row: Option<(String,)> = sqlx::query_as(
@@ -1153,7 +1159,7 @@ pub async fn create_invited_user(
     password: &str,
     as_owner: bool,
 ) -> AppResult<String> {
-    check_password_length(password)?;
+    check_new_password(password)?;
     // `as_owner` comes from the *invitation*, never from the redeeming request
     // — the same reason the address does. A forwarded link must not be able to
     // promote whoever opens it.

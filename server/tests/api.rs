@@ -1953,6 +1953,38 @@ async fn the_account_uses_the_invited_address_not_a_chosen_one() {
 }
 
 #[tokio::test]
+async fn invites_and_resets_hold_a_password_to_the_same_minimum() {
+    // The two pages ask for eight characters, but only registration checked:
+    // an account could be made, or left, with no password at all.
+    let (app, db) = test_app_with_db().await;
+    let master = register_master(&app).await;
+    let user = master_id(&db).await;
+    let (_, invite) = call(
+        &app,
+        "POST",
+        "/api/invites",
+        Some(&master),
+        Some(json!({ "email": "friend@lib.test" })),
+    )
+    .await;
+    let invite = invite["url"].as_str().unwrap().rsplit('/').next().unwrap();
+    seed_reset_token(&db, &user, "tok", "datetime('now', '+1 hour')").await;
+
+    for (uri, token) in [("/api/invites/redeem", invite), ("/api/auth/reset", "tok")] {
+        for (password, expected) in [
+            ("", StatusCode::BAD_REQUEST),
+            ("seven77", StatusCode::BAD_REQUEST),
+            // Neither refusal used the link up.
+            ("eight888", StatusCode::OK),
+        ] {
+            let body = json!({ "token": token, "password": password, "display_name": "F" });
+            let (status, body) = call(&app, "POST", uri, None, Some(body)).await;
+            assert_eq!(status, expected, "{uri} {password:?}: {body}");
+        }
+    }
+}
+
+#[tokio::test]
 async fn re_inviting_supersedes_the_previous_link() {
     let app = test_app().await;
     let master = register_master(&app).await;
