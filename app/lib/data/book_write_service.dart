@@ -37,14 +37,25 @@ class BookWriteService {
 
   /// Creates a book by hand — for a PDF you can't find in an online library.
   /// It has no [sourceMetadata], so it offers no "revert to default".
+  ///
+  /// [author] is one name as typed; [authors] is for a source that knows them
+  /// apart, so "Good Omens" is found under both of its writers.
   Future<String> createCustomBook({
     required String title,
     String? author,
+    List<String>? authors,
     int? publishedYear,
     String? description,
   }) async {
     final id = _uuid.v4();
-    final spine = SpineStyle.generate(title: title, author: author);
+    final names = [
+      for (final name in authors ?? [?author])
+        if (name.trim().isNotEmpty) name.trim(),
+    ];
+    final spine = SpineStyle.generate(
+      title: title,
+      author: names.isEmpty ? null : names.join(', '),
+    );
     await db.transaction(() async {
       await db
           .into(db.books)
@@ -57,13 +68,18 @@ class BookWriteService {
               spineStyle: Value(spine.toJson()),
             ),
           );
-      final name = author?.trim();
-      if (name != null && name.isNotEmpty) {
+      for (final (i, name) in names.indexed) {
         final authorId = await _idForName(db.authors, name);
         await db
             .into(db.bookAuthors)
             .insert(
-              BookAuthorsCompanion.insert(bookId: id, authorId: authorId),
+              BookAuthorsCompanion.insert(
+                bookId: id,
+                authorId: authorId,
+                position: Value(i),
+              ),
+              // The same name twice in one file's metadata.
+              mode: InsertMode.insertOrIgnore,
             );
       }
     });

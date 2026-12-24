@@ -256,11 +256,13 @@ class LibraryRepository {
   Future<String> createCustomBook({
     required String title,
     String? author,
+    List<String>? authors,
     int? publishedYear,
     String? description,
   }) => writes.createCustomBook(
     title: title,
     author: author,
+    authors: authors,
     publishedYear: publishedYear,
     description: description,
   );

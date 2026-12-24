@@ -440,9 +440,8 @@ class FolderImportService {
       final bookId = await repository.db.transaction(() async {
         final id = await repository.createCustomBook(
           title: c.meta.title ?? scan.title,
-          author: c.meta.authors.isEmpty
-              ? scan.author
-              : c.meta.authors.join(', '),
+          author: scan.author,
+          authors: c.meta.authors.isEmpty ? null : c.meta.authors,
         );
         if (localOnly) {
           await (repository.db.update(repository.db.books)
@@ -470,9 +469,7 @@ class FolderImportService {
     final db = repository.db;
     final bookId = await repository.createCustomBook(
       title: entry?.title ?? c.meta.title ?? filenameStem(c.path),
-      author: (entry?.authors ?? c.meta.authors).isEmpty
-          ? null
-          : (entry?.authors ?? c.meta.authors).join(', '),
+      authors: entry?.authors ?? c.meta.authors,
       publishedYear: entry?.year ?? c.meta.year,
       description: entry?.description,
     );

@@ -246,4 +246,19 @@ void main() {
     // 0 stars in an export means unrated, and must not become a 0 rating.
     expect(wanted.rating, isNull);
   });
+
+  test('a book by two people lands under both, and is known the next time',
+      () async {
+    final repo = await _repo(dataDir);
+    addTearDown(repo.db.close);
+    const csv = 'title,authors,isbn\nGood Omens,"Terry Pratchett, Neil Gaiman",\n';
+    final service = FolderImportService(repo);
+    await service.import(await service.scanEntries(CsvImport.read(csv)));
+
+    final book = (await repo.watchAllBooks().first).single;
+    expect((await repo.detailsFor(book.id)).authors,
+        ['Terry Pratchett', 'Neil Gaiman']);
+    final again = await service.scanEntries(CsvImport.read(csv));
+    expect(again.single.status, isNot(ImportStatus.newBook));
+  });
 }
