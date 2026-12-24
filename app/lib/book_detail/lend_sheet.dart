@@ -31,6 +31,7 @@ class LendSheet extends StatelessWidget {
       details.borrower,
       dueAt: details.dueAt,
       contact: details.contact,
+      remind: details.remind,
     );
     if (details.photograph && context.mounted) {
       await addCopyPhoto(context, repository, copyId,

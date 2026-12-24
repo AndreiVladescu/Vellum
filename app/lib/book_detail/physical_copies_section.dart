@@ -49,7 +49,7 @@ class LendDetails {
 /// picker alone: most lending is "a couple of weeks", nobody wants to operate a
 /// calendar for that, and "no date" has to be as easy as the others or people
 /// will invent a date they don't mean.
-Future<LendDetails?> promptBorrower(BuildContext context) async {
+Future<LendDetails?> promptBorrower(BuildContext context) {
   final borrower = TextEditingController();
   final contact = TextEditingController();
   DateTime? due;
@@ -57,7 +57,9 @@ Future<LendDetails?> promptBorrower(BuildContext context) async {
   bool photograph = false;
   bool remind = true;
 
-  final result = await showDialog<LendDetails>(
+  // The controllers are left to the garbage collector: this returns while the
+  // dialog is still closing, and its fields use them until it has gone.
+  return showDialog<LendDetails>(
     context: context,
     builder: (dialogContext) => StatefulBuilder(
       builder: (dialogContext, setState) {
@@ -88,6 +90,8 @@ Future<LendDetails?> promptBorrower(BuildContext context) async {
                 const SizedBox(height: 12),
                 TextField(
                   controller: contact,
+                  // The reminder below depends on there being an address.
+                  onChanged: (_) => setState(() {}),
                   decoration: InputDecoration(
                     labelText: L10n.of(dialogContext).copiesContactLabel,
                     hintText: L10n.of(dialogContext).copiesContactHint,
@@ -193,9 +197,6 @@ Future<LendDetails?> promptBorrower(BuildContext context) async {
       },
     ),
   );
-  borrower.dispose();
-  contact.dispose();
-  return result;
 }
 
 /// The "Physical copies" list: locations, lend/return, and loan history.
