@@ -303,6 +303,10 @@ class _LibraryPageState extends State<LibraryPage> {
   /// Focus for the search box, so Ctrl+F can put the cursor in it (plan 5 #26).
   final _searchFocus = FocusNode();
 
+  /// What holds the focus when nothing on the page does. The shortcuts only
+  /// hear keys from a focused node below them.
+  final _shellFocus = FocusNode(debugLabel: 'library');
+
   final _scaffoldKey = GlobalKey<ScaffoldState>();
 
   /// Whether a phone's search field is showing in place of the filters.
@@ -367,6 +371,7 @@ class _LibraryPageState extends State<LibraryPage> {
     // not a rebuild — without this the flag is whatever it was when the frame
     // was built, and Back would leave the page anyway.
     _searchFocus.addListener(_onSearchFocusChanged);
+    FocusManager.instance.addListener(_keepFocusInside);
     final history = widget.history;
     if (history != null) {
       history.applySection = (section) => setState(() => _tab = section);
@@ -698,6 +703,8 @@ class _LibraryPageState extends State<LibraryPage> {
     _searchController.dispose();
     _searchFocus.removeListener(_onSearchFocusChanged);
     _searchFocus.dispose();
+    FocusManager.instance.removeListener(_keepFocusInside);
+    _shellFocus.dispose();
     _autoPusher.dispose();
     _live.dispose();
     _continueWidgetSub?.cancel();
@@ -1212,6 +1219,7 @@ class _LibraryPageState extends State<LibraryPage> {
     return CallbackShortcuts(
       bindings: shortcutsFor(_commands()),
       child: Focus(
+        focusNode: _shellFocus,
         autofocus: true,
         // Android's Back unwinds what is on top of the shelf before leaving
         // it: a selection first, then the keyboard. Both are the only way out
@@ -1236,6 +1244,19 @@ class _LibraryPageState extends State<LibraryPage> {
         ),
       ),
     );
+  }
+
+  /// Leaving the search box (Escape, a click elsewhere, opening a book) hands
+  /// the focus to the route's own scope. That is above [CallbackShortcuts], so
+  /// every shortcut went dead until something was clicked. It goes to the page
+  /// instead, never back to the box: that would raise a phone's keyboard.
+  void _keepFocusInside() {
+    if (!mounted) return;
+    final scope = _shellFocus.enclosingScope;
+    if (scope == null || !scope.hasPrimaryFocus) return;
+    // Another page is opening over this one and is about to take the focus.
+    if (!(ModalRoute.of(context)?.isCurrent ?? true)) return;
+    _shellFocus.requestFocus();
   }
 
   /// Rebuilds so `PopScope` sees the current focus. Guarded on `mounted`
