@@ -30,6 +30,7 @@ import 'annotations/highlight_palette.dart';
 import 'annotations/pdf_highlight_painter.dart';
 import 'night_mode.dart';
 import 'page_metric.dart';
+import 'peek.dart';
 import 'edge_turn.dart';
 import 'reader_gestures.dart';
 import 'reader_hotkeys.dart';
@@ -71,7 +72,7 @@ class ReaderPage extends StatefulWidget {
 
   /// Open here instead of where you left off — how a content-search hit jumps
   /// straight to the page it matched on (plan 5 #32). The saved position is
-  /// left alone until the reader records a new one, so a look at page 300
+  /// left alone until the page is turned (see [Peek]), so a look at page 300
   /// doesn't quietly throw away your bookmark at page 12.
   final int? initialPage;
 
@@ -112,6 +113,12 @@ class _ReaderPageState extends State<ReaderPage>
       );
   int? _page;
   int? _pageCount;
+
+  /// Keeps a look at a search hit from moving the saved place.
+  late final Peek _peek = Peek(looking: widget.initialPage != null);
+
+  /// True while [_applyFit] is placing the page.
+  bool _framing = false;
 
   AnnotationStore get _annotations => widget.repository.annotations;
 
@@ -423,6 +430,7 @@ class _ReaderPageState extends State<ReaderPage>
     // Also what re-frames the page when the mode changes, so switching to
     // paged mode lands on a page rather than leaving you across a seam.
     _navigating = true;
+    _framing = true;
     try {
       if (_settings?.pdfFit == PdfFit.page) {
         await _controller.goToPage(pageNumber: page, anchor: PdfPageAnchor.all);
@@ -431,6 +439,7 @@ class _ReaderPageState extends State<ReaderPage>
       }
     } finally {
       _navigating = false;
+      _framing = false;
     }
   }
 
@@ -506,26 +515,28 @@ class _ReaderPageState extends State<ReaderPage>
       _page = page;
       _pageCount = _controller.pageCount;
     });
-    // Fire-and-forget; tiny row update, safe to do per page turn.
-    widget.repository.saveReadingPosition(
-        widget.book.id, page, _controller.pageCount);
-    final bookFile = widget.bookFile;
-    if (bookFile != null) {
-      // And against this file, so a PDF and an EPUB of the same book keep
-      // their places apart (8/25 request).
-      widget.repository.readingPositions.saveFilePosition(
-        fileId: bookFile.id,
-        bookId: widget.book.id,
-        progress: _controller.pageCount == 0
-            ? 0
-            : page / _controller.pageCount,
-        page: page,
-      );
-    }
+    if (_peek.counts(page, settling: _framing)) _savePlace(page);
     _session.begin(widget.book.id, page: page).then((_) {
       _session.touch(page: page);
     });
     _refreshBookmark(page);
+  }
+
+  void _savePlace(int page) {
+    // Fire-and-forget; tiny row update, safe to do per page turn.
+    widget.repository.saveReadingPosition(
+        widget.book.id, page, _controller.pageCount);
+    final bookFile = widget.bookFile;
+    if (bookFile == null) return;
+    // And against this file, so a PDF and an EPUB of the same book keep
+    // their places apart (8/25 request).
+    widget.repository.readingPositions.saveFilePosition(
+      fileId: bookFile.id,
+      bookId: widget.book.id,
+      progress:
+          _controller.pageCount == 0 ? 0 : page / _controller.pageCount,
+      page: page,
+    );
   }
 
   /// The marker currently in hand. A setting, not a question asked per

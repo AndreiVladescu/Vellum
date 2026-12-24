@@ -170,6 +170,7 @@ class _ContentSearchResultsState extends State<ContentSearchResults> {
       builder: (_) => ReaderPage(
         book: book,
         file: widget.repository.fileOf(pdf),
+        bookFile: pdf,
         repository: widget.repository,
         initialPage: hit.page,
       ),
