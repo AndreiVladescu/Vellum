@@ -28,6 +28,19 @@ bool _isSafeSegment(String s) =>
     !s.contains('\u0000') &&
     s != '.';
 
+/// Whether [error] may be gone by the next sync: no network, a timeout, an
+/// expired session, a server in trouble. A plain refusal ("no such file",
+/// "read-only"), or an answer this app cannot read, will be the same every time.
+bool _worthRetrying(Object error) {
+  if (error is Error) return false;
+  final code = error is ServerException ? error.statusCode : null;
+  return code == null ||
+      code == 401 ||
+      code == 408 ||
+      code == 429 ||
+      code >= 500;
+}
+
 /// One thing that went wrong for a single book during a sync. Collected rather
 /// than swallowed, so a half-synced library is diagnosable instead of looking
 /// identical to a clean one.
@@ -460,6 +473,11 @@ class SyncService {
     };
     final local = books.where((b) => presentIds.contains(b.id)).toList();
 
+    // Whether a download failed in a way that may pass. The server's delta only
+    // names what changed since the cursor, so moving it past a file that never
+    // arrived would mean never asking for that file again.
+    var retry = false;
+
     // Fetch cover art outside the transaction; a failed cover never fails the
     // whole pull.
     final coverBooks = local.where((b) => b.hasCover).toList();
@@ -496,6 +514,7 @@ class SyncService {
         }
       } catch (e) {
         // Leave this book cover-less; it still shows a generated spine.
+        retry |= _worthRetrying(e);
         issues.add(
           SyncIssue(
             bookId: b.id,
@@ -591,6 +610,7 @@ class SyncService {
         }
       } catch (e) {
         // Metadata and cover are already pulled; skip files on error.
+        retry |= _worthRetrying(e);
         issues.add(
           SyncIssue(bookId: b.id, title: b.title, stage: 'file', message: '$e', error: e),
         );
@@ -678,8 +698,22 @@ class SyncService {
     // Advance the cursor to the server's clock so the next pull is a delta.
     // Done last, so a mid-pull failure leaves the old cursor and the next pull
     // safely re-fetches this window.
+    // The same goes for a download, or a list of highlights, notes or sittings,
+    // worth asking for again: the next pull covers this window once more, and
+    // skips whatever did arrive.
     final serverNow = listed.serverNow;
-    if (serverNow != null && onCursor != null) onCursor(serverNow);
+    retry |= issues.any(
+      (i) =>
+          (i.stage == 'pull' || i.note == SyncNote.copyPhotoDownload) &&
+          i.error != null &&
+          _worthRetrying(i.error!),
+    );
+    if (retry) {
+      // The window was the whole library, whatever cursor is stored.
+      if (bringBack) onCursor?.call('');
+    } else if (serverNow != null) {
+      onCursor?.call(serverNow);
+    }
     return SyncReport(
       pulled:
           applied.length +
@@ -1063,6 +1097,21 @@ class SyncService {
     return (pulled: adopted.length, deletedLocally: deletedLocally);
   }
 
+  /// Copies of books the server is not told about: kept on this device, or in
+  /// the trash. Nor is it told about their loans and photos; it would only
+  /// refuse them, on every sync.
+  Future<Set<String>> _copiesKeptHere() async {
+    final books = _db.selectOnly(_db.books)
+      ..addColumns([_db.books.id])
+      ..where(
+        _db.books.syncExcluded.equals(true) | _db.books.deletedAt.isNotNull(),
+      );
+    final copies = await (_db.select(
+      _db.physicalCopies,
+    )..where((c) => c.bookId.isInQuery(books))).get();
+    return {for (final c in copies) c.id};
+  }
+
   /// Clears a pushed row's dirty flag, unless the row changed while the request
   /// was out: that change has not been sent, so it keeps its place in the queue.
   ///
@@ -1119,8 +1168,10 @@ class SyncService {
     for (final d in deletions) {
       try {
         await client.deleteBook(d.bookId);
-      } on ServerException {
-        // Already gone or not permitted — either way, drop the tombstone.
+      } on ServerException catch (e) {
+        // Already gone or not permitted: drop the tombstone. Anything that can
+        // pass (an expired session, a server in trouble) keeps it for later.
+        if (_worthRetrying(e)) continue;
       }
       await (db.delete(
         db.localDeletions,
@@ -1463,7 +1514,9 @@ class SyncService {
     final dirty = await (db.select(
       db.copyPhotos,
     )..where((ph) => ph.needsPush.equals(true))).get();
+    final keptHere = dirty.isEmpty ? const <String>{} : await _copiesKeptHere();
     for (final photo in dirty) {
+      if (keptHere.contains(photo.copyId)) continue;
       try {
         await client.pushCopyPhoto(
           id: photo.id,
@@ -2085,8 +2138,10 @@ class SyncService {
     )..where((d) => d.kind.equals('shelf'))).get()) {
       try {
         await client.deleteShelf(d.bookId);
-      } on ServerException {
-        // Already gone or not permitted — either way, drop the tombstone.
+      } on ServerException catch (e) {
+        // Already gone or not permitted: drop the tombstone. Anything that can
+        // pass (an expired session, a server in trouble) keeps it for later.
+        if (_worthRetrying(e)) continue;
       }
       await (db.delete(
         db.localDeletions,
@@ -2146,8 +2201,10 @@ class SyncService {
     )..where((d) => d.kind.equals('copy'))).get()) {
       try {
         await client.deleteCopy(d.bookId);
-      } on ServerException {
-        // Already gone or not permitted — either way, drop the tombstone.
+      } on ServerException catch (e) {
+        // Already gone or not permitted: drop the tombstone. Anything that can
+        // pass (an expired session, a server in trouble) keeps it for later.
+        if (_worthRetrying(e)) continue;
       }
       await (db.delete(
         db.localDeletions,
@@ -2158,8 +2215,10 @@ class SyncService {
     final dirty = await (db.select(
       db.physicalCopies,
     )..where((c) => c.needsPush.equals(true))).get();
+    final keptHere = dirty.isEmpty ? const <String>{} : await _copiesKeptHere();
     var pushed = 0;
     for (final c in dirty) {
+      if (keptHere.contains(c.id)) continue;
       try {
         await client.pushCopy(
           id: c.id,
@@ -2202,8 +2261,10 @@ class SyncService {
     )..where((d) => d.kind.equals('loan'))).get()) {
       try {
         await client.deleteLoan(d.bookId);
-      } on ServerException {
-        // Already gone or not permitted — either way, drop the tombstone.
+      } on ServerException catch (e) {
+        // Already gone or not permitted: drop the tombstone. Anything that can
+        // pass (an expired session, a server in trouble) keeps it for later.
+        if (_worthRetrying(e)) continue;
       }
       await (db.delete(
         db.localDeletions,
@@ -2224,8 +2285,10 @@ class SyncService {
                 (l) => OrderingTerm(expression: l.returnedAt.isNull()),
               ]))
             .get();
+    final keptHere = dirty.isEmpty ? const <String>{} : await _copiesKeptHere();
     var pushed = 0;
     for (final l in dirty) {
+      if (keptHere.contains(l.copyId)) continue;
       try {
         await client.pushLoan(
           id: l.id,

@@ -359,4 +359,101 @@ void main() {
       expect(await db.select(db.loans).get(), isEmpty);
     });
   });
+
+  group('something that failed for the moment', () {
+    /// One book with one file; honours the cursor as the real server does.
+    Future<http.Response?> Function(http.Request) server(
+      Future<http.Response> Function() file,
+    ) => (r) async {
+          if (r.url.path == '/api/books' && r.method == 'GET') {
+            final delta = (r.url.queryParameters['cursor'] ?? '').isNotEmpty;
+            return http.Response(
+                jsonEncode({
+                  'server_now': _now,
+                  'books': [
+                    if (!delta)
+                      {
+                        'id': 'b1',
+                        'title': 'Dune',
+                        'updated_at': '2026-01-01 00:00:00',
+                        'files': [
+                          {
+                            'id': 'f1',
+                            'book_id': 'b1',
+                            'format': 'epub',
+                            'size_bytes': 3,
+                            'sha256': 'abc',
+                          },
+                        ],
+                      },
+                  ],
+                }),
+                200);
+          }
+          return r.url.path == '/api/files/f1' ? file() : null;
+        };
+
+    test('a file is fetched by the next sync', () async {
+      String? cursor;
+      void keep(String c) => cursor = c;
+      final sync = SyncService(repo);
+      final first = await sync.sync(
+          _fake([], on: server(() async => throw const SocketException('gone'))),
+          onCursor: keep);
+      expect(first.issues, hasLength(1));
+      expect(cursor, isNull);
+
+      await sync.sync(
+          _fake([], on: server(() async => http.Response('abc', 200))),
+          cursor: cursor,
+          onCursor: keep);
+      expect(await db.select(db.bookFiles).get(), hasLength(1));
+      expect(cursor, _now);
+    });
+
+    test('a file the server does not have is not asked for for ever', () async {
+      String? cursor;
+      await SyncService(repo).sync(
+          _fake([], on: server(() async => http.Response('', 404))),
+          onCursor: (c) => cursor = c);
+      expect(cursor, _now);
+    });
+
+    test('highlights that did not load are asked for again', () async {
+      String? cursor;
+      await SyncService(repo).sync(
+          _fake([], on: (r) async => r.url.path == '/api/annotations'
+              ? http.Response('{"error":"busy"}', 503)
+              : null),
+          onCursor: (c) => cursor = c);
+      expect(cursor, isNull);
+    });
+
+    test('a delete refused by an expired session is tried again', () async {
+      await book('b1');
+      await repo.deleteBook((await repo.watchBook('b1').first)!);
+      final sync = SyncService(repo);
+      final r = await sync.push(_fake([], on: (r) async => r.method == 'DELETE'
+          ? http.Response('{"error":"session expired"}', 401)
+          : null));
+      expect(r.deletedRemotely, 0);
+      final log = <String>[];
+      await sync.push(_fake(log));
+      expect(log, contains('DELETE /api/books/b1'));
+      expect(await db.select(db.localDeletions).get(), isEmpty);
+    });
+  });
+
+  test('copies and loans of a book kept on this device stay here', () async {
+    await book('b1', excluded: true, dirty: true);
+    await db.into(db.physicalCopies).insert(PhysicalCopiesCompanion.insert(
+        id: 'c1', bookId: 'b1', needsPush: const Value(true)));
+    await db.into(db.loans).insert(LoansCompanion.insert(
+        id: 'l1', copyId: 'c1', borrower: 'Ana', needsPush: const Value(true)));
+    await db.into(db.copyPhotos).insert(CopyPhotosCompanion.insert(
+        id: 'p1', copyId: 'c1', path: 'photos/p1.jpg'));
+    final log = <String>[];
+    await SyncService(repo).sync(_fake(log));
+    expect(log.where((l) => l.startsWith('PUT')), isEmpty);
+  });
 }

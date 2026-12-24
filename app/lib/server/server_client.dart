@@ -692,7 +692,10 @@ class VellumServerClient {
     if (res.statusCode >= 200 && res.statusCode < 300) {
       return (bytes: res.bodyBytes, etag: res.headers['etag']);
     }
-    throw ServerException('Cover download failed (HTTP ${res.statusCode})');
+    throw ServerException(
+      'Cover download failed (HTTP ${res.statusCode})',
+      statusCode: res.statusCode,
+    );
   }
 
   /// The JSON body [pushBook] and [pushBooksBatch] both send for one book —
