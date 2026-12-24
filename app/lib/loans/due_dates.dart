@@ -130,8 +130,11 @@ class LoanDue {
   }
 
   /// Local calendar day, so comparisons are about days rather than instants.
+  ///
+  /// In UTC, where every day has 24 hours: the night the clocks go forward is
+  /// 23 hours long, and `inDays` rounds that down to no day at all.
   static DateTime _day(DateTime moment) {
     final local = moment.toLocal();
-    return DateTime(local.year, local.month, local.day);
+    return DateTime.utc(local.year, local.month, local.day);
   }
 }

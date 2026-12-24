@@ -237,4 +237,19 @@ void main() {
     expect(companion.borrowerContact.value, 'ana@example.com');
     expect(companion.notes.value, 'lent at book club');
   });
+
+  // Shows on a machine whose clocks change; on one in UTC it passes regardless.
+  test('tomorrow is one day away on every day of the year', () {
+    for (var d = 0; d < 365; d++) {
+      final today = DateTime(2026, 1, 1 + d, 12);
+      final tomorrow = DateTime(2026, 1, 2 + d);
+      expect(LoanDue.urgencyOf(_loan(dueAt: tomorrow), now: today),
+          LoanUrgency.dueSoon, reason: '$today');
+      expect(
+          LoanDue.daysOverdue(_loan(dueAt: today),
+              now: DateTime(2026, 1, 2 + d, 12)),
+          1,
+          reason: '$today');
+    }
+  });
 }
