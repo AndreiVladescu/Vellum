@@ -167,6 +167,7 @@ pub async fn upsert_annotation(
     // `user_id` is in the WHERE of the update half, so a client cannot take
     // over someone else's annotation by guessing its id: the insert would fail
     // the primary key and the update would match no row.
+    let mut tx = crate::write_tx(&state.db).await?;
     let affected = sqlx::query(
         "INSERT INTO annotation \
             (id, user_id, book_id, kind, page, chapter, locator, quoted_text, note, color, \
@@ -194,9 +195,20 @@ pub async fn upsert_annotation(
     .bind(&input.created_at)
     .bind(&input.updated_at)
     .bind(&user.id)
-    .execute(&state.db)
+    .execute(&mut *tx)
     .await?
     .rows_affected();
+    // Pushed again after being deleted (the delete was undone, or another
+    // device edited it later): drop the tombstone, or every device's next pull
+    // deletes it once more. Only the caller's own.
+    sqlx::query(
+        "DELETE FROM deletion WHERE entity_id = ? AND kind = 'annotation' AND owner_id = ?",
+    )
+    .bind(&id)
+    .bind(&user.id)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
 
     let row: Option<AnnotationDto> = sqlx::query_as(
         "SELECT id, book_id, kind, page, chapter, locator, quoted_text, note, color, ink, \

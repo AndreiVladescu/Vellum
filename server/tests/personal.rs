@@ -1440,6 +1440,79 @@ async fn a_viewer_cannot_add_or_remove_photos() {
 }
 
 #[tokio::test]
+async fn a_photo_cannot_be_rewritten_by_naming_another_copy() {
+    // The id of somebody else's photo plus a copy of your own used to be enough
+    // to change its caption.
+    let app = test_app().await;
+    let master = register(&app, "owner@lib.test").await;
+    let other = add_member(&app, &master, "other@lib.test").await;
+    let book = create_book(&app, &master, "Dune").await;
+    let copy = create_copy(&app, &master, &book).await;
+    let photo = json!({ "copy_id": copy, "caption": "Signed page" });
+    let uri = "/api/copy-photos/p1";
+    call(&app, "PUT", uri, Some(&master), Some(photo)).await;
+    let own_book = create_book(&app, &other, "Own").await;
+    let (status, body) = call(
+        &app,
+        "PUT",
+        "/api/copies/others-copy",
+        Some(&other),
+        Some(json!({ "book_id": own_book })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+
+    let theirs = json!({
+        "copy_id": "others-copy", "caption": "Defaced", "updated_at": "2099-01-01 00:00:00"
+    });
+    let (status, body) = call(&app, "PUT", uri, Some(&other), Some(theirs)).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+    assert_eq!(body["error"], "no such photo");
+
+    let (_, list) = call(&app, "GET", "/api/copy-photos", Some(&master), None).await;
+    assert_eq!(list[0]["caption"], "Signed page");
+    assert_eq!(list[0]["copy_id"], json!(copy));
+}
+
+#[tokio::test]
+async fn pushing_a_deleted_photo_or_highlight_again_clears_its_tombstone() {
+    // Otherwise the row is back but every device's next pull deletes it again.
+    let (app, db) = test_app_with_db().await;
+    let token = register(&app, "solo@lib.test").await;
+    let book = create_book(&app, &token, "Dune").await;
+    let copy = create_copy(&app, &token, &book).await;
+    for (uri, kind, body) in [
+        (
+            "/api/copy-photos/p1",
+            "copy_photo",
+            json!({ "copy_id": copy }),
+        ),
+        (
+            "/api/annotations/a1",
+            "annotation",
+            json!({ "book_id": book, "kind": "highlight" }),
+        ),
+    ] {
+        let tombstones = async || -> i64 {
+            sqlx::query_scalar("SELECT COUNT(*) FROM deletion WHERE kind = ?")
+                .bind(kind)
+                .fetch_one(&db)
+                .await
+                .unwrap()
+        };
+        for (method, body, expected) in [
+            ("PUT", Some(body.clone()), 0),
+            ("DELETE", None, 1),
+            ("PUT", Some(body), 0),
+        ] {
+            let (status, answer) = call(&app, method, uri, Some(&token), body).await;
+            assert_eq!(status, StatusCode::OK, "{method} {uri}: {answer}");
+            assert_eq!(tombstones().await, expected, "after {method} {uri}");
+        }
+    }
+}
+
+#[tokio::test]
 async fn deleting_a_photo_tombstones_it_and_removes_the_file() {
     let app = test_app().await;
     let token = register(&app, "solo@lib.test").await;

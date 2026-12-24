@@ -347,10 +347,26 @@ pub async fn upsert_photo(
     {
         return Err(AppError::NotFound("no such copy".into()));
     }
+    // An id already in use is judged by the copy that photo hangs off, not by
+    // the one the caller names: otherwise naming a copy of your own would let
+    // you rewrite the caption of any photo whose id you know.
+    let stored: Option<String> = sqlx::query_scalar("SELECT copy_id FROM copy_photo WHERE id = ?")
+        .bind(&id)
+        .fetch_optional(&state.db)
+        .await?;
+    if let Some(stored) = &stored
+        && !crate::access::copy_access(&state, &user, stored)
+            .await?
+            .can_edit()
+    {
+        return Err(AppError::NotFound("no such photo".into()));
+    }
+    let copy_id = stored.unwrap_or(input.copy_id);
     // The path is server-chosen, never client-supplied: the same rule that
     // closed H1 for covers. A client that could name the path could name one
     // outside the store.
     let rel = format!("copy-photos/{id}");
+    let mut tx = crate::write_tx(&state.db).await?;
     sqlx::query(
         "INSERT INTO copy_photo \
             (id, copy_id, path, caption, taken_at, updated_at, synced_at) \
@@ -359,16 +375,24 @@ pub async fn upsert_photo(
          ON CONFLICT(id) DO UPDATE SET \
             caption = excluded.caption, taken_at = excluded.taken_at, \
             updated_at = excluded.updated_at, synced_at = datetime('now') \
-         WHERE excluded.updated_at >= copy_photo.updated_at",
+         WHERE copy_photo.copy_id = excluded.copy_id \
+           AND excluded.updated_at >= copy_photo.updated_at",
     )
     .bind(&id)
-    .bind(&input.copy_id)
+    .bind(&copy_id)
     .bind(&rel)
     .bind(&input.caption)
     .bind(&input.taken_at)
     .bind(&input.updated_at)
-    .execute(&state.db)
+    .execute(&mut *tx)
     .await?;
+    // A photo pushed again after being deleted is back: drop the tombstone, or
+    // every device's next pull deletes it once more.
+    sqlx::query("DELETE FROM deletion WHERE entity_id = ? AND kind = 'copy_photo'")
+        .bind(&id)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
 
     let row: CopyPhotoDto = sqlx::query_as(
         "SELECT id, copy_id, path, caption, taken_at, updated_at FROM copy_photo WHERE id = ?",
