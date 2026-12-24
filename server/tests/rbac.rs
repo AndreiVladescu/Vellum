@@ -523,3 +523,142 @@ async fn a_member_cannot_act_as_the_master() {
         assert_eq!(status, StatusCode::UNAUTHORIZED, "anonymous {method} {uri}");
     }
 }
+
+/// A tag of `token`'s holding `book`, shared with `grantee`. Returns its id.
+async fn share_a_tag(
+    app: &axum::Router,
+    token: &str,
+    book: &str,
+    grantee: &str,
+    permission: &str,
+) -> String {
+    let (status, group) = call(
+        app,
+        "POST",
+        "/api/groups",
+        Some(token),
+        Some(json!({ "name": "Passing on" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{group}");
+    let group = group["id"].as_str().unwrap().to_string();
+    let (status, body) = call(
+        app,
+        "POST",
+        &format!("/api/groups/{group}/books"),
+        Some(token),
+        Some(json!({ "book_id": book })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "tagging a book you can see: {body}");
+    let (status, body) = call(
+        app,
+        "POST",
+        "/api/shares",
+        Some(token),
+        Some(json!({
+            "scope": "group", "scope_id": group,
+            "grantee_email": grantee, "permission": permission
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "sharing your own tag: {body}");
+    group
+}
+
+#[tokio::test]
+async fn a_tag_does_not_pass_on_somebody_elses_book() {
+    // A viewer may tag a book they can see, and may share their own tags. The
+    // two together must not add up to handing the owner's book to a stranger,
+    // least of all with edit rights the viewer never had.
+    let w = world().await;
+    share_a_tag(&w.app, &w.viewer, &w.book, "unrelated@lib.test", "editor").await;
+    let (status, body) = call(
+        &w.app,
+        "PUT",
+        "/api/copies/c1",
+        Some(&w.owner),
+        Some(json!({ "book_id": w.book })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+
+    let stranger = Some(w.unrelated.as_str());
+    let uri = format!("/api/books/{}", w.book);
+    let (status, _) = call(&w.app, "GET", &uri, stranger, None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "reading");
+    let (status, _) = call(
+        &w.app,
+        "PATCH",
+        &uri,
+        stranger,
+        Some(json!({ "title": "Mine now" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "editing");
+
+    for list in [
+        "/api/books",
+        "/api/copies",
+        "/api/loans/overview",
+        "/api/memberships",
+    ] {
+        let (status, body) = call(&w.app, "GET", list, stranger, None).await;
+        assert_eq!(status, StatusCode::OK, "{list}: {body}");
+        assert_eq!(body, json!([]), "{list} leaks the book");
+    }
+
+    // The viewer still has it in their own tag.
+    let (_, mine) = call(&w.app, "GET", "/api/memberships", Some(&w.viewer), None).await;
+    assert!(
+        mine.as_array()
+            .unwrap()
+            .iter()
+            .any(|m| m["book_id"] == json!(w.book))
+    );
+}
+
+#[tokio::test]
+async fn a_masters_tag_passes_on_any_book() {
+    let w = world().await;
+    share_a_tag(&w.app, &w.master, &w.book, "unrelated@lib.test", "editor").await;
+    let uri = format!("/api/books/{}", w.book);
+    let (status, body) = call(
+        &w.app,
+        "PATCH",
+        &uri,
+        Some(&w.unrelated),
+        Some(json!({ "subtitle": "Lent" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (_, copies) = call(&w.app, "GET", "/api/memberships", Some(&w.unrelated), None).await;
+    assert_eq!(copies.as_array().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn a_book_you_cannot_see_cannot_be_tagged() {
+    // The same answer as for an id that does not exist.
+    let w = world().await;
+    let (_, group) = call(
+        &w.app,
+        "POST",
+        "/api/groups",
+        Some(&w.unrelated),
+        Some(json!({ "name": "Guesses" })),
+    )
+    .await;
+    let uri = format!("/api/groups/{}/books", group["id"].as_str().unwrap());
+    for id in [w.book.as_str(), "no-such-book"] {
+        let (status, body) = call(
+            &w.app,
+            "POST",
+            &uri,
+            Some(&w.unrelated),
+            Some(json!({ "book_id": id })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{id}: {body}");
+        assert_eq!(body["error"], json!("book not found"));
+    }
+}

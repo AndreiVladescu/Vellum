@@ -128,6 +128,30 @@ pub async fn visible_books(
     Ok(query.fetch_all(&state.db).await?)
 }
 
+/// Whether the tag that share `s` names passes on access to book `b`: the book
+/// is in the tag, and it is the tag's owner's to give, because they own the
+/// book or are a master.
+///
+/// The second half is what stops a tag being a way round ownership. Anyone may
+/// put a book they can see in a tag of their own, and sharing that tag must not
+/// hand somebody else's book on. It is checked where a share is *read*, not
+/// only when a book is added, so entries from before the rule stop counting
+/// too.
+///
+/// A macro so it can be `concat!`ed into the predicates below; `access.rs`
+/// spells it out again because its queries are compile-checked literals.
+macro_rules! tag_passes_on_book {
+    () => {
+        "EXISTS ( \
+            SELECT 1 FROM book_group_item gi \
+            JOIN book_group g ON g.id = gi.group_id \
+            JOIN app_user go ON go.id = g.owner_id \
+            WHERE gi.group_id = s.scope_id AND gi.book_id = b.id \
+              AND (g.owner_id = b.owner_id OR go.is_master = 1))"
+    };
+}
+pub(crate) use tag_passes_on_book;
+
 /// The share/ownership predicate `visible_books` and `visible_books_page`
 /// both filter on, factored out so the two can't drift apart. Binds (in
 /// order): `user.id`, `user.is_master`, `user.id`. Wrapped in parens so a
@@ -135,15 +159,17 @@ pub async fn visible_books(
 /// `pub(crate)`: `physical_copies::visible_copies` reuses it verbatim (joined
 /// on `book b`), since a copy's visibility is exactly its book's.
 pub(crate) fn access_predicate() -> &'static str {
-    "( b.owner_id = ? \
-        OR ? = 1 \
-        OR EXISTS ( \
-            SELECT 1 FROM share s WHERE s.grantee_id = ? AND ( \
-                (s.scope = 'all'   AND s.owner_id = b.owner_id) OR \
-                (s.scope = 'book'  AND s.scope_id = b.id) OR \
-                (s.scope = 'group' AND EXISTS ( \
-                    SELECT 1 FROM book_group_item gi \
-                    WHERE gi.group_id = s.scope_id AND gi.book_id = b.id)) )) )"
+    concat!(
+        "( b.owner_id = ? \
+            OR ? = 1 \
+            OR EXISTS ( \
+                SELECT 1 FROM share s WHERE s.grantee_id = ? AND ( \
+                    (s.scope = 'all'   AND s.owner_id = b.owner_id) OR \
+                    (s.scope = 'book'  AND s.scope_id = b.id) OR \
+                    (s.scope = 'group' AND ",
+        tag_passes_on_book!(),
+        ") )) )"
+    )
 }
 
 /// A page of visible books (stable `title, id` order) plus the total count of

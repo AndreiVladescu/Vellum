@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use crate::AppState;
 use crate::access::loan_access;
 use crate::auth::AuthUser;
-use crate::books::access_predicate;
+use crate::books::{access_predicate, tag_passes_on_book};
 use crate::error::{AppError, AppResult};
 
 #[derive(Serialize, sqlx::FromRow)]
@@ -174,15 +174,17 @@ pub async fn overview(
     // `can_edit` says the same thing as `access::book_access` returning
     // `Editor` — owner, master, or a share whose permission is 'editor' — but
     // as SQL, because calling it per row would be a query per copy.
-    let can_edit = "( b.owner_id = ? \
-        OR ? = 1 \
-        OR EXISTS ( \
-            SELECT 1 FROM share s WHERE s.grantee_id = ? AND s.permission = 'editor' AND ( \
-                (s.scope = 'all'   AND s.owner_id = b.owner_id) OR \
-                (s.scope = 'book'  AND s.scope_id = b.id) OR \
-                (s.scope = 'group' AND EXISTS ( \
-                    SELECT 1 FROM book_group_item gi \
-                    WHERE gi.group_id = s.scope_id AND gi.book_id = b.id)) )) )";
+    let can_edit = concat!(
+        "( b.owner_id = ? \
+            OR ? = 1 \
+            OR EXISTS ( \
+                SELECT 1 FROM share s WHERE s.grantee_id = ? AND s.permission = 'editor' AND ( \
+                    (s.scope = 'all'   AND s.owner_id = b.owner_id) OR \
+                    (s.scope = 'book'  AND s.scope_id = b.id) OR \
+                    (s.scope = 'group' AND ",
+        tag_passes_on_book!(),
+        ") )) )"
+    );
     let sql = format!(
         "SELECT pc.id AS copy_id, pc.book_id, b.title AS book_title, pc.location, \
                 l.id AS loan_id, l.borrower, l.loaned_at, l.due_at, \

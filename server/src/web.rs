@@ -261,13 +261,16 @@ pub async fn memberships(
 ) -> AppResult<Json<Vec<Membership>>> {
     let rows = sqlx::query_as::<_, Membership>(
         "SELECT gi.group_id, gi.book_id FROM book_group_item gi \
+         JOIN book_group g ON g.id = gi.group_id \
+         JOIN app_user go ON go.id = g.owner_id \
          WHERE EXISTS ( \
             SELECT 1 FROM book b WHERE b.id = gi.book_id AND ( \
                 b.owner_id = ? OR ? = 1 OR EXISTS ( \
                     SELECT 1 FROM share s WHERE s.grantee_id = ? AND ( \
                         (s.scope = 'all'   AND s.owner_id = b.owner_id) OR \
                         (s.scope = 'book'  AND s.scope_id = b.id) OR \
-                        (s.scope = 'group' AND s.scope_id = gi.group_id)))))",
+                        (s.scope = 'group' AND s.scope_id = gi.group_id \
+                            AND (g.owner_id = b.owner_id OR go.is_master = 1))))))",
     )
     .bind(&user.id)
     .bind(user.is_master)

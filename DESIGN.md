@@ -90,7 +90,10 @@ single-user and offline. These tables are **server-only** (migration
   `/api/public/{token}/file` is the (use-consuming) download.
 
 Access is resolved per request: a caller may see a book if they are the master,
-own it, or reach it through any share (all / group / book). Editing needs
+own it, or reach it through any share (all / group / book). A shared tag passes
+on only the books its owner owns, unless that owner is a master: anyone may tag
+a book they can see, and sharing the tag must not hand on somebody else's
+(`books::tag_passes_on_book`, checked where a share is read). Editing needs
 `editor`; deleting needs ownership. Endpoints: `/api/auth/*`, `/api/users`,
 `/api/books`, `/api/deletions` (delete tombstones for sync), `/api/groups`,
 `/api/shares`, `/api/share-links`, and the unauthenticated `/api/public/{token}`. Cover images and book files are stored

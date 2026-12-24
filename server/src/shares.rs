@@ -802,9 +802,14 @@ async fn public_room_books(
     };
 
     let rows: Vec<(String, String, Option<String>)> = sqlx::query_as(
+        // Only the owner's to publish, the same rule a shared tag follows
+        // (`books::tag_passes_on_book`): the tag may hold books they can merely
+        // see.
         "SELECT b.id, b.title, b.cover_path FROM book b \
          JOIN book_group_item gi ON gi.book_id = b.id \
-         WHERE gi.group_id = ?",
+         JOIN book_group g ON g.id = gi.group_id \
+         JOIN app_user go ON go.id = g.owner_id \
+         WHERE gi.group_id = ? AND (g.owner_id = b.owner_id OR go.is_master = 1)",
     )
     .bind(&group)
     .fetch_all(&state.db)

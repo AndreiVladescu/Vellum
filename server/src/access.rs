@@ -46,7 +46,9 @@ pub async fn book_access(state: &AppState, user: &AuthUser, book_id: &str) -> Ap
         return Ok(Access::Editor);
     }
 
-    // Best permission granted by any share covering this book.
+    // Best permission granted by any share covering this book. A shared tag
+    // covers only books its owner may pass on: see `books::tag_passes_on_book`,
+    // which this must keep matching.
     let permission: Option<String> = sqlx::query_scalar!(
         "SELECT s.permission FROM share s \
          WHERE s.grantee_id = ? AND ( \
@@ -54,12 +56,16 @@ pub async fn book_access(state: &AppState, user: &AuthUser, book_id: &str) -> Ap
             (s.scope = 'book'  AND s.scope_id = ?) OR \
             (s.scope = 'group' AND EXISTS ( \
                 SELECT 1 FROM book_group_item gi \
-                WHERE gi.group_id = s.scope_id AND gi.book_id = ?)) ) \
+                JOIN book_group g ON g.id = gi.group_id \
+                JOIN app_user go ON go.id = g.owner_id \
+                WHERE gi.group_id = s.scope_id AND gi.book_id = ? \
+                  AND (g.owner_id = ? OR go.is_master = 1))) ) \
          ORDER BY (s.permission = 'editor') DESC LIMIT 1",
         user.id,
         owner_id,
         book_id,
         book_id,
+        owner_id,
     )
     .fetch_optional(&state.db)
     .await?;

@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT s.permission FROM share s WHERE s.grantee_id = ? AND ( (s.scope = 'all'   AND s.owner_id = ?) OR (s.scope = 'book'  AND s.scope_id = ?) OR (s.scope = 'group' AND EXISTS ( SELECT 1 FROM book_group_item gi JOIN book_group g ON g.id = gi.group_id JOIN app_user go ON go.id = g.owner_id WHERE gi.group_id = s.scope_id AND gi.book_id = ? AND (g.owner_id = ? OR go.is_master = 1))) ) ORDER BY (s.permission = 'editor') DESC LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "name": "permission",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "share",
+            "name": "permission"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 5
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "507d44fa549dc514310e2aee2070c7bdbdcbbbccb048c1d12c81cad25c0d7fb4"
+}

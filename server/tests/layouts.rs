@@ -701,6 +701,76 @@ async fn a_public_room_link_can_name_the_books_in_the_rooms_tag() {
 }
 
 #[tokio::test]
+async fn a_public_room_link_names_only_the_room_owners_books() {
+    // A member's room tag can hold books that are merely shared with them. A
+    // public link must not publish those titles.
+    let app = app().await;
+    let owner = register(&app, "owner@lib.test").await;
+    let reader = member(&app, &owner, "reader@lib.test").await;
+    let theirs = book(&app, &reader, "Reader's own").await;
+    let lent = book(&app, &owner, "Shared with the reader").await;
+    call(
+        &app,
+        "POST",
+        "/api/shares",
+        Some(&owner),
+        Some(serde_json::json!({ "scope": "all", "grantee_email": "reader@lib.test" })),
+    )
+    .await;
+    call(
+        &app,
+        "PUT",
+        "/api/layouts/room-1",
+        Some(&reader),
+        Some(serde_json::json!({
+            "name": "Attic", "base_revision": 0, "doc": doc_with(&[&theirs, &lent]),
+        })),
+    )
+    .await;
+    let (_, group) = call(
+        &app,
+        "POST",
+        "/api/groups",
+        Some(&reader),
+        Some(serde_json::json!({ "name": "Room: Attic" })),
+    )
+    .await;
+    let group_id = group["id"].as_str().unwrap();
+    for id in [&theirs, &lent] {
+        let (status, body) = call(
+            &app,
+            "POST",
+            &format!("/api/groups/{group_id}/books"),
+            Some(&reader),
+            Some(serde_json::json!({ "book_id": id })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+    }
+    let (_, link) = call(
+        &app,
+        "POST",
+        "/api/share-links",
+        Some(&reader),
+        Some(serde_json::json!({
+            "kind": "layout", "layout_id": "room-1", "show_books": true,
+        })),
+    )
+    .await;
+    let token = link["url"].as_str().unwrap().rsplit('/').next().unwrap();
+    let (_, room) = call(
+        &app,
+        "GET",
+        &format!("/api/public/{token}/room"),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(room["books"].as_array().unwrap().len(), 1, "{room}");
+    assert_eq!(room["books"][0]["title"], "Reader's own");
+}
+
+#[tokio::test]
 async fn a_revoked_or_expired_room_link_shows_nothing() {
     let app = app().await;
     let owner = register(&app, "owner@lib.test").await;

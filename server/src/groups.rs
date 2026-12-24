@@ -3,7 +3,7 @@ use axum::extract::{Path, State};
 use serde::{Deserialize, Serialize};
 
 use crate::AppState;
-use crate::access::group_access;
+use crate::access::{book_access, group_access};
 use crate::auth::AuthUser;
 use crate::books::BookDto;
 use crate::error::{AppError, AppResult};
@@ -114,11 +114,9 @@ pub async fn add_book(
     Json(input): Json<AddBookInput>,
 ) -> AppResult<Json<GroupDto>> {
     require_manage(&state, &user, &id).await?;
-    let exists: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM book WHERE id = ?)")
-        .bind(&input.book_id)
-        .fetch_one(&state.db)
-        .await?;
-    if !exists {
+    // Seeing a book is enough to tag it for yourself. Sharing the tag passes on
+    // only what its owner may give (`books::tag_passes_on_book`).
+    if !book_access(&state, &user, &input.book_id).await?.can_view() {
         return Err(AppError::NotFound("book not found".into()));
     }
     sqlx::query("INSERT OR IGNORE INTO book_group_item (group_id, book_id) VALUES (?, ?)")
