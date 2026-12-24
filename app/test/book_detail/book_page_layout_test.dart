@@ -77,6 +77,7 @@ void main() {
     bool fromShelf = true,
     bool canRevert = false,
     bool connected = false,
+    int shelves = 0,
   }) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
@@ -136,6 +137,9 @@ void main() {
         await repo.addPhysicalCopy('b', location: 'Living room');
         await repo.addGenre('b', 'Fantasy');
         await repo.setAuthors('b', ['Susanna Clarke', 'A. N. Other']);
+      }
+      for (var i = 1; i <= shelves; i++) {
+        await repo.createShelf('Shelf $i');
       }
       book = (await repo.watchBook('b').first)!;
       SharedPreferences.setMockInitialValues({
@@ -527,4 +531,26 @@ void main() {
         findsOneWidget);
     await close(tester);
   });
+
+  for (final size in const [Size(412, 800), Size(1280, 720), Size(800, 360)]) {
+    testWidgets('every shelf and "New shelf" can be reached at $size',
+        (tester) async {
+      await open(tester, size: size, full: false, shelves: 12);
+      await tester.tap(find.byIcon(Icons.bookmark_add_outlined));
+      await settle(tester);
+      expect(tester.takeException(), isNull);
+      expect(find.text('New shelf…').hitTestable(), findsOneWidget);
+
+      final last = find.text('Shelf 12');
+      await tester.scrollUntilVisible(last, 100,
+          scrollable: find.descendant(
+              of: find.byType(BottomSheet), matching: find.byType(Scrollable)));
+      await settle(tester);
+      await tester.tap(last);
+      await settle(tester);
+      final on = await tester.runAsync(() => repo.watchShelfIdsFor('b').first);
+      expect(on, hasLength(1));
+      await close(tester);
+    });
+  }
 }

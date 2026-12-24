@@ -322,14 +322,22 @@ class _BookDetailBodyState extends State<_BookDetailBody> {
                       padding: const EdgeInsets.all(16),
                       child: Text(L10n.of(context).detailNoShelvesYet),
                     ),
-                  for (final shelf in shelves)
-                    CheckboxListTile(
-                      title: Text(shelf.name),
-                      value: member.contains(shelf.id),
-                      onChanged: (on) => (on ?? false)
-                          ? repository.addToShelf(book.id, shelf.id)
-                          : repository.removeFromShelf(book.id, shelf.id),
+                  // Only the shelves scroll, so "New shelf" is always there.
+                  Flexible(
+                    child: ListView(
+                      shrinkWrap: true,
+                      children: [
+                        for (final shelf in shelves)
+                          CheckboxListTile(
+                            title: Text(shelf.name),
+                            value: member.contains(shelf.id),
+                            onChanged: (on) => (on ?? false)
+                                ? repository.addToShelf(book.id, shelf.id)
+                                : repository.removeFromShelf(book.id, shelf.id),
+                          ),
+                      ],
                     ),
+                  ),
                   ListTile(
                     leading: const Icon(Icons.add),
                     title: Text(L10n.of(context).detailNewShelfItem),

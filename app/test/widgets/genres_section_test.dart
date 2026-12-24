@@ -126,4 +126,48 @@ void main() {
 
     await tester.runAsync(() async => tester.pumpWidget(const SizedBox()));
   });
+
+  for (final (size, keyboard) in const [
+    (Size(412, 860), 300.0),
+    (Size(800, 360), 180.0),
+    (Size(1280, 720), 0.0),
+  ]) {
+    testWidgets('eighty genres leave Done in reach at $size', (tester) async {
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      late LibraryRepository repo;
+      await tester.runAsync(() async {
+        repo = await _repo(dir);
+        await _seedBook(repo, 'b1');
+        await _seedBook(repo, 'b2');
+        for (var i = 10; i < 90; i++) {
+          await repo.addGenre('b2', 'Historical Fiction $i');
+        }
+      });
+      await tester.pumpWidget(host(repo, 'b1'));
+      await _settle(tester);
+      await tester.tap(find.text('Add'));
+      await _drainDb(tester);
+      tester.view.viewInsets = FakeViewPadding(bottom: keyboard);
+      await _drainDb(tester);
+      expect(tester.takeException(), isNull);
+
+      final last = find.text('Historical Fiction 89');
+      await tester.dragUntilVisible(last,
+          find.byType(SingleChildScrollView).last, const Offset(0, -100));
+      await _settle(tester);
+      await tester.tap(last);
+      await _drainDb(tester);
+      expect(await tester.runAsync(() => repo.watchGenresOf('b1').first),
+          ['Historical Fiction 89']);
+      expect(tester.getRect(find.text('Done')).bottom,
+          lessThan(size.height - keyboard));
+      await tester.tap(find.text('Done'));
+      await _settle(tester);
+      expect(find.text('Done'), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+      await _drainDb(tester);
+    });
+  }
 }

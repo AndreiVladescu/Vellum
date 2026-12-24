@@ -74,6 +74,7 @@ class GenresSection extends StatelessWidget {
       context: context,
       showDragHandle: true,
       isScrollControlled: true,
+      useSafeArea: true,
       builder: (_) => _AddGenreSheet(repository: repository, bookId: bookId),
     );
   }
@@ -118,58 +119,69 @@ class _AddGenreSheetState extends State<_AddGenreSheet> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(L10n.of(context).genresAddTitle, style: Theme.of(context).textTheme.titleLarge),
-          const SizedBox(height: 12),
-          TextField(
-            controller: _controller,
-            autofocus: true,
-            textCapitalization: TextCapitalization.words,
-            decoration: InputDecoration(
-              hintText: L10n.of(context).genresAddHint,
-              prefixIcon: const Icon(Icons.sell_outlined),
-              border: const OutlineInputBorder(),
-            ),
-            onChanged: (v) => setState(() => _query = v),
-            onSubmitted: _add,
-          ),
-          const SizedBox(height: 12),
-          // Suggestions: existing genres the book doesn't already have,
-          // narrowed by what's typed, so you reuse tags instead of duplicating.
-          StreamBuilder<List<String>>(
-            stream: widget.repository.watchAllGenreNames(),
-            initialData: const [],
-            builder: (context, allSnap) {
-              return StreamBuilder<List<String>>(
-                stream: widget.repository.watchGenresOf(widget.bookId),
-                initialData: const [],
-                builder: (context, mineSnap) {
-                  final mine = (mineSnap.data ?? const []).toSet();
-                  final q = _query.trim().toLowerCase();
-                  final suggestions = [
-                    for (final g in allSnap.data ?? const [])
-                      if (!mine.contains(g) &&
-                          (q.isEmpty || g.toLowerCase().contains(q)))
-                        g,
-                  ];
-                  if (suggestions.isEmpty) return const SizedBox.shrink();
-                  return Align(
-                    alignment: Alignment.centerLeft,
-                    child: Wrap(
-                      spacing: 6,
-                      runSpacing: 6,
-                      children: [
-                        for (final g in suggestions)
-                          ActionChip(
-                            label: Text(g),
-                            visualDensity: VisualDensity.compact,
-                            onPressed: () => _add(g),
-                          ),
-                      ],
+          // Everything but Done scrolls: a big library has more genres than
+          // fit, least of all over a phone's keyboard.
+          Flexible(
+            child: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(L10n.of(context).genresAddTitle, style: Theme.of(context).textTheme.titleLarge),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: _controller,
+                    autofocus: true,
+                    textCapitalization: TextCapitalization.words,
+                    decoration: InputDecoration(
+                      hintText: L10n.of(context).genresAddHint,
+                      prefixIcon: const Icon(Icons.sell_outlined),
+                      border: const OutlineInputBorder(),
                     ),
-                  );
-                },
-              );
-            },
+                    onChanged: (v) => setState(() => _query = v),
+                    onSubmitted: _add,
+                  ),
+                  const SizedBox(height: 12),
+                  // Suggestions: existing genres the book doesn't already have,
+                  // narrowed by what's typed, so you reuse tags instead of duplicating.
+                  StreamBuilder<List<String>>(
+                    stream: widget.repository.watchAllGenreNames(),
+                    initialData: const [],
+                    builder: (context, allSnap) {
+                      return StreamBuilder<List<String>>(
+                        stream: widget.repository.watchGenresOf(widget.bookId),
+                        initialData: const [],
+                        builder: (context, mineSnap) {
+                          final mine = (mineSnap.data ?? const []).toSet();
+                          final q = _query.trim().toLowerCase();
+                          final suggestions = [
+                            for (final g in allSnap.data ?? const [])
+                              if (!mine.contains(g) &&
+                                  (q.isEmpty || g.toLowerCase().contains(q)))
+                                g,
+                          ];
+                          if (suggestions.isEmpty) return const SizedBox.shrink();
+                          return Align(
+                            alignment: Alignment.centerLeft,
+                            child: Wrap(
+                              spacing: 6,
+                              runSpacing: 6,
+                              children: [
+                                for (final g in suggestions)
+                                  ActionChip(
+                                    label: Text(g),
+                                    visualDensity: VisualDensity.compact,
+                                    onPressed: () => _add(g),
+                                  ),
+                              ],
+                            ),
+                          );
+                        },
+                      );
+                    },
+                  ),
+                ],
+              ),
+            ),
           ),
           const SizedBox(height: 16),
           Align(
