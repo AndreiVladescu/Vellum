@@ -103,14 +103,23 @@ export async function lendCopyFromConsole(copyId){
 
 export async function returnCopyFromConsole(id, copyId, borrower, since){
   // A return is an edit of the loan, not a delete: the history is the point.
-  // The immutable fields have to be sent back unchanged or the server refuses
-  // the push.
+  // A PUT replaces the whole loan, so everything it holds goes back with it:
+  // the immutable fields, or the server refuses the push, and the due date,
+  // contact, notes and reminder settings, or they are erased. The rows on this
+  // page don't carry all of those, hence the read first.
   try {
+    const loan = (await api('GET','/api/loans')).find(l => l.id === id);
+    if (!loan) throw new Error('That loan is no longer there. Reload the page.');
     await api('PUT','/api/loans/' + id, {
       copy_id: copyId,
       borrower: borrower,
       loaned_at: since,
       returned_at: stamp(new Date()),
+      due_at: loan.due_at,
+      borrower_contact: loan.borrower_contact,
+      notes: loan.notes,
+      reminder_sent_at: loan.reminder_sent_at,
+      remind: loan.remind,
     });
   } catch(e){ toast(e.message); return; }
   toast('Back on the shelf');

@@ -213,6 +213,12 @@ check('a lend with no borrower named is not recorded either', async () => {
 check('a return closes the loan and keeps its immutable fields', async () => {
   const { sandbox, calls } = load({
     'GET /api/loans/overview': OVERVIEW,
+    'GET /api/loans': [{
+      id: 'l1', copy_id: 'c-out', borrower: 'Alice', loaned_at: '2026-01-01 09:00:00',
+      returned_at: null, due_at: '2026-06-01 00:00:00', borrower_contact: 'alice@lib.test',
+      notes: 'Has the dust jacket too', reminder_sent_at: '2026-05-30 08:00:00', remind: false,
+      updated_at: '2026-05-30 08:00:00',
+    }],
     'PUT /api/loans/l1': {},
   });
   await sandbox.returnCopyFromConsole('l1', 'c-out', 'Alice', '2026-01-01 09:00:00');
@@ -224,6 +230,20 @@ check('a return closes the loan and keeps its immutable fields', async () => {
   assert.strictEqual(put.body.loaned_at, '2026-01-01 09:00:00');
   assert.strictEqual(put.body.borrower, 'Alice');
   assert.ok(put.body.returned_at, 'and it is now returned');
+  // A PUT replaces the loan: what is left out is erased.
+  assert.strictEqual(put.body.due_at, '2026-06-01 00:00:00');
+  assert.strictEqual(put.body.borrower_contact, 'alice@lib.test');
+  assert.strictEqual(put.body.notes, 'Has the dust jacket too');
+  assert.strictEqual(put.body.reminder_sent_at, '2026-05-30 08:00:00');
+  assert.strictEqual(put.body.remind, false);
+  // The stored clock sent back would make the server skip this as nothing new.
+  assert.ok(!('updated_at' in put.body));
+});
+
+check('a loan that cannot be read is not overwritten', async () => {
+  const { sandbox, calls } = load({ 'GET /api/loans': [] });
+  await sandbox.returnCopyFromConsole('l1', 'c-out', 'Alice', '2026-01-01 09:00:00');
+  assert.ok(!calls.some((c) => c.method === 'PUT'));
 });
 
 console.log('\nBorrow requests');
