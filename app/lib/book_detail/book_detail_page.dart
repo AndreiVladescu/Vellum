@@ -689,8 +689,7 @@ class _BookDetailBodyState extends State<_BookDetailBody> {
       (width - padding.horizontal) * 0.35,
     );
     final above = (windowHeight * 0.07).clamp(24.0, 62.0);
-    final jacketWidth =
-        BookJacket.widthAt(book, jacketHeight, widget.settings);
+    final jacketWidth = BookJacket.widthAt(jacketHeight);
     final facts = _facts(L10n.of(context));
     // A phone on its side: the wall has to fit above the bar with the book in
     // sight, so the facts move below the board.
@@ -764,7 +763,6 @@ class _BookDetailBodyState extends State<_BookDetailBody> {
     final padding = _sidePadding(width, 20, readableWidth);
     final jacketHeight = math.min(
       (MediaQuery.sizeOf(context).height * 0.3).clamp(140.0, 300.0),
-      // The widest jacket is a little wider than it is tall.
       (width - padding.horizontal) * 0.9,
     );
     final facts = _facts(L10n.of(context));
@@ -830,7 +828,6 @@ class _BookDetailBodyState extends State<_BookDetailBody> {
     book: book,
     cover: repository.coverFileOf(book),
     height: height,
-    settings: widget.settings,
     onChangeCover: _pickCover,
   );
 

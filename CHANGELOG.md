@@ -8,6 +8,10 @@ follow [semantic versioning](https://semver.org/).
 
 ## Unreleased
 
+### Changed
+
+- A book's page shows its cover alone, without the spine beside it.
+
 ### Fixed
 
 - The mouse's forward button, and Alt+Right, return to a book you just left.
