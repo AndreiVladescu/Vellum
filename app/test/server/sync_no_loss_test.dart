@@ -8,7 +8,9 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:vellum/data/database.dart';
 import 'package:vellum/data/library_repository.dart';
+import 'package:vellum/server/forget_on_server.dart';
 import 'package:vellum/server/server_client.dart';
+import 'package:vellum/server/sync_scope.dart';
 import 'package:vellum/server/sync_service.dart';
 
 const _now = '2030-01-01 00:00:00';
@@ -283,6 +285,78 @@ void main() {
       expect((await db.select(db.physicalCopies).getSingle()).needsPush, isTrue);
       expect((await db.select(db.loans).getSingle()).needsPush, isTrue);
       expect((await db.select(db.annotations).getSingle()).needsPush, isTrue);
+    });
+  });
+
+  group('a resource switched off in What syncs', () {
+    Future<void> seed() async {
+      await book('b1');
+      await db.into(db.physicalCopies).insert(PhysicalCopiesCompanion.insert(
+          id: 'c1', bookId: 'b1', needsPush: const Value(false)));
+      await db.into(db.loans).insert(LoansCompanion.insert(
+          id: 'l1', copyId: 'c1', borrower: 'Ana', needsPush: const Value(false)));
+      await db.into(db.annotations).insert(AnnotationsCompanion.insert(
+          id: 'a1', bookId: 'b1', kind: 'note', needsPush: const Value(false)));
+    }
+
+    test('stays off for a pull or a push on its own', () async {
+      await seed();
+      await db.update(db.annotations)
+          .write(const AnnotationsCompanion(needsPush: Value(true)));
+      final log = <String>[];
+      const off = SyncScope(annotations: false, loans: false);
+      await SyncService(repo).pull(_fake(log), scope: off);
+      await SyncService(repo).push(_fake(log), scope: off);
+      expect(log.where((l) => l.contains('annotations') || l.contains('loans')),
+          isEmpty);
+    });
+
+    test('books off sends no book, and takes none', () async {
+      await book('b1', dirty: true);
+      final log = <String>[];
+      await SyncService(repo).sync(
+        _fake(log, lists: {
+          '/api/books': [
+            {'id': 'b2', 'title': 'Emma', 'updated_at': '2026-01-01 00:00:00'},
+          ],
+        }, deletions: {
+          'book': ['b1'],
+        }),
+        scope: const SyncScope(books: false),
+      );
+      expect(log.where((l) => l.startsWith('PUT')), isEmpty);
+      expect([for (final b in await repo.watchAllBooks().first) b.id], ['b1']);
+    });
+
+    test('removed from the server, it stays on this device and can go back',
+        () async {
+      await seed();
+      final gone = {
+        'loan': ['l1', 'someone-elses'],
+        'annotation': ['a1'],
+      };
+      final client = _fake([],
+          deletions: gone,
+          on: (r) async => r.url.path.startsWith('/api/mine/')
+              ? http.Response('{"deleted":1}', 200)
+              : null);
+      await forgetOnServer(repo, client, 'loans');
+      await forgetOnServer(repo, client, 'annotations');
+
+      final log = <String>[];
+      await SyncService(repo).sync(_fake(log, deletions: gone));
+      expect(await db.select(db.loans).get(), hasLength(1));
+      expect(await db.select(db.annotations).get(), hasLength(1));
+      expect(log, containsAll(['PUT /api/loans/l1', 'PUT /api/annotations/a1']),
+          reason: 'switched on again, it is sent again');
+    });
+
+    test('a loan deleted elsewhere still goes from here', () async {
+      await seed();
+      await SyncService(repo).pull(_fake([], deletions: {
+        'loan': ['l1'],
+      }));
+      expect(await db.select(db.loans).get(), isEmpty);
     });
   });
 }

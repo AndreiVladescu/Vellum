@@ -9,6 +9,7 @@ import 'package:vellum/data/database.dart';
 import 'package:vellum/data/library_repository.dart';
 import 'package:vellum/server/auto_pusher.dart';
 import 'package:vellum/server/server_client.dart';
+import 'package:vellum/server/sync_scope.dart';
 import 'package:vellum/server/sync_service.dart';
 
 Future<LibraryRepository> _repo(Directory dir) async =>
@@ -23,9 +24,13 @@ class _CountingSync extends SyncService {
   var pushRuns = 0;
 
   @override
-  Future<SyncReport> push(VellumServerClient client, {SyncProgress? onProgress}) {
+  Future<SyncReport> push(
+    VellumServerClient client, {
+    SyncProgress? onProgress,
+    SyncScope scope = SyncScope.everything,
+  }) {
     pushRuns++;
-    return super.push(client, onProgress: onProgress);
+    return super.push(client, onProgress: onProgress, scope: scope);
   }
 }
 

@@ -5,6 +5,7 @@ import '../l10n/gen/app_localizations.dart';
 import '../settings/app_settings.dart';
 import '../snack_bars.dart';
 import 'connection_store.dart';
+import 'forget_on_server.dart';
 import 'sync_scope.dart';
 
 /// Choosing what a sync carries (next features #8).
@@ -37,9 +38,12 @@ class SyncScopePage extends StatefulWidget {
 class _SyncScopePageState extends State<SyncScopePage> {
   late SyncScope _scope = widget.settings.syncScope;
 
-  Future<void> _set(SyncScope next) async {
+  Future<void> _set(SyncScope next, {bool turnedOn = false}) async {
     setState(() => _scope = next);
     await widget.settings.setSyncScope(next);
+    // Whatever changed while it was off is behind the last sync's clock, so the
+    // next one has to look at everything again.
+    if (turnedOn) await widget.connection.clearAllSyncCursors();
   }
 
   /// Turning a switch off stops the resource syncing from now on — it says
@@ -77,7 +81,7 @@ class _SyncScopePageState extends State<SyncScopePage> {
     );
     if (go != true) return;
     try {
-      final removed = await client.forgetMine(resource);
+      final removed = await forgetOnServer(widget.repository, client, resource);
       messenger.showSnackBar(appSnackBar(
         content: Text(l10n.syncScopeRemoved(removed)),
       ));
@@ -95,7 +99,7 @@ class _SyncScopePageState extends State<SyncScopePage> {
     required String resource,
     required String label,
   }) async {
-    await _set(next);
+    await _set(next, turnedOn: value);
     if (!value && mounted) await _offerToForget(resource, label);
   }
 
@@ -122,7 +126,7 @@ class _SyncScopePageState extends State<SyncScopePage> {
             title: l10n.syncScopeBooksTitle,
             subtitle: l10n.syncScopeBooksNote,
             value: _scope.books,
-            onChanged: (v) => _set(_scope.copyWith(books: v)),
+            onChanged: (v) => _set(_scope.copyWith(books: v), turnedOn: v),
           ),
           _row(
             title: l10n.syncScopeCopiesTitle,

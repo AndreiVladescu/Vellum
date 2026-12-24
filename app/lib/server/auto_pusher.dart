@@ -2,6 +2,7 @@ import 'dart:async';
 
 import '../data/library_repository.dart';
 import 'server_client.dart';
+import 'sync_scope.dart';
 import 'sync_service.dart';
 
 /// Pushes dirty books to the server in the background, shortly after edits
@@ -14,6 +15,7 @@ class AutoPusher {
     required this.sync,
     required this.client,
     required this.enabled,
+    this.scope,
     this.debounce = const Duration(seconds: 60),
   });
 
@@ -25,6 +27,10 @@ class AutoPusher {
 
   /// Whether background auto-push is switched on (a user preference).
   final bool Function() enabled;
+
+  /// Which resources may go, asked each time so a switch flipped since counts.
+  /// Null sends everything.
+  final SyncScope Function()? scope;
 
   final Duration debounce;
 
@@ -49,7 +55,7 @@ class AutoPusher {
     final c = client();
     if (c == null || sync.isRunning) return;
     try {
-      await sync.push(c);
+      await sync.push(c, scope: scope?.call() ?? SyncScope.everything);
     } catch (_) {
       // Offline, rejected, or a concurrent sync — needsPush keeps it queued.
     }

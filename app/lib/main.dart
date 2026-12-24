@@ -316,6 +316,7 @@ class _LibraryPageState extends State<LibraryPage> {
     sync: _sync,
     client: () => widget.connection.client,
     enabled: () => widget.settings.autoPush,
+    scope: () => widget.settings.syncScope,
   );
 
   /// Live change hints from the server (plan 5 #8). Only ever *triggers* the
@@ -406,6 +407,7 @@ class _LibraryPageState extends State<LibraryPage> {
         client,
         cursor: widget.connection.syncCursor,
         onCursor: widget.connection.setSyncCursor,
+        scope: widget.settings.syncScope,
       );
     } catch (_) {
       // Offline or racing another sync — the next launch or manual sync covers

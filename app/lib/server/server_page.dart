@@ -588,6 +588,7 @@ class _ServerPageState extends State<ServerPage> {
       cursor: widget.connection.syncCursor,
       onCursor: widget.connection.setSyncCursor,
       onProgress: _onProgress,
+      scope: widget.settings.syncScope,
       bringBack: widget.settings.libraryCleared,
     );
     await widget.settings.setLibraryCleared(false);
@@ -597,7 +598,11 @@ class _ServerPageState extends State<ServerPage> {
   Future<void> _push() => _run(() async {
     final client = widget.connection.client;
     if (client == null) return;
-    final report = await _sync.push(client, onProgress: _onProgress);
+    final report = await _sync.push(
+      client,
+      onProgress: _onProgress,
+      scope: widget.settings.syncScope,
+    );
     _showReport(false, report.pushed, report);
   });
 

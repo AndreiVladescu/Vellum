@@ -189,6 +189,7 @@ class SyncService {
     String? cursor,
     void Function(String serverNow)? onCursor,
     SyncProgress? onProgress,
+    SyncScope scope = SyncScope.everything,
     bool bringBack = false,
   }) async {
     if (_running) {
@@ -201,6 +202,7 @@ class SyncService {
         cursor: cursor,
         onCursor: onCursor,
         onProgress: onProgress,
+        scope: scope,
         bringBack: bringBack,
       );
     } finally {
@@ -258,8 +260,10 @@ class SyncService {
     final issues = <SyncIssue>[];
     final requests = _PullRequests(client, bringBack ? null : cursor)
       ..sendAll(scope, profile: profile != null);
+    // Asked for even with books switched off: the answer carries the server's
+    // clock, which every other resource's delta needs.
     final listed = await requests.books;
-    final books = listed.books;
+    final books = scope.books ? listed.books : const <ServerBook>[];
     // Only once the server has answered: a sync that cannot reach it must
     // leave the cleared library where the user put it.
     if (bringBack) await repository.trash.restoreCleared();
@@ -267,7 +271,7 @@ class SyncService {
     // Apply the server's deletions locally. The server already knows, so pass
     // recordTombstone: false — otherwise we'd re-push this delete forever.
     var deletedLocally = 0;
-    for (final id in await requests.bookDeletions) {
+    for (final id in scope.books ? await requests.bookDeletions : const <String>[]) {
       final row = await (db.select(
         db.books,
       )..where((b) => b.id.equals(id))).getSingleOrNull();
@@ -859,7 +863,10 @@ class SyncService {
       final row = await (db.select(
         db.physicalCopies,
       )..where((c) => c.id.equals(id))).getSingleOrNull();
-      if (row == null) continue;
+      // Changed here since, or taken off the server from here ("Remove from
+      // server" in What syncs): either way this device's row is to be sent, not
+      // thrown away. The same goes for loans, photos and highlights below.
+      if (row == null || row.needsPush) continue;
       try {
         await repository.deletePhysicalCopy(id, recordTombstone: false);
         deletedLocally++;
@@ -963,7 +970,7 @@ class SyncService {
       final row = await (db.select(
         db.loans,
       )..where((l) => l.id.equals(id))).getSingleOrNull();
-      if (row == null) continue;
+      if (row == null || row.needsPush) continue;
       try {
         // Raw delete, not a service method: there is no deleteLoan, and this
         // must not record a tombstone (the server already knows) — same
@@ -1078,13 +1085,14 @@ class SyncService {
   Future<SyncReport> push(
     VellumServerClient client, {
     SyncProgress? onProgress,
+    SyncScope scope = SyncScope.everything,
   }) async {
     if (_running) {
       throw StateError('a sync is already in progress');
     }
     _running = true;
     try {
-      return await _push(client, onProgress: onProgress);
+      return await _push(client, onProgress: onProgress, scope: scope);
     } finally {
       _running = false;
     }
@@ -1103,9 +1111,12 @@ class SyncService {
     // a shared book locally is a local-only act — it will legitimately return
     // on the next pull).
     var deletedRemotely = 0;
-    for (final d in await (db.select(
-      db.localDeletions,
-    )..where((d) => d.kind.equals('book'))).get()) {
+    final deletions = scope.books
+        ? await (db.select(
+            db.localDeletions,
+          )..where((d) => d.kind.equals('book'))).get()
+        : const <LocalDeletion>[];
+    for (final d in deletions) {
       try {
         await client.deleteBook(d.bookId);
       } on ServerException {
@@ -1131,14 +1142,15 @@ class SyncService {
     // before stays on the server — stopping the traffic is not the same as
     // recalling what already went, and taking it back would remove it from
     // everyone the library is shared with.
-    final books =
-        await (db.select(db.books)..where(
-              (b) =>
-                  b.needsPush.equals(true) &
-                  b.deletedAt.isNull() &
-                  b.syncExcluded.equals(false),
-            ))
-            .get();
+    final books = !scope.books
+        ? const <Book>[]
+        : await (db.select(db.books)..where(
+                (b) =>
+                    b.needsPush.equals(true) &
+                    b.deletedAt.isNull() &
+                    b.syncExcluded.equals(false),
+              ))
+              .get();
 
     // Which files the server already has, so they aren't uploaded again. Only
     // books with local files need asking (performance round #5). A few ask
@@ -1347,7 +1359,7 @@ class SyncService {
       for (final id in await requests.copyPhotoDeletions) {
         final rows = await (db.select(
           db.copyPhotos,
-        )..where((ph) => ph.id.equals(id))).get();
+        )..where((ph) => ph.id.equals(id) & ph.needsPush.equals(false))).get();
         for (final row in rows) {
           final file = File(p.join(_dataDir.path, row.path));
           if (file.existsSync()) {
@@ -1361,7 +1373,7 @@ class SyncService {
         }
         deletedLocally += await (db.delete(
           db.copyPhotos,
-        )..where((ph) => ph.id.equals(id))).go();
+        )..where((ph) => ph.id.equals(id) & ph.needsPush.equals(false))).go();
       }
 
       final known = {
@@ -1650,7 +1662,9 @@ class SyncService {
         for (final tombstone in deletions.entries) {
           final removed = await (db.delete(
             db.annotations,
-          )..where((a) => a.id.equals(tombstone.id))).go();
+          )..where(
+                (a) => a.id.equals(tombstone.id) & a.needsPush.equals(false),
+              )).go();
           if (removed > 0) pulled++;
         }
 
@@ -2554,8 +2568,7 @@ class _PullRequests {
   void sendAll(SyncScope scope, {required bool profile}) {
     final _ = <Future<Object?>>[
       books,
-      bookDeletions,
-      if (scope.books) ...[shelves, shelfDeletions, statuses],
+      if (scope.books) ...[bookDeletions, shelves, shelfDeletions, statuses],
       if (scope.copies) ...[copies, copyDeletions],
       if (scope.loans) ...[loans, loanDeletions],
       if (scope.copyPhotos) ...[copyPhotos, copyPhotoDeletions],

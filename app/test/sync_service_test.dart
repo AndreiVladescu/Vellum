@@ -1310,7 +1310,11 @@ void main() {
     await db.into(db.books).insert(BooksCompanion.insert(id: 'b1', title: 'b1'));
     await db
         .into(db.physicalCopies)
-        .insert(PhysicalCopiesCompanion.insert(id: 'c1', bookId: 'b1'));
+        .insert(PhysicalCopiesCompanion.insert(
+            id: 'c1',
+            bookId: 'b1',
+            needsPush: const Value(false), // the server had it, to delete it
+          ));
     final client = _client(_server(books: const [], copyDeletions: ['c1']));
 
     final report = await SyncService(repo).pull(client);
