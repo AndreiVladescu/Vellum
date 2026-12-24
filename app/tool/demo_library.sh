@@ -8,6 +8,11 @@
 #   tool/demo_library.sh --download-only # just fill the cache
 #   tool/demo_library.sh --run           # build, then open the app on it
 #
+# The first run takes about a quarter of an hour: the site no longer hands its EPUBs to
+# scripts, so each book is cloned from Standard Ebooks' GitHub repositories and
+# built with their own tool. Needs git, jq, unzip and python3 (with venv).
+# DEMO_JOBS (default 2) is how many books are built at once, about 0.5 GB each.
+#
 # WHAT IT MAKES
 #
 #   About eighty Standard Ebooks EPUBs (series, genres, descriptions), three
@@ -20,7 +25,8 @@
 # WHERE THINGS GO — all outside the repository:
 #
 #   $VELLUM_DEMO_HOME (default ~/.cache/vellum-demo)
-#     sources/            downloads, kept between runs (the cache)
+#     sources/            books and audio, kept between runs (the cache)
+#     tools/              the Standard Ebooks build tool
 #     data/               XDG_DATA_HOME for the app: data/app.vellum.Vellum/…
 #     config/             XDG_CONFIG_HOME
 #
@@ -29,7 +35,7 @@
 #
 # LICENCES
 #
-# Only standardebooks.org (CC0 productions of public-domain texts) and
+# Only github.com/standardebooks (CC0 productions of public-domain texts) and
 # librivox.org / archive.org (public-domain recordings) are downloaded from.
 # The manifest records each file's URL and licence; it is the list to cite.
 #
@@ -90,15 +96,20 @@ fetch() { # url dest
 }
 
 say "sources ($SOURCES)"
+missing=()
 while IFS=$'\t' read -r file url; do
-  fetch "$url" "$SOURCES/epub/$file"
-  # An EPUB is a zip; an HTML error page that slipped through is not.
-  if ! unzip -tqq "$SOURCES/epub/$file" > /dev/null 2>&1; then
-    echo "  $file is not a valid EPUB; deleting it — rerun to fetch it again" >&2
-    rm -f "$SOURCES/epub/$file"
-    exit 1
-  fi
+  [ -s "$SOURCES/epub/$file" ] || missing+=("$url" "$file")
 done < <(jq -r '.books[] | [.file, .url] | @tsv' "$MANIFEST")
+if [ ${#missing[@]} -gt 0 ]; then
+  if [ ! -x "$DEMO_HOME/tools/bin/se" ]; then
+    echo "  installing the Standard Ebooks build tool"
+    python3 -m venv "$DEMO_HOME/tools"
+    "$DEMO_HOME/tools/bin/pip" -q install 'standardebooks==4.1.0'
+  fi
+  mkdir -p "$SOURCES/epub"
+  printf '%s\0' "${missing[@]}" | xargs -0 -n 2 -P "${DEMO_JOBS:-2}" \
+    "$APP_DIR/tool/demo_library/build_book.sh" "$DEMO_HOME/tools/bin" "$SOURCES/epub"
+fi
 while IFS=$'\t' read -r id file url; do
   fetch "$url" "$SOURCES/audio/$id/$file"
 done < <(jq -r '.audio[] | .id as $id | .files[] | [$id, .file, .url] | @tsv' "$MANIFEST")
