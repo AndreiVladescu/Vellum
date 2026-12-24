@@ -275,7 +275,7 @@ MIGRATED=(
   lib/stats/session_recorder.dart
   lib/stats/stats_queries.dart
   lib/widgets/adaptive.dart
-  lib/widgets/bottom_bar.dart
+  lib/widgets/page_bar.dart
   lib/widgets/page_insets.dart
   lib/wishlist/wishlist_page.dart
 )

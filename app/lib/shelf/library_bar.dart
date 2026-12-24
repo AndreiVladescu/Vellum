@@ -6,10 +6,9 @@ import '../l10n/gen/app_localizations.dart';
 import '../l10n/labels.dart';
 import '../settings/shelf_group_by.dart';
 import '../settings/shelf_sort.dart';
-import '../widgets/bottom_bar.dart';
-import '../widgets/page_insets.dart';
+import '../widgets/page_bar.dart';
 
-/// The main screen's one bar: everything that isn't a book.
+/// The main screen's one bar, along the top: everything that isn't a book.
 ///
 /// One row where there is room and two where there isn't (a phone, a narrow
 /// window). The words shrink to icons before anything is dropped, and nothing
@@ -17,6 +16,7 @@ import '../widgets/page_insets.dart';
 class LibraryBar extends StatelessWidget {
   const LibraryBar({
     super.key,
+    required this.onMenu,
     required this.tab,
     required this.onTab,
     required this.shelves,
@@ -49,6 +49,10 @@ class LibraryBar extends StatelessWidget {
     required this.onAdd,
     required this.onNewLibrary,
   });
+
+  /// Shows the menu. Null while it is already standing beside the shelf, which
+  /// has its own button to hide it.
+  final VoidCallback? onMenu;
 
   /// 0 the shelf, 1 the physical libraries.
   final int tab;
@@ -101,50 +105,27 @@ class LibraryBar extends StatelessWidget {
 
   static const _rowHeight = 52.0;
 
-  /// The window's width in units of normal-sized text: at twice the text size
-  /// a window holds half as many words.
-  static double _room(BuildContext context) =>
-      MediaQuery.sizeOf(context).width /
+  /// The bar's width ([width], or all there is) in units of normal-sized text:
+  /// at twice the text size it holds half as many words.
+  static double _room(BuildContext context, [double? width]) =>
+      (width ?? MediaQuery.sizeOf(context).width) /
       (MediaQuery.textScalerOf(context).scale(100) / 100);
 
-  static bool _oneRow(BuildContext context) => _room(context) >= 1120;
+  static bool _oneRow(BuildContext context, [double? width]) =>
+      _room(context, width) >= 1120;
 
-  /// The bar's height at rest, for sizing what is above it.
-  static double heightFor(BuildContext context) =>
-      _oneRow(context) ? BottomBar.height : 2 * _rowHeight;
+  /// The height of a bar [width] wide, for sizing what is below it.
+  static double heightFor(BuildContext context, {required double width}) =>
+      _oneRow(context, width) ? PageBar.height : 2 * _rowHeight;
 
   @override
-  Widget build(BuildContext context) {
-    if (tab != 0) return BottomBarSurface(child: _sectionsRow(context));
-    if (_oneRow(context)) {
-      return BottomBarSurface(
-        child: _oneRowBar(context, words: _room(context) >= 1640),
+  Widget build(BuildContext context) => PageBarSurface(
+        child: tab != 0
+            ? _sectionsRow(context)
+            : _oneRow(context)
+                ? _oneRowBar(context, words: _room(context) >= 1640)
+                : _twoRows(context),
       );
-    }
-    // The keyboard covers the bottom of the window, and Scaffold doesn't lift
-    // its bottom bar above it, so the bar makes room itself. The section
-    // buttons step aside meanwhile: there is little enough screen left.
-    final keyboard = keyboardInset(context);
-    return BottomBarSurface(
-      child: Padding(
-        padding: EdgeInsets.only(bottom: keyboard),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ConstrainedBox(
-              constraints: const BoxConstraints(minHeight: _rowHeight),
-              child: searchOpen ? _searchRow(context) : _filtersRow(context),
-            ),
-            if (keyboard == 0)
-              ConstrainedBox(
-                constraints: const BoxConstraints(minHeight: _rowHeight),
-                child: _sectionsRow(context),
-              ),
-          ],
-        ),
-      ),
-    );
-  }
 
   // ---- One row -------------------------------------------------------------
 
@@ -152,8 +133,7 @@ class LibraryBar extends StatelessWidget {
     final l10n = L10n.of(context);
     return Row(
       children: [
-        _menuButton(),
-        const BarSeparator(),
+        if (onMenu != null) ...[_menuButton(context), const BarSeparator()],
         ..._sections(l10n),
         const BarSeparator(),
         _shelfMenu(l10n),
@@ -199,6 +179,20 @@ class LibraryBar extends StatelessWidget {
   }
 
   // ---- Two rows ------------------------------------------------------------
+
+  Widget _twoRows(BuildContext context) => Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (final row in [
+            _sectionsRow(context),
+            searchOpen ? _searchRow(context) : _filtersRow(context),
+          ])
+            ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: _rowHeight),
+              child: row,
+            ),
+        ],
+      );
 
   Widget _filtersRow(BuildContext context) {
     final l10n = L10n.of(context);
@@ -247,7 +241,12 @@ class LibraryBar extends StatelessWidget {
           // Scrolls rather than overflowing at the largest text sizes.
           child: SingleChildScrollView(
             scrollDirection: Axis.horizontal,
-            child: Row(children: [_menuButton(), ..._sections(l10n)]),
+            child: Row(
+              children: [
+                if (onMenu != null) _menuButton(context),
+                ..._sections(l10n),
+              ],
+            ),
           ),
         ),
         if (tab == 0) ...[
@@ -276,14 +275,11 @@ class LibraryBar extends StatelessWidget {
 
   // ---- The parts -----------------------------------------------------------
 
-  Widget _menuButton() => Builder(
-        // Its own context, below the Scaffold whose drawer it opens.
-        builder: (context) => BarAction(
-          icon: Icons.menu,
-          label: MaterialLocalizations.of(context).openAppDrawerTooltip,
-          compact: true,
-          onPressed: () => Scaffold.of(context).openDrawer(),
-        ),
+  Widget _menuButton(BuildContext context) => BarAction(
+        icon: Icons.menu,
+        label: MaterialLocalizations.of(context).openAppDrawerTooltip,
+        compact: true,
+        onPressed: onMenu,
       );
 
   List<Widget> _sections(L10n l10n) => [
@@ -468,7 +464,7 @@ class LibraryBar extends StatelessWidget {
       );
 }
 
-/// A button on the bar that opens a menu above it.
+/// A button on the bar that opens a menu below it.
 class _BarMenu extends StatelessWidget {
   const _BarMenu({
     required this.icon,
@@ -489,7 +485,6 @@ class _BarMenu extends StatelessWidget {
   @override
   Widget build(BuildContext context) => MenuAnchor(
         menuChildren: items,
-        // MenuAnchor opens upwards by itself when there is no room below.
         builder: (context, controller, _) => ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 220),
           child: BarAction(

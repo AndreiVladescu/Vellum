@@ -6,7 +6,7 @@ import '../data/database.dart';
 import '../data/library_repository.dart';
 import '../l10n/gen/app_localizations.dart';
 import '../widgets/adaptive.dart';
-import '../widgets/bottom_bar.dart';
+import '../widgets/page_bar.dart';
 import 'read_button.dart';
 
 /// One thing to do with a book, as it is shown on the bar or under More.
@@ -86,7 +86,7 @@ class BookActionsBar extends StatelessWidget {
         ),
       ];
 
-  Widget _phone(BuildContext context) => BottomBar(
+  Widget _phone(BuildContext context) => PageBar(
         trailing: [
           _MoreMenu(actions: [...others, ...more, trash]),
         ],
@@ -102,7 +102,7 @@ class BookActionsBar extends StatelessWidget {
     final menu = [
       if (more.isNotEmpty) _MoreMenu(actions: more, compact: !named),
     ];
-    return BottomBar(
+    return PageBar(
       trailing: [
         // Among the others when all of them are in sight; pinned when the
         // rest might have to scroll.
@@ -166,7 +166,7 @@ class BookActionsBar extends StatelessWidget {
   }
 }
 
-/// The More button and its menu, which opens above the bar.
+/// The More button and its menu.
 class _MoreMenu extends StatelessWidget {
   const _MoreMenu({required this.actions, this.compact = true});
 

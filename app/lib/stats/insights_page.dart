@@ -20,7 +20,7 @@ import '../settings/app_settings.dart';
 import '../l10n/formats.dart';
 import '../l10n/gen/app_localizations.dart';
 import '../widgets/adaptive.dart';
-import '../widgets/bottom_bar.dart';
+import '../widgets/page_bar.dart';
 
 /// Reading insights (plan 5 #19, plan 6 refresh).
 ///
@@ -156,26 +156,28 @@ class _InsightsPageState extends State<InsightsPage> {
               (_listening ??
                   (fetched.sessions.isEmpty && fetched.listening.isNotEmpty));
           return Scaffold(
-            body: SafeArea(
-              bottom: false,
-              child: loaded == null
-                  ? const Center(child: CircularProgressIndicator())
-                  : LayoutBuilder(builder: (context, constraints) {
-                      return _page(
-                        context,
-                        loaded.input,
-                        loaded.byRange[_range]!,
-                        width: constraints.maxWidth,
-                        empty: empty,
-                        listening: listening,
-                      );
-                    }),
-            ),
-            bottomNavigationBar: _bar(
-              context,
-              hasData: fetched != null && !empty,
-              hasListening: fetched?.listening.isNotEmpty ?? false,
-              listening: listening,
+            body: PageWithBar(
+              bar: _bar(
+                context,
+                hasData: fetched != null && !empty,
+                hasListening: fetched?.listening.isNotEmpty ?? false,
+                listening: listening,
+              ),
+              body: SafeArea(
+                bottom: false,
+                child: loaded == null
+                    ? const Center(child: CircularProgressIndicator())
+                    : LayoutBuilder(builder: (context, constraints) {
+                        return _page(
+                          context,
+                          loaded.input,
+                          loaded.byRange[_range]!,
+                          width: constraints.maxWidth,
+                          empty: empty,
+                          listening: listening,
+                        );
+                      }),
+              ),
             ),
           );
         },
@@ -183,7 +185,7 @@ class _InsightsPageState extends State<InsightsPage> {
     );
   }
 
-  /// The page above the bar: the title, then bands split by hairlines.
+  /// The page under the bar: the title, then bands split by hairlines.
   Widget _page(
     BuildContext context,
     InsightsInput fetched,
@@ -879,7 +881,7 @@ class _InsightsPageState extends State<InsightsPage> {
       }
       final inline = !narrow && needed <= constraints.maxWidth;
 
-      return BottomBar(
+      return PageBar(
         trailing: [
           if (inline)
             for (final action in actions)

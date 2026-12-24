@@ -5,8 +5,8 @@ import 'package:material_ui/material_ui.dart';
 import 'page_insets.dart';
 
 /// The width from which a page has room for columns side by side (Material's
-/// "expanded" size): a book's page, the insights and Preferences. The main
-/// screen has its own rule, because its bar needs more (`LibraryBar`).
+/// "expanded" size): a book's page, the insights and Preferences, and the shelf
+/// with the menu beside it.
 const double wideFrom = 840;
 
 /// How wide a list or settings page grows before it stops and centres itself.

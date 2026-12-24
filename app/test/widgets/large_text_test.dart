@@ -169,7 +169,8 @@ void main() {
           // The bar's words must fit inside it rather than being clipped.
           final bar = tester.getRect(find.byType(LibraryBar));
           for (final label in [l10n.shelfAllBooks, l10n.shelfTab]) {
-            final word = tester.getRect(find.text(label).last);
+            final word = tester.getRect(find.descendant(
+                of: find.byType(LibraryBar), matching: find.text(label)));
             expect(word.top, greaterThanOrEqualTo(bar.top), reason: label);
             expect(word.bottom, lessThanOrEqualTo(bar.bottom), reason: label);
           }

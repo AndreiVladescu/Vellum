@@ -34,8 +34,3 @@ EdgeInsets pageInsets(BuildContext context, EdgeInsets base) =>
 /// twice and leave a gap above the keyboard.
 double sheetBottomInset(BuildContext context) =>
     MediaQuery.viewInsetsOf(context).bottom + MediaQuery.paddingOf(context).bottom;
-
-/// The keyboard's height alone, for a bar that already keeps clear of the
-/// system's bottom bar with a `SafeArea`. A sheet wants [sheetBottomInset].
-double keyboardInset(BuildContext context) =>
-    MediaQuery.viewInsetsOf(context).bottom;

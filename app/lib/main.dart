@@ -58,8 +58,10 @@ import 'shelf/shelf_grouping.dart';
 import 'shelf/shelf_view.dart';
 import 'shortcuts.dart';
 import 'snack_bars.dart';
-import 'widgets/bottom_bar.dart';
+import 'widgets/adaptive.dart';
+import 'widgets/page_bar.dart';
 import 'audio/now_playing_bar.dart';
+import 'audio/playback_host.dart';
 import 'audio/player_page.dart';
 import 'wishlist/wishlist_page.dart';
 import 'data/shelf_service.dart';
@@ -296,6 +298,8 @@ class _LibraryPageState extends State<LibraryPage> {
 
   /// Focus for the search box, so Ctrl+F can put the cursor in it (plan 5 #26).
   final _searchFocus = FocusNode();
+
+  final _scaffoldKey = GlobalKey<ScaffoldState>();
 
   /// Whether a phone's search field is showing in place of the filters.
   bool _searchOpen = false;
@@ -999,13 +1003,13 @@ class _LibraryPageState extends State<LibraryPage> {
 
   /// The contextual bar shown while books are ticked (next features #4).
   ///
-  /// Replaces the bar rather than sitting above it: the actions here all
+  /// Replaces the bar rather than sitting beside it: the actions here all
   /// operate on the selection, and leaving the search visible would invite a
   /// filter change that silently alters what "the selection" means.
-  Widget _selectionBar() {
+  Widget _selectionBar(BuildContext context) {
     final l10n = L10n.of(context);
     final compact = MediaQuery.sizeOf(context).width < 600;
-    return BottomBar(
+    return PageBar(
       trailing: [
         BarAction(
           icon: Icons.playlist_add,
@@ -1226,13 +1230,6 @@ class _LibraryPageState extends State<LibraryPage> {
     );
   }
 
-  /// [nav] under the now-playing strip. The strip insets nothing itself here:
-  /// the navigation bar below it already keeps clear of the system bar.
-  Widget _withNowPlaying(Widget nav) => Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [NowPlayingBar(), nav],
-      );
-
   /// Rebuilds so `PopScope` sees the current focus. Guarded on `mounted`
   /// because unfocusing during a pop can fire this after the state is gone.
   void _onSearchFocusChanged() {
@@ -1263,42 +1260,97 @@ class _LibraryPageState extends State<LibraryPage> {
     });
   }
 
-  /// The shell: the shelf fills the window, and everything that isn't a book is
-  /// on the bar below it. One layout at every width, phone or desktop.
-  Widget _scaffold(BuildContext context) {
-    return Scaffold(
-      drawer: AppDrawer(
+  /// A menu standing beside the shelf needs a window with room for both; a
+  /// narrower one opens it over the shelf.
+  bool _canDockMenu(BuildContext context) =>
+      MediaQuery.sizeOf(context).width >= wideFrom;
+
+  bool _menuDocked(BuildContext context) =>
+      _canDockMenu(context) && widget.settings.menuShown;
+
+  /// The width left for the bar and the shelf.
+  double _contentWidth(BuildContext context) =>
+      MediaQuery.sizeOf(context).width -
+      (_menuDocked(context) ? AppDrawer.dockedWidth : 0);
+
+  void _showMenu() {
+    if (_canDockMenu(context)) {
+      widget.settings.setMenuShown(true);
+    } else {
+      _scaffoldKey.currentState?.openDrawer();
+    }
+  }
+
+  AppDrawer _menu({required bool docked}) => AppDrawer(
         profile: widget.profile,
         settings: widget.settings,
         connection: widget.connection,
         repository: widget.repository,
         sync: _sync,
-      ),
-      appBar: _tab == 0
-          ? null
-          : AppBar(
-              // The menu button is on the bar.
-              automaticallyImplyLeading: false,
-              title: Text(L10n.of(context).physicalLibraries),
+        onHide: docked ? () => widget.settings.setMenuShown(false) : null,
+        onShelf: _tab == 0 ? null : () => _goToTab(0),
+      );
+
+  /// The shell: one bar along the top, the shelf filling the rest, and the menu
+  /// beside them if it is asked to stay.
+  Widget _scaffold(BuildContext context) => ListenableBuilder(
+        // The menu's setting, and whether anything is playing.
+        listenable: Listenable.merge([widget.settings, PlaybackHost.instance]),
+        builder: (context, _) {
+          final media = MediaQuery.of(context);
+          final docked = _menuDocked(context);
+          return Scaffold(
+            key: _scaffoldKey,
+            drawer: _canDockMenu(context) ? null : _menu(docked: false),
+            body: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (docked)
+                  SizedBox(
+                    width: AppDrawer.dockedWidth,
+                    child: _menu(docked: true),
+                  ),
+                Expanded(
+                  // Keyed so the shelf keeps its place when the menu comes
+                  // and goes.
+                  key: const ValueKey('content'),
+                  // What is in here goes by the width it really has.
+                  child: MediaQuery(
+                    data: media
+                        .copyWith(
+                          size: Size(_contentWidth(context), media.size.height),
+                        )
+                        .removePadding(removeLeft: docked),
+                    child: Builder(builder: _content),
+                  ),
+                ),
+              ],
             ),
-      body: IndexedStack(
-        index: _tab,
-        children: [
-          _shelfTab(context),
-          PhysicalLibrariesTab(
-            repository: repository,
-            settings: widget.settings,
-            connection: widget.connection,
-          ),
-        ],
-      ),
-      // The now-playing strip (v1.5.1) is part of the bottom bar so it never
-      // hides the shelf.
-      bottomNavigationBar: _withNowPlaying(
-        _tab == 0 && _selection.isNotEmpty ? _selectionBar() : _bar(),
-      ),
-    );
-  }
+            // The now-playing strip (v1.5.1). Only there while something is
+            // loaded: a Scaffold with a bottom bar, even an empty one, tells
+            // the body it need not keep clear of the system's.
+            bottomNavigationBar:
+                PlaybackHost.instance.player == null ? null : NowPlayingBar(),
+          );
+        },
+      );
+
+  Widget _content(BuildContext context) => PageWithBar(
+        bar: _tab == 0 && _selection.isNotEmpty
+            ? _selectionBar(context)
+            : _bar(),
+        body: IndexedStack(
+          index: _tab,
+          children: [
+            _shelfTab(context),
+            PhysicalLibrariesTab(
+              repository: repository,
+              settings: widget.settings,
+              connection: widget.connection,
+            ),
+          ],
+        ),
+      );
 
   Widget _bar() => ListenableBuilder(
         listenable: widget.settings,
@@ -1342,6 +1394,7 @@ class _LibraryPageState extends State<LibraryPage> {
     final l10n = L10n.of(context);
     final settings = widget.settings;
     return LibraryBar(
+      onMenu: _menuDocked(context) ? null : _showMenu,
       tab: _tab,
       onTab: _goToTab,
       shelves: shelves,
@@ -1410,9 +1463,8 @@ class _LibraryPageState extends State<LibraryPage> {
         // shelf); everything else — filtering, sorting, and the
         // authors/genres each book needs — is one further stream, done in
         // SQL rather than re-run in Dart on every rebuild (plan 5 §A1).
-        // Below the status bar: there is no app bar to keep clear of it.
+        // The bar above has kept clear of the status bar already.
         child: SafeArea(
-          bottom: false,
           child: StreamBuilder<List<Shelf>>(
           stream: _shelves,
           builder: (context, shelvesSnap) {
@@ -1538,7 +1590,7 @@ class _LibraryPageState extends State<LibraryPage> {
   double _shelfHeight(BuildContext context) =>
       MediaQuery.sizeOf(context).height -
       MediaQuery.viewPaddingOf(context).vertical -
-      LibraryBar.heightFor(context);
+      LibraryBar.heightFor(context, width: _contentWidth(context));
 
   Widget _shelfBody(LibraryView view, Shelf? shelf) {
     final onCustomShelf = shelf != null;

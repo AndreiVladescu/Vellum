@@ -15,7 +15,7 @@ import '../l10n/gen/app_localizations.dart';
 /// another app" beside it. Opens the PDF reader when the book has a PDF, else
 /// the EPUB reader.
 ///
-/// The label is one word, for the bottom bar; where the reader is in the book,
+/// The label is one word, for the bar; where the reader is in the book,
 /// or why there is nothing to open, is the tooltip.
 class ReadButton extends StatelessWidget {
   const ReadButton({super.key, required this.book, required this.repository});
@@ -168,7 +168,7 @@ class ReadButton extends StatelessWidget {
     ));
   }
 
-  /// What the button says; the bottom bar measures it to see what fits.
+  /// What the button says; the bar measures it to see what fits.
   static String labelFor(Book book, L10n l10n) =>
       _underWay(book) ? l10n.readResume : l10n.readRead;
 

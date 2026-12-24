@@ -23,6 +23,8 @@ import '../settings/appearance.dart';
 import '../settings/wallpaper.dart';
 import '../snack_bars.dart';
 import '../widgets/adaptive.dart';
+import '../widgets/page_bar.dart';
+import '../widgets/page_insets.dart';
 import 'annotations_section.dart';
 import 'book_actions_bar.dart';
 import 'book_heading.dart';
@@ -587,7 +589,6 @@ class _BookDetailBodyState extends State<_BookDetailBody> {
         // as on a phone.
         data: theme.copyWith(visualDensity: VisualDensity.standard),
         child: Scaffold(
-          bottomNavigationBar: _bar(L10n.of(context)),
           body: DropTarget(
             onDragEntered: (_) => setState(() => _dragging = true),
             onDragExited: (_) => setState(() => _dragging = false),
@@ -602,7 +603,10 @@ class _BookDetailBodyState extends State<_BookDetailBody> {
                       color: scheme.primary.withValues(alpha: 0.06),
                     )
                   : null,
-              child: _content(),
+              child: PageWithBar(
+                bar: _bar(L10n.of(context)),
+                body: _content(),
+              ),
             ),
           ),
         ),
@@ -616,56 +620,52 @@ class _BookDetailBodyState extends State<_BookDetailBody> {
     stream: _sittings,
     builder: (context, sittings) => StreamBuilder<List<Annotation>>(
       stream: _annotations,
-      builder: (context, annotations) => SafeArea(
-        // Only the top: the wall and the board run to the side edges, and
-        // [_sidePadding] keeps their contents clear of a camera notch.
-        left: false,
-        right: false,
-        bottom: false,
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            final width = constraints.maxWidth;
-            final sections = _Sections(
-              // Twice the text size needs twice the room to stay in columns.
-              columns: width / _textScale >= _fourColumnsFrom
-                  ? 4
-                  : width >= wideFrom
-                      ? 2
-                      : 1,
-              textScale: _textScale,
-              library: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  DigitalFormatsSection(book: book, repository: repository),
-                  const SizedBox(height: 8),
-                  PhysicalCopiesSection(book: book, repository: repository),
-                  const SizedBox(height: 8),
-                  SeriesSection(book: book, repository: repository),
-                ],
-              ),
-              reading: (sittings.data ?? const []).isEmpty
-                  ? null
-                  : ReadingStatsSection(book: book, repository: repository),
-              annotations: (annotations.data ?? const []).isEmpty
-                  ? null
-                  : AnnotationsSection(
-                      book: book,
-                      repository: repository,
-                      annotations: annotations.data!,
-                    ),
-              notes: ReaderNotesSection(
-                key: _notesKey,
-                book: book,
-                repository: repository,
-              ),
-            );
-            return SingleChildScrollView(
-              child: width >= wideFrom
-                  ? _wide(width, sections)
-                  : _narrow(width, sections),
-            );
-          },
-        ),
+      // The wall and the board run to the side edges; [_sidePadding] keeps
+      // their contents clear of a camera notch.
+      builder: (context, annotations) => LayoutBuilder(
+        builder: (context, constraints) {
+          final width = constraints.maxWidth;
+          final sections = _Sections(
+            // Twice the text size needs twice the room to stay in columns.
+            columns: width / _textScale >= _fourColumnsFrom
+                ? 4
+                : width >= wideFrom
+                    ? 2
+                    : 1,
+            textScale: _textScale,
+            library: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                DigitalFormatsSection(book: book, repository: repository),
+                const SizedBox(height: 8),
+                PhysicalCopiesSection(book: book, repository: repository),
+                const SizedBox(height: 8),
+                SeriesSection(book: book, repository: repository),
+              ],
+            ),
+            reading: (sittings.data ?? const []).isEmpty
+                ? null
+                : ReadingStatsSection(book: book, repository: repository),
+            annotations: (annotations.data ?? const []).isEmpty
+                ? null
+                : AnnotationsSection(
+                    book: book,
+                    repository: repository,
+                    annotations: annotations.data!,
+                  ),
+            notes: ReaderNotesSection(
+              key: _notesKey,
+              book: book,
+              repository: repository,
+            ),
+          );
+          return SingleChildScrollView(
+            padding: pageInsets(context, EdgeInsets.zero),
+            child: width >= wideFrom
+                ? _wide(width, sections)
+                : _narrow(width, sections),
+          );
+        },
       ),
     ),
   );

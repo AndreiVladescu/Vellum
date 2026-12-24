@@ -1,5 +1,5 @@
 // The book's own page: the jacket on its board, the sections below it in one,
-// two or four columns, and every action on the bottom bar or under More.
+// two or four columns, and every action on the bar or under More.
 import 'dart:io';
 
 import 'package:drift/drift.dart' show Value;
@@ -27,7 +27,7 @@ import 'package:vellum/server/server_client.dart';
 import 'package:vellum/settings/app_look.dart';
 import 'package:vellum/settings/app_settings.dart';
 import 'package:vellum/settings/appearance.dart';
-import 'package:vellum/widgets/bottom_bar.dart';
+import 'package:vellum/widgets/page_bar.dart';
 
 const _secureStorageChannel =
     MethodChannel('plugins.it_nomads.com/flutter_secure_storage');
@@ -273,8 +273,7 @@ void main() {
   testWidgets('a phone on its side shows the book before any scrolling',
       (tester) async {
     await open(tester, size: const Size(891, 411), full: false);
-    expect(tester.getRect(find.byType(BookJacket)).bottom,
-        lessThan(tester.getRect(find.byType(BottomBar)).top));
+    expect(tester.getRect(find.byType(BookJacket)).bottom, lessThan(411));
     await close(tester);
   });
 
@@ -328,7 +327,7 @@ void main() {
               expect(tester.takeException(), isNull, reason: 'step $i');
             }
             // The bar leaves most of the height to the page.
-            expect(tester.getSize(find.byType(BottomBar)).height,
+            expect(tester.getSize(find.byType(PageBar)).height,
                 lessThan(size.height * 0.3));
             await tester.tap(find.byIcon(Icons.more_horiz));
             await tester.pump(const Duration(milliseconds: 300));
@@ -343,7 +342,7 @@ void main() {
   testWidgets('wide: every action is on the bar with its name', (tester) async {
     // Wider than it would take in real life: the test font is.
     await open(tester, size: const Size(2200, 900));
-    final bar = find.byType(BottomBar);
+    final bar = find.byType(PageBar);
     for (final name in [
       'Shelf',
       'Resume',

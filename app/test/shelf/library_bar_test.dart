@@ -12,6 +12,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:vellum/account/user_profile.dart';
+import 'package:vellum/app_drawer.dart';
 import 'package:vellum/data/database.dart';
 import 'package:vellum/data/library_repository.dart';
 import 'package:vellum/l10n/delegates.dart';
@@ -22,6 +23,7 @@ import 'package:vellum/settings/app_settings.dart';
 import 'package:vellum/settings/shelf_group_by.dart';
 import 'package:vellum/settings/shelf_sort.dart';
 import 'package:vellum/shelf/library_bar.dart';
+import 'package:vellum/shelf/series_page.dart';
 import 'package:vellum/shelf/shelf_view.dart';
 
 const _secureStorageChannel =
@@ -117,12 +119,11 @@ void main() {
   Future<void> choose(WidgetTester tester, String button, String item) async {
     await tester.tap(find.byTooltip(button));
     await settle(tester);
-    // A menu opens above the bar, inside the window.
+    // A menu opens inside the window.
     final choice = find.widgetWithText(MenuItemButton, item);
     final rect = tester.getRect(choice);
     expect(rect.top, greaterThanOrEqualTo(0));
-    expect(rect.bottom,
-        lessThanOrEqualTo(tester.getRect(find.byType(LibraryBar)).bottom));
+    expect(rect.bottom, lessThanOrEqualTo(tester.view.physicalSize.height));
     await tester.tap(choice);
     await settle(tester);
   }
@@ -173,7 +174,7 @@ void main() {
     await close(tester);
   });
 
-  testWidgets('phone: search opens in the bar, above the keyboard',
+  testWidgets('phone: search opens in the bar and keeps the shelf as it was',
       (tester) async {
     await open(tester, phone);
     expect(find.byType(TextField), findsNothing);
@@ -183,8 +184,8 @@ void main() {
     final before = tester.widget<BookSpine>(find.byType(BookSpine).last).scale;
     tester.view.viewInsets = const FakeViewPadding(bottom: 300);
     await settle(tester);
-    expect(tester.getRect(find.byType(TextField)).bottom,
-        lessThanOrEqualTo(900 - 300));
+    expect(tester.getRect(find.byType(TextField)).bottom, lessThan(110),
+        reason: 'the bar is at the top, clear of the keyboard');
     expect(tester.widget<BookSpine>(find.byType(BookSpine).last).scale, before,
         reason: 'books keep their size when the keyboard comes up');
 
@@ -229,13 +230,65 @@ void main() {
     await close(tester);
   });
 
+  testWidgets('the menu can stand beside the shelf, and be hidden again',
+      (tester) async {
+    await open(tester, wide);
+    expect(tester.getRect(find.byType(LibraryBar)).topLeft, Offset.zero);
+    final spines = tester.widgetList(find.byType(BookSpine)).length;
+
+    await tester.tap(find.byTooltip('Open navigation menu'));
+    await settle(tester);
+    expect(settings.menuShown, isTrue, reason: 'remembered');
+    final menu = tester.getRect(find.byType(AppDrawer));
+    expect(menu.left, 0);
+    expect(tester.getRect(find.byType(LibraryBar)).left, menu.right);
+    expect(find.byType(BookSpine), findsNWidgets(spines));
+    expect(find.byTooltip('Open navigation menu'), findsNothing);
+
+    // It stays while you use the app, and leads back to the shelf.
+    await tester.tap(find.text('Physical'));
+    await settle(tester);
+    expect(find.byType(AppDrawer), findsOneWidget);
+    expect(find.byType(BookSpine), findsNothing);
+    await tester.tap(find.text('My shelf'));
+    await settle(tester);
+    expect(find.byType(BookSpine), findsNWidgets(spines));
+
+    await tester.tap(find.text('Series'));
+    await settle(tester);
+    expect(find.byType(SeriesPage), findsOneWidget);
+    Navigator.of(tester.element(find.byType(SeriesPage))).pop();
+    await settle(tester);
+    expect(find.byType(AppDrawer), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Hide menu'));
+    await settle(tester);
+    expect(find.byType(AppDrawer), findsNothing);
+    expect(settings.menuShown, isFalse);
+    expect(tester.takeException(), isNull);
+    await close(tester);
+  });
+
+  testWidgets('a narrow window opens the menu over the shelf even so',
+      (tester) async {
+    await open(tester, phone);
+    await tester.runAsync(() => settings.setMenuShown(true));
+    await settle(tester);
+    expect(find.byType(AppDrawer), findsNothing);
+    await tester.tap(find.byTooltip('Open navigation menu'));
+    await settle(tester);
+    expect(find.byType(Drawer), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await close(tester);
+  });
+
   group('the first shelf', () {
     testWidgets('wide: in progress, recently added and the library share it',
         (tester) async {
       await open(tester, wide);
       final reading = tester.getRect(find.text('Continue reading'));
       final added = tester.getRect(find.text('Recently added'));
-      final all = tester.getRect(find.text('All books').first);
+      final all = tester.getRect(find.text('All books').last);
       expect(added.top, reading.top);
       expect(all.top, reading.top);
       expect(find.text('Page 120'), findsOneWidget);
@@ -253,7 +306,7 @@ void main() {
     testWidgets('phone: the library starts on the next shelf', (tester) async {
       await open(tester, phone);
       expect(
-        tester.getRect(find.text('All books').first).top,
+        tester.getRect(find.text('All books').last).top,
         greaterThan(tester.getRect(find.text('Continue reading')).bottom),
       );
       expect(tester.takeException(), isNull);

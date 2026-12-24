@@ -5,14 +5,12 @@ import 'audiobook_player.dart';
 import 'playback_host.dart';
 import 'player_page.dart';
 
-/// The strip above the shell's navigation that shows what is playing and
+/// The strip along the bottom of the shell that shows what is playing and
 /// reopens the player — the way back to a book whose page was left while it
 /// kept playing. Nothing (zero height) when no audiobook is loaded.
 ///
-/// It is part of the shell's `bottomNavigationBar`, above the navigation bar,
-/// not a layer over the content, so it never covers the last row of the shelf,
-/// and the floating buttons ride above it. The navigation bar below is also
-/// what keeps clear of the system's bottom bar.
+/// It is the shell's `bottomNavigationBar`, not a layer over the content, so it
+/// never covers the last row of the shelf.
 class NowPlayingBar extends StatelessWidget {
   NowPlayingBar({super.key, PlaybackHost? host})
       : host = host ?? PlaybackHost.instance;
@@ -49,7 +47,6 @@ class _Bar extends StatelessWidget {
       color: theme.colorScheme.secondaryContainer,
       child: SafeArea(
         top: false,
-        bottom: false,
         child: ListenableBuilder(
           listenable: player,
           builder: (context, _) {

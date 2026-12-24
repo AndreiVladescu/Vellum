@@ -28,12 +28,12 @@
 
   "barStatus": "Status",
   "@barStatus": {
-    "description": "Short label of the reading-status filter in the bottom bar, when no status is chosen."
+    "description": "Short label of the reading-status filter in the main bar, when no status is chosen."
   },
 
   "barGenre": "Genre",
   "@barGenre": {
-    "description": "Short label of the genre filter in the bottom bar, when no genre is chosen."
+    "description": "Short label of the genre filter in the main bar, when no genre is chosen."
   },
 
   "barGenreAndAudio": "Genre and audiobooks",
@@ -59,6 +59,11 @@
   "barScan": "Scan",
   "@barScan": {
     "description": "Short label of the button that scans a book's barcode."
+  },
+
+  "menuHide": "Hide menu",
+  "@menuHide": {
+    "description": "Tooltip of the small button that hides the menu standing beside the shelf on a wide window."
   },
 
   "barCloseSearch": "Close search",
@@ -1279,12 +1284,12 @@
 
   "detailSyncOnLabel": "Syncing",
   "@detailSyncOnLabel": {
-    "description": "Short label on a book's bottom bar while the book syncs with the server. Tapping it stops that."
+    "description": "Short label on a book's bar while the book syncs with the server. Tapping it stops that."
   },
 
   "detailSyncOffLabel": "Not syncing",
   "@detailSyncOffLabel": {
-    "description": "Short label on a book's bottom bar while the book is kept on this device only. Tapping it starts syncing again."
+    "description": "Short label on a book's bar while the book is kept on this device only. Tapping it starts syncing again."
   },
 
   "detailSyncOffTooltip": "Not syncing — this device only",

@@ -28,6 +28,7 @@ class AppSettingsStore extends ChangeNotifier {
   static const _shelfSortKey = 'settings.shelfSort';
   static const _shelfGroupByKey = 'settings.shelfGroupBy';
   static const _autoPushKey = 'settings.autoPush';
+  static const _menuShownKey = 'settings.menuShown';
   static const _importGenresKey = 'settings.importOpenLibraryGenres';
   static const _acceptShelvesKey = 'settings.acceptSharedShelves';
   static const _trayNotificationsKey = 'settings.trayNotifications';
@@ -345,6 +346,15 @@ class AppSettingsStore extends ChangeNotifier {
 
   Future<void> setShelfGroupBy(ShelfGroupBy value) async {
     await _prefs.setString(_shelfGroupByKey, value.name);
+    notifyListeners();
+  }
+
+  /// Whether the menu stands beside the shelf on a wide window, rather than
+  /// opening over it.
+  bool get menuShown => _prefs.getBool(_menuShownKey) ?? false;
+
+  Future<void> setMenuShown(bool value) async {
+    await _prefs.setBool(_menuShownKey, value);
     notifyListeners();
   }
 

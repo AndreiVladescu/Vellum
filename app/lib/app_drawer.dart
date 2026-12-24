@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'app_version.dart';
 import 'l10n/gen/app_localizations.dart';
+import 'widgets/page_bar.dart';
 import 'widgets/page_insets.dart';
 
 import 'account/account_page.dart';
@@ -22,6 +23,8 @@ import 'loans/due_dates.dart';
 import 'shelf/series_page.dart';
 import 'wishlist/wishlist_page.dart';
 
+/// The app's menu: a drawer that opens over the shelf, or, with [onHide], a
+/// panel standing beside it until it is hidden again.
 class AppDrawer extends StatelessWidget {
   const AppDrawer({
     super.key,
@@ -30,6 +33,8 @@ class AppDrawer extends StatelessWidget {
     required this.connection,
     required this.repository,
     required this.sync,
+    this.onHide,
+    this.onShelf,
   });
 
   final UserProfileStore profile;
@@ -38,8 +43,21 @@ class AppDrawer extends StatelessWidget {
   final LibraryRepository repository;
   final SyncService sync;
 
+  /// Hides the menu when it is standing beside the shelf; null for a drawer.
+  final VoidCallback? onHide;
+
+  /// Goes to the shelf from another section. Null when that is where you are.
+  final VoidCallback? onShelf;
+
+  static const dockedWidth = 264.0;
+
+  /// A drawer closes before its page opens; a docked menu stays.
+  void _leave(BuildContext context) {
+    if (onHide == null) Navigator.of(context).pop();
+  }
+
   void _openServer(BuildContext context) {
-    Navigator.of(context).pop(); // close the drawer first
+    _leave(context);
     Navigator.of(context).push(MaterialPageRoute(
       builder: (_) => ServerPage(
         connection: connection,
@@ -52,7 +70,7 @@ class AppDrawer extends StatelessWidget {
   }
 
   void _openPreferences(BuildContext context) {
-    Navigator.of(context).pop(); // close the drawer first
+    _leave(context);
     Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) =>
@@ -67,7 +85,7 @@ class AppDrawer extends StatelessWidget {
   }
 
   void _openLoans(BuildContext context) {
-    Navigator.of(context).pop(); // close the drawer first
+    _leave(context);
     Navigator.of(context).push(MaterialPageRoute(
       builder: (_) =>
           LoansPage(repository: repository, connection: connection),
@@ -75,7 +93,7 @@ class AppDrawer extends StatelessWidget {
   }
 
   void _openFolderImport(BuildContext context) {
-    Navigator.of(context).pop(); // close the drawer first
+    _leave(context);
     Navigator.of(context).push(MaterialPageRoute(
       builder: (_) => FolderImportPage(
         repository: repository,
@@ -85,21 +103,21 @@ class AppDrawer extends StatelessWidget {
   }
 
   void _openDuplicates(BuildContext context) {
-    Navigator.of(context).pop(); // close the drawer first
+    _leave(context);
     Navigator.of(context).push(MaterialPageRoute(
       builder: (_) => DuplicatesPage(repository: repository),
     ));
   }
 
   void _openSeries(BuildContext context) {
-    Navigator.of(context).pop();
+    _leave(context);
     Navigator.of(context).push(MaterialPageRoute<void>(
       builder: (_) => SeriesPage(repository: repository),
     ));
   }
 
   void _openWishlist(BuildContext context) {
-    Navigator.of(context).pop(); // close the drawer first
+    _leave(context);
     Navigator.of(context).push(MaterialPageRoute(
       builder: (_) => WishlistPage(
         repository: repository,
@@ -110,14 +128,14 @@ class AppDrawer extends StatelessWidget {
   }
 
   void _openInsights(BuildContext context) {
-    Navigator.of(context).pop(); // close the drawer first
+    _leave(context);
     Navigator.of(context).push(MaterialPageRoute(
       builder: (_) => InsightsPage(repository: repository, settings: settings),
     ));
   }
 
   void _openAccount(BuildContext context) {
-    Navigator.of(context).pop(); // close the drawer first
+    _leave(context);
     Navigator.of(context).push(
       MaterialPageRoute(builder: (_) => AccountPage(profile: profile)),
     );
@@ -125,11 +143,84 @@ class AppDrawer extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Drawer(
-      child: ListView(
-        padding: pageInsets(context, EdgeInsets.zero),
-        children: [
-          ListenableBuilder(
+    if (onHide == null) {
+      return Drawer(
+        child: ListView(
+          padding: pageInsets(context, EdgeInsets.zero),
+          children: [_header(context), ..._entries(context)],
+        ),
+      );
+    }
+    final scheme = Theme.of(context).colorScheme;
+    return Material(
+      color: scheme.surfaceContainerLow,
+      shape: Border(right: BorderSide(color: scheme.outlineVariant)),
+      child: SafeArea(
+        right: false,
+        bottom: false,
+        child: Column(
+          children: [
+            _dockedHeader(context),
+            Expanded(
+              child: ListTileTheme.merge(
+                visualDensity: VisualDensity.compact,
+                child: ListView(
+                  padding: pageInsets(context, EdgeInsets.zero),
+                  children: _entries(context),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// Who you are, and the button that hides the menu, in the bar's own height.
+  Widget _dockedHeader(BuildContext context) => ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: PageBar.height),
+        child: Row(
+          children: [
+            const SizedBox(width: 8),
+            BarAction(
+              icon: Icons.menu_open,
+              label: L10n.of(context).menuHide,
+              compact: true,
+              onPressed: onHide,
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: ListenableBuilder(
+                listenable: profile,
+                builder: (context, _) => InkWell(
+                  onTap: () => _openAccount(context),
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(minHeight: 44),
+                    child: Row(
+                      children: [
+                        ProfileAvatar(profile: profile, radius: 14),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            profile.isSet
+                                ? profile.name
+                                : L10n.of(context).drawerSetUpProfile,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: Theme.of(context).textTheme.titleSmall,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+
+  Widget _header(BuildContext context) => ListenableBuilder(
             // Both: the header shows the profile's name and photo *and* the
             // account it syncs as, so connecting has to repaint it too.
             listenable: Listenable.merge([profile, connection]),
@@ -154,12 +245,17 @@ class AppDrawer extends StatelessWidget {
               ),
               onDetailsPressed: () => _openAccount(context),
             ),
-          ),
+          );
+
+  List<Widget> _entries(BuildContext context) => [
           ListTile(
             leading: const Icon(Icons.shelves),
             title: Text(L10n.of(context).drawerMyShelf),
-            selected: true,
-            onTap: () => Navigator.of(context).pop(),
+            selected: onShelf == null,
+            onTap: () {
+              _leave(context);
+              onShelf?.call();
+            },
           ),
           ListTile(
             leading: const Icon(Icons.swap_horiz),
@@ -220,7 +316,7 @@ class AppDrawer extends StatelessWidget {
             leading: const Icon(Icons.bar_chart_outlined),
             title: Text(L10n.of(context).libraryStatsTitle),
             onTap: () {
-              Navigator.of(context).pop(); // close the drawer first
+              _leave(context);
               Navigator.of(context).push(MaterialPageRoute<void>(
                 builder: (_) => LibraryStatsPage(db: repository.db),
               ));
@@ -254,7 +350,7 @@ class AppDrawer extends StatelessWidget {
             leading: const Icon(Icons.info_outline),
             title: Text(L10n.of(context).drawerAbout),
             onTap: () async {
-              Navigator.of(context).pop();
+              _leave(context);
               // Read from the package itself rather than typed in here: this
               // line said 0.1.0 through eleven releases, because a number
               // written twice is a number that stops agreeing with itself.
@@ -271,8 +367,5 @@ class AppDrawer extends StatelessWidget {
               );
             },
           ),
-        ],
-      ),
-    );
-  }
+        ];
 }

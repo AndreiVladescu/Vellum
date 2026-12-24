@@ -1,7 +1,7 @@
 // The shell and the book page from phone to desktop widths.
 //
-// What is worth pinning: that there is one layout at every width (the bottom
-// bar, the drawer behind its ☰ button, books opening as pages), that the bar's
+// What is worth pinning: that there is one layout at every width (the bar along
+// the top, the menu behind its ☰ button, books opening as pages), that the bar's
 // navigation goes through the back/forward history, that resizing doesn't
 // rebuild the shelf, and that nothing overflows on the way. Uses the
 // documented LibraryPage test setup (see smoke_test.dart): dart:io work in
@@ -104,8 +104,8 @@ void main() {
 
   for (final width in [400.0, 700.0, 1280.0, 1920.0]) {
     testWidgets(
-        'at ${width.toInt()} wide the shell has the bottom bar and a modal '
-        'drawer', (tester) async {
+        'at ${width.toInt()} wide the shell has the bar on top and a menu '
+        'that starts hidden', (tester) async {
       setWidth(tester, width);
       addTearDown(tester.view.reset);
       await tester.pumpWidget(await buildApp(tester, NavigationHistory()));
@@ -118,7 +118,6 @@ void main() {
           closeTo(width < 1120 ? 104 : 56, 2));
       expect(find.byType(AppBar), findsNothing, reason: 'all shelf');
       expect(find.byType(NavigationRail), findsNothing);
-      // A modal drawer is only in the tree while open.
       expect(find.byType(AppDrawer), findsNothing);
       expect(find.byTooltip('Open navigation menu'), findsOneWidget);
       expect(tester.takeException(), isNull, reason: 'no overflow');
@@ -149,7 +148,8 @@ void main() {
     await tester.tap(find.descendant(
         of: find.byType(LibraryBar), matching: find.text('Physical')));
     await settle(tester);
-    expect(find.widgetWithText(AppBar, 'Physical libraries'), findsOneWidget);
+    expect(find.byType(BookSpine), findsNothing);
+    expect(find.text('New library'), findsOneWidget);
 
     await history.back();
     await settle(tester);

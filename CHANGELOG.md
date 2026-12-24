@@ -8,8 +8,14 @@ follow [semantic versioning](https://semver.org/).
 
 ## Unreleased
 
+### Added
+
+- **A menu that can stay.** On a wide window ☰ stands the menu beside the shelf,
+  and a small button at its top hides it again. Vellum remembers which you chose.
+
 ### Changed
 
+- **The bar is at the top,** on the main window, a book's page and Insights.
 - A book's page shows its cover alone, without the spine beside it.
 - Covers under *Continue reading* are no longer cropped, with your page along
   the foot.

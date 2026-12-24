@@ -450,7 +450,7 @@ requests, since a message to an account means nothing on a disconnected device.
 `notifications::notify` is best-effort by design (it logs and returns rather
 than failing its caller: an approved loan that could not be announced is still
 an approved loan) and sends a second copy by email when, and only when, a
-mailer is configured. In the app it is a bell on the library's bottom bar that
+mailer is configured. In the app it is a bell on the library's bar that
 renders **nothing at all** unless something is waiting — including on a server
 too old to have the endpoint, which answers 404 and is treated as "nothing
 here".
@@ -1158,13 +1158,15 @@ Metadata is also filled in **automatically**, without picking an edition:
 ## Adding & editing books
 
 **The main screen is a bookcase**: the shelf fills the window, and everything
-that isn't a book is on one bar below it (`LibraryBar`), in one row where there
-is room and two where there isn't. No side panels, rails or floating buttons at
-any width. The books are drawn slightly larger or smaller (`shelfScaleFor`) so
+that isn't a book is on one bar above it (`LibraryBar`), in one row where there
+is room and two where there isn't. The menu opens over the shelf on a narrow
+window; on a wide one ☰ stands it beside the shelf until its own button hides it
+(`menuShown`), and what is left of the window is laid out by the width it really
+has. Hidden is the default, and there are no other panels. The books are drawn slightly larger or smaller (`shelfScaleFor`) so
 that whole rows fit; the scale comes from the window and not the space left at
 the moment, so the keyboard or the now-playing strip doesn't resize the books.
 A book's page and the insights keep their actions on the same kind of bar
-(`widgets/bottom_bar.dart`).
+(`widgets/page_bar.dart`).
 
 **At the start of the first shelf** (plan 5 #25) stand *Continue reading* (up to
 three, most recently read first, cover out, with progress), *Continue listening*
@@ -1173,8 +1175,8 @@ same shelf where there is room, and starts on the next one on a phone. In the
 list view, which has no shelf, they are a strip above it. *Recently added* is
 left out below twelve books, when the newest are in plain sight anyway. It is
 derived from the same `LibraryView` the shelf itself draws, never a second set of
-queries, so it narrows with the active search and genre filter instead of
-contradicting the list underneath, and collapses to nothing when there is nothing
+queries, so it narrows with the active filters instead of contradicting the list
+underneath, is left out during a search, and collapses to nothing when there is nothing
 to show. A book at 98% or more counts as finished and drops off.
 
 **First run** (plan 5 #41) opens a three-card sheet — get your books in (folder /

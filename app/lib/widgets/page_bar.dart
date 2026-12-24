@@ -1,13 +1,37 @@
 import 'package:material_ui/material_ui.dart';
 
-/// The slim bar along the bottom of a page that holds its actions, so the page
-/// above it is all content. Used by the shelf, a book's page and the insights.
+/// A page that is one [bar] along the top and [body] under it: the main window,
+/// a book's page and the insights.
+class PageWithBar extends StatelessWidget {
+  const PageWithBar({super.key, required this.bar, required this.body});
+
+  final Widget bar;
+  final Widget body;
+
+  @override
+  Widget build(BuildContext context) => Column(
+        children: [
+          bar,
+          Expanded(
+            // The bar has kept clear of the status bar already.
+            child: MediaQuery.removePadding(
+              context: context,
+              removeTop: true,
+              child: body,
+            ),
+          ),
+        ],
+      );
+}
+
+/// The slim bar along the top that holds a page's actions, so the rest of the
+/// page is all content.
 ///
 /// [children] start on the left and scroll sideways if they don't fit;
 /// [trailing] stays put on the right, for the action that must never scroll
 /// out of reach.
-class BottomBar extends StatelessWidget {
-  const BottomBar({
+class PageBar extends StatelessWidget {
+  const PageBar({
     super.key,
     required this.children,
     this.trailing = const [],
@@ -19,7 +43,7 @@ class BottomBar extends StatelessWidget {
   static const height = 56.0;
 
   @override
-  Widget build(BuildContext context) => BottomBarSurface(
+  Widget build(BuildContext context) => PageBarSurface(
         child: Row(
           children: [
             Expanded(
@@ -36,8 +60,8 @@ class BottomBar extends StatelessWidget {
 
 /// The bar's background, hairline and system inset, for a bar whose content is
 /// not a plain row of actions.
-class BottomBarSurface extends StatelessWidget {
-  const BottomBarSurface({super.key, required this.child});
+class PageBarSurface extends StatelessWidget {
+  const PageBarSurface({super.key, required this.child});
 
   final Widget child;
 
@@ -46,12 +70,12 @@ class BottomBarSurface extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     return Material(
       color: scheme.surfaceContainerLow,
-      shape: Border(top: BorderSide(color: scheme.outlineVariant)),
+      shape: Border(bottom: BorderSide(color: scheme.outlineVariant)),
       child: SafeArea(
-        top: false,
+        bottom: false,
         // A minimum, not a fixed height: it has to grow with the text scale.
         child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: BottomBar.height),
+          constraints: const BoxConstraints(minHeight: PageBar.height),
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 8),
             child: child,
@@ -62,7 +86,7 @@ class BottomBarSurface extends StatelessWidget {
   }
 }
 
-/// One action on a [BottomBar]: an icon and a word, or with [compact] the icon
+/// One action on a [PageBar]: an icon and a word, or with [compact] the icon
 /// alone and the word as its tooltip.
 class BarAction extends StatelessWidget {
   const BarAction({
@@ -88,7 +112,7 @@ class BarAction extends StatelessWidget {
   final bool selected;
   final bool compact;
 
-  /// Shows a small upward chevron: the menu opens above the bar.
+  /// Shows a small chevron.
   final bool opensMenu;
   final bool destructive;
 
@@ -131,7 +155,7 @@ class BarAction extends StatelessWidget {
                     ),
                   ),
                   if (opensMenu)
-                    Icon(Icons.expand_less,
+                    Icon(Icons.expand_more,
                         size: 18, color: scheme.onSurfaceVariant),
                 ],
               ),
