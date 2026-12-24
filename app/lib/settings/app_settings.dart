@@ -32,6 +32,7 @@ class AppSettingsStore extends ChangeNotifier {
   static const _shelfGroupByKey = 'settings.shelfGroupBy';
   static const _autoPushKey = 'settings.autoPush';
   static const _menuShownKey = 'settings.menuShown';
+  static const _epubTextRefreshedKey = 'settings.epubTextRefreshed';
   static const _libraryClearedKey = 'settings.libraryCleared';
   static const _importGenresKey = 'settings.importOpenLibraryGenres';
   static const _acceptShelvesKey = 'settings.acceptSharedShelves';
@@ -436,6 +437,13 @@ class AppSettingsStore extends ChangeNotifier {
     await _prefs.setBool(_libraryClearedKey, value);
     notifyListeners();
   }
+
+  /// Whether the EPUBs indexed by 1.6.1 or older were queued again; see
+  /// `LocalTextIndex.reindexEpubs`.
+  bool get epubTextRefreshed => _prefs.getBool(_epubTextRefreshedKey) ?? false;
+
+  Future<void> setEpubTextRefreshed() =>
+      _prefs.setBool(_epubTextRefreshedKey, true);
 
   /// Whether adding a book from search also imports Open Library's "subjects"
   /// as genres. Off by default: those subjects are noisy and inconsistent

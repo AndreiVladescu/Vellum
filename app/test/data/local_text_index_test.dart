@@ -233,6 +233,21 @@ void main() {
     expect((await index.statusCounts())['pending'], 1);
   });
 
+  test('reindexEpubs queues EPUBs only, still searchable meanwhile', () async {
+    writeEpub('a.epub', [('One', prose('alpha'))]);
+    await seed('b1', 'Book', 'a.epub');
+    await seed('b2', 'Paper', 'b.pdf');
+    await db.customStatement(
+        "UPDATE book_files SET format = 'pdf' WHERE book_id = 'b2'");
+    await index.enqueueMissing();
+    await index.processPending();
+    await index.reindexEpubs();
+    final counts = await index.statusCounts();
+    expect(counts['pending'], 1);
+    expect(counts['skipped'], 1, reason: 'the PDF, which is not on disk');
+    expect(await index.search('alpha'), hasLength(1));
+  });
+
   test('query punctuation cannot break the MATCH expression', () async {
     writeEpub('a.epub', [('One', prose('setuid and setgid bits'))]);
     await seed('b1', 'Book', 'a.epub');

@@ -111,6 +111,16 @@ class LocalTextIndex {
     );
   }
 
+  /// Puts the EPUBs back to `pending`. Up to 1.6.1 their text was indexed with
+  /// its character codes undecoded (`caf&#233;`), so it could not be found.
+  /// What is indexed stays searchable until its turn comes.
+  Future<void> reindexEpubs() async {
+    await db.customStatement(
+      "UPDATE book_text SET status = '${TextStatus.pending}' WHERE file_id IN "
+      "(SELECT id FROM book_files WHERE LOWER(format) = 'epub')",
+    );
+  }
+
   /// How many files are indexed, waiting, or gave no text.
   Future<Map<String, int>> statusCounts() async {
     final rows = await db

@@ -129,6 +129,10 @@ Future<void> main() async {
   if (settings.indexBookText && textIndexSupportedHere) {
     unawaited(() async {
       final index = LocalTextIndex(repository.db, dataDir: repository.dataDir);
+      if (!settings.epubTextRefreshed) {
+        await index.reindexEpubs();
+        await settings.setEpubTextRefreshed();
+      }
       await index.enqueueMissing();
       await index.processPending(limit: 8);
     }()

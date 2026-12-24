@@ -50,6 +50,20 @@ follow [semantic versioning](https://semver.org/).
 - Importing a book by several people lists it under each of them.
 - Loans are due on the right day after the clocks go forward.
 - A backup cut short no longer counts as one of the backups to keep.
+- **EPUB highlights keep the words you selected.** Further into a chapter, a
+  highlight, a note, *Look up* and *Translate* could take the words next to them.
+- A book with both a PDF and an EPUB opens each one where you left it.
+- Closing an EPUB right after scrolling, or while it scrolls by itself, no
+  longer loses your place, and opening a search result leaves your bookmark
+  alone until you turn a page.
+- **Reading time counts reading.** It stops when the app leaves the screen, or
+  ten minutes after the last page turn or scroll. Sittings also say which device
+  they were on, and *time left* in a PDF is no longer thrown off by EPUBs.
+- Some EPUBs that refused to open now do. Search and read aloud understand
+  accented letters, curly quotes and dashes the book writes as codes, and the
+  file's internal title is not drawn as the first line of a chapter.
+- Dragging an audiobook's slider back after the end no longer starts the sound
+  while the player shows it as stopped.
 
 ---
 
