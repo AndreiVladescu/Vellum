@@ -34,14 +34,23 @@ export async function loadAll(){
 // Appends the next page onto S.books (§3's paged /api/books) -- any other
 // mutation reloads via loadAll() and resets back to the first page, so this
 // only grows what's shown within the current session.
+let loadingMore = false;
 export async function loadMoreBooks(){
-  if (S.nextPage == null) return;
+  // One page at a time: a second press while the first is still loading asked
+  // for the same page and listed its books twice.
+  if (S.nextPage == null || loadingMore) return;
+  loadingMore = true;
+  const shown = S.books;
   try {
     const page = await api('GET', booksQuery(S.nextPage));
+    // The list was reloaded meanwhile (a search, a filter), so this page
+    // belongs to one that is gone.
+    if (S.books !== shown) return;
     S.books = S.books.concat(page.items);
     S.nextPage = page.next; S.total = page.total;
     render();
   } catch(e){ toast(e.message); }
+  finally { loadingMore = false; }
 }
 
 // ---- filtering + sorting (server-side since plan 5 #35) ------------------
