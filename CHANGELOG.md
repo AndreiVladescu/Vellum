@@ -64,6 +64,21 @@ follow [semantic versioning](https://semver.org/).
   file's internal title is not drawn as the first line of a chapter.
 - Dragging an audiobook's slider back after the end no longer starts the sound
   while the player shows it as stopped.
+- Keyboard shortcuts work again after leaving the search box, Escape right after
+  typing clears the search, and a phone's keyboard stays away when you come back
+  from a book you found.
+- Unticking the reminder when lending a book is respected.
+- Long lists of shelves and genres scroll, and shelf names stay readable on a
+  phone with large text.
+- If a sync removes the book you have open, its page says so and offers a way
+  back, and removed books leave the selection.
+- An empty status filter says what is empty instead of claiming the library is.
+- Room sizes and series volumes accept `1,5` as well as `1.5`.
+- **Rooms:** books in the trash are hidden and come back to their place when
+  restored. Tidying goes around dividers, a book laid flat stays on its shelf, a
+  thicker book moves its neighbours along, and ornaments fall with the books when
+  their shelf goes. Where there is no room, nothing moves and the app says why.
+- The room's book picker still shows books while you type.
 - **Removing a person from the server keeps their books.** Their books, tags,
   shared shelves and rooms become yours; they used to be deleted.
 - **Server backups include photos of copies and profile photos**, and the
