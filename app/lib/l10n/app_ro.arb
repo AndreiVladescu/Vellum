@@ -27,6 +27,8 @@
   "noBooksMatch": "Nicio carte nu corespunde căutării „{query}”.",
   "noBooksInGenre": "Nicio carte din genul „{genre}”.",
   "noBooksInGenreMatch": "Nicio carte din genul „{genre}” nu corespunde căutării „{query}”.",
+  "noBooksWithStatus": "Nicio carte cu starea „{status}”.",
+  "noBooksMatchFilters": "Nicio carte nu corespunde acestor filtre.",
   "bookAdded": "Ai adăugat „{title}” pe raft",
   "bookAddedToShelf": "Ai adăugat „{title}” pe raftul {shelf}",
   "syncResultWithIssues": "Sincronizare încheiată – preluate: {pulled}, trimise: {pushed}; {issues}.",

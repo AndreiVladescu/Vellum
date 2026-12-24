@@ -128,6 +128,17 @@
     }
   },
 
+  "noBooksWithStatus": "No books marked “{status}”.",
+  "@noBooksWithStatus": {
+    "description": "Empty state when the reading-status filter matches nothing. `status` is the filter's own name, such as Finished.",
+    "placeholders": { "status": { "type": "String" } }
+  },
+
+  "noBooksMatchFilters": "No books match these filters.",
+  "@noBooksMatchFilters": {
+    "description": "Empty state when two or more filters together match nothing."
+  },
+
   "bookAdded": "“{title}” added to your shelf",
   "@bookAdded": {
     "placeholders": { "title": { "type": "String" } }

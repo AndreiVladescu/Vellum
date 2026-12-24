@@ -356,4 +356,22 @@ void main() {
       expect(height - used(rows), lessThan(45), reason: 'at $height');
     }
   });
+
+  testWidgets('filters that match nothing are named', (tester) async {
+    await open(tester, wide);
+    await choose(tester, 'Filter by reading status', 'Abandoned');
+    expect(shown(tester), isEmpty);
+    expect(find.text('No books marked “Abandoned”.'), findsOneWidget);
+
+    await choose(tester, 'Filter by genre', 'Poetry');
+    expect(find.text('No books match these filters.'), findsOneWidget);
+
+    await choose(tester, 'Filter by reading status', 'Any status');
+    expect(shown(tester), {'Book 02'});
+    await choose(tester, 'Filter by genre', 'All genres');
+    await tester.enterText(find.byType(TextField), 'zzz');
+    await settle(tester);
+    expect(find.text('No books match “zzz”.'), findsOneWidget);
+    await close(tester);
+  });
 }

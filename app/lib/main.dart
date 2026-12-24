@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:pdfrx/pdfrx.dart' show pdfrxFlutterInitialize;
 import 'l10n/delegates.dart';
 import 'l10n/gen/app_localizations.dart';
+import 'l10n/labels.dart';
 import 'l10n/platform_l10n.dart';
 
 import 'account/user_profile.dart';
@@ -1780,7 +1781,7 @@ class _LibraryPageState extends State<LibraryPage> {
     );
   }
 
-  /// Explains why the shelf is empty given the active genre filter and/or
+  /// Explains why the shelf is empty given the active filters and/or
   /// search text, so the message matches whichever controls are in effect.
   String _noMatchMessage(L10n l10n) {
     final q = _query.trim();
@@ -1788,9 +1789,15 @@ class _LibraryPageState extends State<LibraryPage> {
     if (genre != null && q.isNotEmpty) {
       return l10n.noBooksInGenreMatch(genre, q);
     }
-    if (genre != null) return l10n.noBooksInGenre(genre);
-    if (_audioOnly && q.isEmpty) return l10n.noAudiobooksHere;
-    return l10n.noBooksMatch(q);
+    if (q.isNotEmpty) return l10n.noBooksMatch(q);
+    final status = _statusFilter;
+    // One filter can be named; with several, any of them may be the reason.
+    return switch ((genre, status, _audioOnly)) {
+      (final genre?, null, false) => l10n.noBooksInGenre(genre),
+      (null, final status?, false) => l10n.noBooksWithStatus(status.labelOf(l10n)),
+      (null, null, true) => l10n.noAudiobooksHere,
+      _ => l10n.noBooksMatchFilters,
+    };
   }
 
   /// The shelves this device shows: yours, plus the ones you have taken from
