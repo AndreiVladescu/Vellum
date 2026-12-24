@@ -843,31 +843,29 @@ class _InProgressCover extends StatelessWidget {
       height: _bookAreaHeight * scale,
       child: ClipRRect(
         borderRadius: const BorderRadius.vertical(top: Radius.circular(4)),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
+        // The whole cover, which says what the book is, with your place in it
+        // along the foot.
+        child: Stack(
+          fit: StackFit.expand,
           children: [
-            Expanded(
-              child: CoverFace(
-                book: book,
-                coverFile: coverFile,
-                audio: listen != null,
-              ),
-            ),
-            ColoredBox(
-              color: theme.colorScheme.surfaceContainerLow,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(7, 6, 7, 6),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      book.title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: small.copyWith(fontWeight: FontWeight.w600),
+            CoverFace(book: book, coverFile: coverFile),
+            Column(
+              mainAxisAlignment: MainAxisAlignment.end,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (listen != null)
+                  const Align(
+                    alignment: Alignment.centerRight,
+                    child: Padding(
+                      padding: EdgeInsets.all(5),
+                      child: AudioBadge(),
                     ),
-                    const SizedBox(height: 2),
-                    Row(
+                  ),
+                ColoredBox(
+                  color: theme.colorScheme.surfaceContainerLow,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(7, 4, 7, 4),
+                    child: Row(
                       children: [
                         Expanded(
                           child: Text(
@@ -883,11 +881,11 @@ class _InProgressCover extends StatelessWidget {
                         ],
                       ],
                     ),
-                  ],
+                  ),
                 ),
-              ),
+                LinearProgressIndicator(value: progress ?? 0, minHeight: 4),
+              ],
             ),
-            LinearProgressIndicator(value: progress ?? 0, minHeight: 4),
           ],
         ),
       ),

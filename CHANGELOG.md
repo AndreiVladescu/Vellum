@@ -11,6 +11,8 @@ follow [semantic versioning](https://semver.org/).
 ### Changed
 
 - A book's page shows its cover alone, without the spine beside it.
+- Covers under *Continue reading* are no longer cropped, with your page along
+  the foot.
 
 ### Fixed
 
