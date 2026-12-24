@@ -374,4 +374,65 @@ void main() {
       await close(tester);
     });
   });
+
+  group('laying a book flat', () {
+    Future<void> turn(WidgetTester tester, int i) async {
+      await tester.tapAt(tester.getCenter(spine(i)));
+      await settle(tester);
+      await tester.tap(find.byIcon(Icons.rotate_90_degrees_cw));
+      await settle(tester);
+    }
+
+    testWidgets('on a full shelf leaves it as it was', (tester) async {
+      await open(tester, () async {
+        await shelf(x2: 0.7, y: 0.4);
+        await shelf(x2: 0.7);
+        for (var i = 0; i < 30; i++) {
+          await repo.layout.placeBook(env, 'b$i', x: 0.0225 * i, y: 1);
+        }
+      }, books: 30);
+      final before = await boxes(tester);
+      await turn(tester, 14);
+      expect(find.textContaining('nothing was changed'), findsOneWidget);
+      expect(await boxes(tester), before);
+      await close(tester);
+    });
+
+    testWidgets('with room beside it lies on the same shelf, and stands up again',
+        (tester) async {
+      await open(tester, () async {
+        await shelf(y: 0.4);
+        await shelf();
+        await repo.layout.placeBook(env, 'b0', x: 0.1, y: 1);
+        await repo.layout.placeBook(env, 'b1', x: 0.1 + thickness, y: 1);
+      });
+      await turn(tester, 1);
+      var after = await boxes(tester);
+      expect(after['b1']!.width, greaterThan(after['b1']!.height));
+      expect(after['b1']!.top, 1);
+      expectNoOverlap(after);
+
+      await tester.tap(find.byIcon(Icons.rotate_90_degrees_cw));
+      await settle(tester);
+      after = await boxes(tester);
+      expect(after['b1']!.width, lessThan(after['b1']!.height));
+      expect(after['b1']!.top, 1);
+      expectNoOverlap(after);
+      await close(tester);
+    });
+
+    testWidgets('works on the floor, clear of the book beside it',
+        (tester) async {
+      await open(tester, () async {
+        await repo.layout.placeBook(env, 'b0', x: 0.1, y: 0);
+        await repo.layout.placeBook(env, 'b1', x: 0.1 + thickness, y: 0);
+      });
+      await turn(tester, 0);
+      final after = await boxes(tester);
+      expect(after['b0']!.width, greaterThan(after['b0']!.height));
+      expect(after['b0']!.top, 0);
+      expectNoOverlap(after);
+      await close(tester);
+    });
+  });
 }

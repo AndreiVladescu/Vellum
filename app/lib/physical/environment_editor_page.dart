@@ -762,13 +762,15 @@ class _EnvironmentEditorPageState extends State<EnvironmentEditorPage>
   /// book-top beneath it (within its horizontal span), then nudge sideways out
   /// of any overlaps. A plain packing heuristic — no physics. `onSurface` is
   /// false when nothing (no shelf or book) was under it — the caller treats that
-  /// as "dropped into empty space".
+  /// as "dropped into empty space". [withFloor] is for a book that may be
+  /// standing on the floor already, which is not somewhere to drop one.
   ({Offset pos, bool onSurface}) _settle({
     required String draggedId,
     required double x,
     required double y,
     required double w,
     required double h,
+    bool withFloor = false,
   }) {
     // Only surfaces books actually rest on (plan 5 #29): a side panel or a
     // divider is geometry, not a shelf, and landing a book on one would put it
@@ -777,6 +779,8 @@ class _EnvironmentEditorPageState extends State<EnvironmentEditorPage>
       for (final s in _shelves)
         if (ShelfKind.parse(s.kind).holdsBooks)
           SettleSegment(x1: s.x1, y1: s.y1, x2: s.x2, y2: s.y2),
+      if (withFloor)
+        const SettleSegment(x1: -10000, y1: 0, x2: 10000, y2: 0),
     ];
     // ...but furniture with a vertical extent is still in the way. A side panel
     // is the end of a bookcase and a divider splits a shelf into sections;
@@ -1248,6 +1252,30 @@ class _EnvironmentEditorPageState extends State<EnvironmentEditorPage>
     }
   }
 
+  /// The shelf [pb] is on, whether it stands on the plank itself or on other
+  /// books. Null for one on the floor.
+  PhysicalShelf? _shelfUnder(PlacedBook pb) {
+    final left = pb.placement.x;
+    final right = left + _footOf(pb).w;
+    PhysicalShelf? best;
+    double topOf(PhysicalShelf s) => math.max(s.y1, s.y2);
+    for (final s in _bookShelves) {
+      if (right <= math.min(s.x1, s.x2) || left >= math.max(s.x1, s.x2)) {
+        continue;
+      }
+      if (topOf(s) > pb.placement.y + 0.02) continue;
+      if (best == null || topOf(s) > topOf(best)) best = s;
+    }
+    return best;
+  }
+
+  void _sayNoRoom(PhysicalShelf? shelf) {
+    final l10n = L10n.of(context);
+    _say(l10n.roomNoRoomToChange(shelf == null
+        ? widget.environmentName
+        : shelfName(l10n, shelf, _shelves)));
+  }
+
   Future<void> _rotateSelected(PlacedBook pb) async {
     final newRot = pb.placement.rotation == 0 ? 90 : 0;
     final f = _foot(
@@ -1263,7 +1291,16 @@ class _EnvironmentEditorPageState extends State<EnvironmentEditorPage>
       y: pb.placement.y,
       w: f.w,
       h: f.h,
+      withFloor: true,
     );
+    // A full shelf passes the book on to whatever is below, which is right for
+    // one being dropped and wrong for one that was only turned.
+    final under = _shelfUnder(pb);
+    if (under != null &&
+        settled.pos.dy < math.max(under.y1, under.y2) - 0.02) {
+      _sayNoRoom(under);
+      return;
+    }
     await repo.layout.updatePlacement(
       pb.placement.id,
       rotation: newRot,
@@ -1872,7 +1909,7 @@ class _EnvironmentEditorPageState extends State<EnvironmentEditorPage>
     // took before.
     if (moved.any((pb) =>
         target[pb.placement.id]! + _footOf(pb).w > right + 0.0005)) {
-      _say(l10n.roomNoRoomToChange(shelfName(l10n, s, _shelves)));
+      _sayNoRoom(s);
       return;
     }
     for (final move in moves) {
