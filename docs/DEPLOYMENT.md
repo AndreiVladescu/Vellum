@@ -823,6 +823,8 @@ One-time setup by the repository owner:
 3. Add repository secrets `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN`
    (*Settings → Secrets and variables → Actions*). Until both exist the job
    still succeeds, pushes to GHCR only, and says so in the log and job summary.
+   If the token has expired the job fails, but only after the GHCR image is out:
+   renew the token and re-run the job.
 4. After the first push, make the GHCR package public (*your profile →
    Packages → vellum-server → Package settings → Change visibility*). A package
    created by a workflow starts private, so `docker pull` fails for everybody

@@ -132,12 +132,6 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Log in to Docker Hub
-        if: steps.where.outputs.push == 'true' && steps.where.outputs.dockerhub == 'true'
-        uses: docker/login-action@v4
-        with:
-          username: ${{ env.DOCKERHUB_USERNAME }}
-          password: ${{ env.DOCKERHUB_TOKEN }}
       # `latest=auto` gives `latest` to a plain vX.Y.Z tag and not to a
       # prerelease (v1.2.3-rc1), which is what keeps `:latest` meaning "the
       # newest real release". `X.Y` is likewise skipped for prereleases. The
@@ -146,9 +140,7 @@ jobs:
         id: meta
         uses: docker/metadata-action@v6
         with:
-          images: |
-            ${{ steps.where.outputs.ghcr }}
-            ${{ steps.where.outputs.dockerhub == 'true' && format('{0}/vellum-server', env.DOCKERHUB_USERNAME) || '' }}
+          images: ${{ steps.where.outputs.ghcr }}
           flavor: latest=auto
           tags: |
             type=semver,pattern={{version}}
@@ -189,7 +181,7 @@ jobs:
           DIGEST: ${{ steps.build.outputs.digest }}
         run: |
           {
-            echo "### Image published"
+            echo "### Image published to GHCR"
             echo
             echo "Digest: \`$DIGEST\`"
             echo
@@ -197,6 +189,30 @@ jobs:
             echo "$TAGS"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+      # Docker Hub comes after GHCR, as a copy of the very same image (same
+      # digest, both platforms, attestations included). An expired token used to
+      # stop the build before anything was published; now it fails the job here,
+      # where it is noticed, with the GHCR image already out. Renew the token and
+      # re-run the job to catch Docker Hub up.
+      - name: Log in to Docker Hub
+        if: steps.where.outputs.push == 'true' && steps.where.outputs.dockerhub == 'true'
+        uses: docker/login-action@v4
+        with:
+          username: ${{ env.DOCKERHUB_USERNAME }}
+          password: ${{ env.DOCKERHUB_TOKEN }}
+      - name: Copy the image to Docker Hub
+        if: steps.where.outputs.push == 'true' && steps.where.outputs.dockerhub == 'true'
+        env:
+          SOURCE: ${{ steps.where.outputs.ghcr }}@${{ steps.build.outputs.digest }}
+          TAGS: ${{ steps.meta.outputs.tags }}
+        run: |
+          hub="docker.io/${DOCKERHUB_USERNAME,,}/vellum-server"
+          args=()
+          while read -r tag; do
+            [ -n "$tag" ] && args+=(--tag "$hub:${tag##*:}")
+          done <<< "$TAGS"
+          docker buildx imagetools create "${args[@]}" "$SOURCE"
+          echo "Copied to Docker Hub: \`$hub\`" >> "$GITHUB_STEP_SUMMARY"
       # The Docker Hub page is a separate piece of state from the image, kept in
       # the repository so it is reviewed like anything else. `continue-on-error`
       # because the API wants a token with more than push rights: an
