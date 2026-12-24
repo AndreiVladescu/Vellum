@@ -16,7 +16,7 @@ USAGE:
 ENVIRONMENT:
     VELLUM_PORT              Port to listen on (default 3000)
     VELLUM_DB                SQLite file (default ./vellum.db); migrations run at startup
-    VELLUM_DATA_DIR          Covers and book files (default ./data)
+    VELLUM_DATA_DIR          Covers, book files and photos (default ./data)
     VELLUM_PUBLIC_URL        Base URL used in public share links
                              (default http://localhost:3000)
     VELLUM_BASE_PATH         Public path prefix when a proxy serves Vellum under

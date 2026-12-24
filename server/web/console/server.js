@@ -70,11 +70,13 @@ export function sweepSummary(report){
   const lines = [];
   const missing = (report.missing_files || []).length;
   const covers = (report.missing_covers || []).length;
+  const photos = (report.missing_photos || []).length;
   const orphans = (report.orphan_blobs || []).length;
   if (missing) lines.push(`${missing} attached ${missing === 1 ? 'file is' : 'files are'} missing from disk.`);
   if (covers) lines.push(`${covers} ${covers === 1 ? 'cover is' : 'covers are'} missing from disk.`);
+  if (photos) lines.push(`${photos} ${photos === 1 ? 'photo is' : 'photos are'} missing from disk.`);
   if (orphans) lines.push(`${orphans} ${orphans === 1 ? 'file on disk is' : 'files on disk are'} used by no book (${fmtBytes(report.orphan_bytes)}).`);
-  if (!lines.length) lines.push('Nothing is out of step: every file the database knows about is on disk, and every file on disk belongs to a book.');
+  if (!lines.length) lines.push('Nothing is out of step: every file the database knows about is on disk, and every file on disk is in use.');
   return lines;
 }
 
@@ -104,6 +106,7 @@ export function sweepHtml(report){
   return summary + deleted
     + pathList('Missing attached files (nothing was changed; restore them from a backup or upload them again)', report.missing_files)
     + pathList('Missing covers', report.missing_covers)
+    + pathList('Missing photos of copies and people', report.missing_photos)
     + pathList('Used by no book', report.orphan_blobs)
     + (canDelete
       ? `<div class="row" style="margin-top:10px"><button class="btn sm danger" data-act="sweepdelete">Delete these files…</button></div>`
@@ -154,7 +157,7 @@ export function serverHtml(r){
   parts.push(block('Maintenance', `
     <p style="margin:0 0 4px"><strong>Backup</strong></p>
     <p class="muted" style="margin:0 0 8px">One archive with a consistent copy of the
-      database and every cover and book file. It is built on the server first, then
+      database and every cover, book file and photo. It is built on the server first, then
       downloaded; for a very large library, <code>curl</code> (see the deployment guide)
       streams it without holding it in the browser.</p>
     <p style="margin:18px 0 4px"><strong>Orphaned files</strong></p>

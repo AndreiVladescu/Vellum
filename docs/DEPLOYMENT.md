@@ -282,7 +282,7 @@ same list, commented out at its defaults — to `server/.env` and source it.
 |---|---|---|
 | `VELLUM_PORT` | `3000` | Port to listen on |
 | `VELLUM_DB` | `./vellum.db` | SQLite file; migrations run at startup |
-| `VELLUM_DATA_DIR` | `./data` | Covers and book files |
+| `VELLUM_DATA_DIR` | `./data` | Covers, book files, photos of copies and profile photos |
 | `VELLUM_PUBLIC_URL` | `http://localhost:3000` | Base URL embedded in public share links |
 | `VELLUM_BASE_PATH` | — | Public path prefix when a proxy serves Vellum under one, e.g. `/vellum` (see [Under a path prefix](#under-a-path-prefix)) |
 | `VELLUM_MAX_UPLOAD_MB` | `2048` | Per-file upload cap |
@@ -628,8 +628,8 @@ row is logged and ignored rather than failing the request the user asked for.
 ### Scheduled backups (optional)
 
 Off unless `VELLUM_BACKUP_DIR` is set. The server then writes the same archive
-as the console's **Download a backup** (a consistent database copy plus covers
-and book files) into that folder on a schedule, and deletes the oldest ones
+as the console's **Download a backup** (a consistent database copy plus
+covers, book files and photos) into that folder on a schedule, and deletes the oldest ones
 beyond a limit.
 
 | Variable | Default | Meaning |
@@ -738,8 +738,8 @@ server first gets it.
 ## Backups
 
 **The supported way is one request** (plan 5 #12). `GET /api/admin/snapshot`
-streams a `.tar` containing a consistent copy of the database plus every cover
-and book file:
+streams a `.tar` containing a consistent copy of the database plus every cover,
+book file, photo of a copy and profile photo:
 
 ```sh
 curl -fL -H "Authorization: Bearer $TOKEN" \
@@ -778,6 +778,25 @@ docker run --rm -v vellum-data:/data -v "$PWD:/out" debian:stable-slim \
   tar czf /out/vellum-backup.tar.gz -C /data .
 docker compose start vellum
 ```
+
+### Restoring
+
+The archive holds `vellum.db` and the folders `covers/`, `files/`,
+`copy-photos/` and `avatars/` (a folder is left out when the server never had
+one). To restore:
+
+1. Stop the server.
+2. Unpack the archive into an empty folder.
+3. Put `vellum.db` where `VELLUM_DB` points. Delete any `vellum.db-wal` and
+   `vellum.db-shm` left there by the old database.
+4. Put the folders inside `VELLUM_DATA_DIR`.
+5. Start the server. It must be the version that made the backup, or a newer
+   one.
+6. Run the storage check above: it lists anything the database expects and the
+   disk lacks.
+
+Archives made before photos were included hold only `covers/` and `files/`, so
+the check will list the photos as missing.
 
 The **app** also exports a complete archive (Preferences → Backup), which is the
 easier route for a single-user library.

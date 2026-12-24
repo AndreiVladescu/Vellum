@@ -304,7 +304,8 @@ volume, and health-checks `/health` with a real request. A `v*` tag builds
 musl-static Linux binaries plus Windows, macOS and the Android artefacts.
 
 **One-command backup.** `GET /api/admin/snapshot` (master-only) streams a tar of
-a `VACUUM INTO` copy of the database plus the blob directory — consistent without
+a `VACUUM INTO` copy of the database plus the blobs (covers, book files, photos
+of copies, avatars: `admin::BLOB_DIRS`) — consistent without
 touching the live WAL, which is the trap in doing it by hand.
 `POST /api/admin/sweep` reports rows whose blobs are missing and blobs no row
 references, deleting nothing unless asked (plan 5 #12) — the server-side

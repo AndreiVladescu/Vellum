@@ -223,6 +223,14 @@ check('a report counts what it found, lists it, and offers the delete', () => {
   assert.ok(html.includes('data-act="sweepdelete"'));
 });
 
+check('missing photos are counted and listed', () => {
+  const { sandbox } = load();
+  const html = sandbox.sweepHtml({ ...CLEAN, missing_photos: ['p1: copy-photos/p1'] });
+  assert.ok(html.includes('1 photo is missing from disk.'));
+  assert.ok(html.includes('copy-photos/p1'));
+  assert.ok(!html.includes('Nothing is out of step'));
+});
+
 check('long lists are cut with a count of the rest', () => {
   const { sandbox } = load();
   const many = Array.from({ length: 25 }, (_, i) => `files/aa/${i}.pdf`);

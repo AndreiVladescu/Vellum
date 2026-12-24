@@ -21,6 +21,11 @@ use crate::AppState;
 use crate::auth::AuthUser;
 use crate::error::{AppError, AppResult};
 
+/// Every directory under the data dir that holds bytes a row points at. The
+/// backup and the sweep both work from this list; a new kind of blob belongs in
+/// it, or backups leave it out.
+const BLOB_DIRS: [&str; 4] = ["covers", "files", "copy-photos", "avatars"];
+
 #[derive(Deserialize)]
 pub struct SweepQuery {
     /// Delete blobs no row references. Off by default: a sweep that deletes by
@@ -36,6 +41,8 @@ pub struct SweepReport {
     pub missing_files: Vec<String>,
     /// Books whose `cover_path` points at nothing.
     pub missing_covers: Vec<String>,
+    /// Pictures of physical copies, and profile photos, whose bytes are missing.
+    pub missing_photos: Vec<String>,
     /// Blobs on disk that no row references.
     pub orphan_blobs: Vec<String>,
     pub orphan_bytes: u64,
@@ -57,6 +64,7 @@ pub async fn sweep(
     let mut referenced = std::collections::HashSet::new();
     let mut missing_files = Vec::new();
     let mut missing_covers = Vec::new();
+    let mut missing_photos = Vec::new();
 
     let files: Vec<(String, String)> = sqlx::query_as("SELECT id, path FROM book_file")
         .fetch_all(&state.db)
@@ -79,13 +87,27 @@ pub async fn sweep(
         }
     }
 
+    let photos: Vec<(String, String)> = sqlx::query_as(
+        "SELECT id, path FROM copy_photo \
+         UNION ALL SELECT id, avatar_path FROM app_user WHERE avatar_path IS NOT NULL",
+    )
+    .fetch_all(&state.db)
+    .await?;
+    for (id, path) in photos {
+        referenced.insert(normalise(&path));
+        if !state.data_dir.join(&path).exists() {
+            missing_photos.push(format!("{id}: {path}"));
+        }
+    }
+
     let mut orphan_blobs = Vec::new();
     let mut orphan_bytes = 0;
     let mut deleted = 0;
     // `files/` is sharded two hex characters deep since plan 5 #9, so the walk
     // descends one level there. `covers/` is flat apart from `covers/thumbs/`,
     // a derived cache with no rows behind it, which stays skipped.
-    let mut dirs: Vec<String> = vec!["covers".to_string(), "files".to_string()];
+    // The two picture directories are flat.
+    let mut dirs: Vec<String> = BLOB_DIRS.iter().map(|d| d.to_string()).collect();
     if let Ok(mut shards) = tokio::fs::read_dir(state.data_dir.join("files")).await {
         while let Ok(Some(shard)) = shards.next_entry().await {
             let name = shard.file_name().to_string_lossy().to_string();
@@ -129,6 +151,7 @@ pub async fn sweep(
     tracing::info!(
         missing_files = missing_files.len(),
         missing_covers = missing_covers.len(),
+        missing_photos = missing_photos.len(),
         orphans = orphan_blobs.len(),
         deleted,
         "integrity sweep"
@@ -137,6 +160,7 @@ pub async fn sweep(
     Ok(Json(SweepReport {
         missing_files,
         missing_covers,
+        missing_photos,
         orphan_blobs,
         orphan_bytes,
         deleted,
@@ -234,7 +258,7 @@ pub(crate) async fn build_archive(
         let file = std::fs::File::create(&archive_for_task)?;
         let mut builder = tar::Builder::new(file);
         builder.append_path_with_name(&db_copy, "vellum.db")?;
-        for sub in ["covers", "files"] {
+        for sub in BLOB_DIRS {
             let dir = data_dir.join(sub);
             if dir.is_dir() {
                 builder.append_dir_all(sub, &dir)?;

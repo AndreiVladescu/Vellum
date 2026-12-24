@@ -2207,6 +2207,101 @@ async fn a_snapshot_restores_to_a_database_with_the_same_books() {
     std::fs::remove_dir_all(&restore).ok();
 }
 
+/// A book with a photographed copy, and a master with a profile photo.
+async fn add_pictures(app: &axum::Router, master: &str) {
+    let book = create_book(app, master, "Signed first edition").await;
+    for (uri, body) in [
+        ("/api/copies/c1", json!({ "book_id": book })),
+        ("/api/copy-photos/p1", json!({ "copy_id": "c1" })),
+    ] {
+        let (status, body) = call(app, "PUT", uri, Some(master), Some(body)).await;
+        assert_eq!(status, StatusCode::OK, "{uri}: {body}");
+    }
+    let png = [
+        &[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A][..],
+        &[0; 32],
+    ]
+    .concat();
+    for uri in ["/api/copy-photos/p1/image", "/api/profile/avatar"] {
+        let request = Request::builder()
+            .method("PUT")
+            .uri(uri)
+            .header("authorization", format!("Bearer {master}"))
+            .body(Body::from(png.clone()))
+            .unwrap();
+        let response = app.clone().oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK, "{uri}");
+    }
+}
+
+#[tokio::test]
+async fn a_snapshot_holds_every_kind_of_blob() {
+    let (app, data_dir) = test_app_with_dir().await;
+    let master = register_master(&app).await;
+    add_pictures(&app, &master).await;
+    for (dir, name) in [("covers", "a.jpg"), ("files", "b.pdf")] {
+        std::fs::create_dir_all(data_dir.join(dir)).unwrap();
+        std::fs::write(data_dir.join(dir).join(name), b"x").unwrap();
+    }
+
+    let request = Request::builder()
+        .uri("/api/admin/snapshot")
+        .header("authorization", format!("Bearer {master}"))
+        .body(Body::empty())
+        .unwrap();
+    let response = app.clone().oneshot(request).await.unwrap();
+    let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+        .await
+        .unwrap();
+    let names: Vec<String> = tar::Archive::new(std::io::Cursor::new(&bytes[..]))
+        .entries()
+        .unwrap()
+        .map(|e| e.unwrap().path().unwrap().display().to_string())
+        .collect();
+    for wanted in ["vellum.db", "covers/a.jpg", "files/b.pdf", "copy-photos/p1"] {
+        assert!(
+            names.iter().any(|n| n == wanted),
+            "{wanted} not in {names:?}"
+        );
+    }
+    assert!(
+        names
+            .iter()
+            .any(|n| n.len() > "avatars/".len() && n.starts_with("avatars/")),
+        "no profile photo in {names:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_sweep_covers_photos_of_copies_and_people() {
+    let (app, data_dir) = test_app_with_dir().await;
+    let master = register_master(&app).await;
+    add_pictures(&app, &master).await;
+    std::fs::write(data_dir.join("copy-photos/stray"), b"x").unwrap();
+    std::fs::write(data_dir.join("avatars/gone-account"), b"x").unwrap();
+
+    let sweep = "/api/admin/sweep?delete_orphans=true";
+    let (status, report) = call(&app, "POST", sweep, Some(&master), None).await;
+    assert_eq!(status, StatusCode::OK, "{report}");
+    let mut orphans: Vec<&str> = report["orphan_blobs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|o| o.as_str().unwrap())
+        .collect();
+    orphans.sort_unstable();
+    assert_eq!(orphans, ["avatars/gone-account", "copy-photos/stray"]);
+    assert_eq!(report["missing_photos"], json!([]));
+    assert!(
+        data_dir.join("copy-photos/p1").exists(),
+        "pictures in use stay"
+    );
+
+    std::fs::remove_file(data_dir.join("copy-photos/p1")).unwrap();
+    let (_, report) = call(&app, "POST", "/api/admin/sweep", Some(&master), None).await;
+    assert_eq!(report["missing_photos"], json!(["p1: copy-photos/p1"]));
+}
+
 #[tokio::test]
 async fn a_snapshot_leaves_no_workspace_behind() {
     let (app, data_dir) = test_app_with_dir().await;
