@@ -14,6 +14,7 @@ import '../data/library_repository.dart';
 import '../data/shelf_service.dart';
 import '../l10n/gen/app_localizations.dart';
 import '../loans/borrow_requests.dart';
+import '../navigation_history.dart';
 import '../physical/find_copy.dart';
 import '../server/connection_store.dart';
 import '../server/write_access_request.dart';
@@ -431,7 +432,7 @@ class _BookDetailBodyState extends State<_BookDetailBody> {
     );
     if (confirmed != true) return;
     await repository.trashBook(book.id);
-    navigator.pop();
+    navigator.pop(NavigationHistory.gone);
     // The grace period makes an in-place undo cheap and honest: restoring is
     // one column write, not a restore from backup.
     messenger.showSnackBar(

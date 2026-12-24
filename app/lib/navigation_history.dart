@@ -2,6 +2,12 @@ import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
+/// A page route that is not a [MaterialPageRoute] but can still be built again,
+/// so that forward can return to it.
+abstract interface class RebuildableRoute {
+  WidgetBuilder get contentBuilder;
+}
+
 /// Back and forward for the mouse's side buttons, and for Alt+Left/Right.
 ///
 /// **Why forward needs bookkeeping at all.** `Navigator` has a back stack and
@@ -14,8 +20,10 @@ import 'package:flutter/services.dart';
 ///
 /// The consequence, which is the honest one: forward *rebuilds* the page rather
 /// than restoring it. You return to the same book, not to the same scroll
-/// position. Dialogs and sheets are not [MaterialPageRoute]s and are left out
-/// entirely, which is right — nobody means "reopen that dialog".
+/// position. A route with an animation of its own, like the one a book opens
+/// with, takes part by being a [RebuildableRoute]. Dialogs and sheets are
+/// neither and are left out entirely, which is right — nobody means "reopen
+/// that dialog".
 class NavigationHistory extends NavigatorObserver {
   /// Pages gone back from, newest last. Bounded because each entry pins a
   /// closure — and its captures — alive.
@@ -34,17 +42,32 @@ class NavigationHistory extends NavigatorObserver {
   /// new one and doesn't wipe the rest of the forward stack.
   WidgetBuilder? _replaying;
 
+  /// What a page pops with when there is nothing left to come back to, such as
+  /// a book that was just moved to the trash.
+  static const gone = 'gone'; // i18n-ignore: never shown
+
+  static WidgetBuilder? _builderOf(Route<dynamic> route) => switch (route) {
+        MaterialPageRoute(:final builder) => builder,
+        RebuildableRoute(:final contentBuilder) => contentBuilder,
+        _ => null,
+      };
+
   @override
   void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) {
-    if (route is! MaterialPageRoute) return;
-    _forwardPages.add(route.builder);
+    final builder = _builderOf(route);
+    if (builder == null) return;
+    _forwardPages.add(builder);
     if (_forwardPages.length > _limit) _forwardPages.removeAt(0);
+    route.popped.then((result) {
+      if (result == gone) _forwardPages.remove(builder);
+    });
   }
 
   @override
   void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
-    if (route is! MaterialPageRoute) return;
-    if (identical(route.builder, _replaying)) {
+    final builder = _builderOf(route);
+    if (builder == null) return;
+    if (identical(builder, _replaying)) {
       _replaying = null;
       return;
     }

@@ -6,6 +6,14 @@ follow [semantic versioning](https://semver.org/).
 
 ---
 
+## Unreleased
+
+### Fixed
+
+- The mouse's forward button, and Alt+Right, return to a book you just left.
+
+---
+
 ## v1.6.1 — 2026-12-24
 
 A new look for the app and the web console, with your books taking up nearly

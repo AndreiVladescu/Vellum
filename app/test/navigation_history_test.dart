@@ -8,6 +8,7 @@ import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vellum/navigation_history.dart';
+import 'package:vellum/shelf/book_open_route.dart';
 
 /// The app shell, near enough: a home page that can push named pages, with the
 /// history installed as an observer and the mouse wrapper above it.
@@ -47,6 +48,34 @@ Future<void> _sideButton(WidgetTester tester, int button) async {
 }
 
 void main() {
+  testWidgets('forward returns to a book opened from the shelf, but not to '
+      'one that was thrown away', (tester) async {
+    final history = NavigationHistory();
+    final navigator = GlobalKey<NavigatorState>();
+    await tester.pumpWidget(_app(history, navigator: navigator));
+    void openBook() => navigator.currentState!.push(BookOpenRoute(
+          bookRect: const Rect.fromLTWH(10, 10, 30, 100),
+          bookFace: const SizedBox(),
+          detailBuilder: (_) => const Scaffold(body: Text('A book')),
+        ));
+
+    openBook();
+    await tester.pumpAndSettle();
+    await _sideButton(tester, kBackMouseButton);
+    expect(find.text('A book'), findsNothing);
+    await _sideButton(tester, kForwardMouseButton);
+    expect(find.text('A book'), findsOneWidget);
+    await _sideButton(tester, kBackMouseButton);
+    expect(find.text('A book'), findsNothing);
+
+    openBook();
+    await tester.pumpAndSettle();
+    navigator.currentState!.pop(NavigationHistory.gone);
+    await tester.pumpAndSettle();
+    await _sideButton(tester, kForwardMouseButton);
+    expect(find.text('A book'), findsNothing);
+  });
+
   testWidgets('the back button closes the page, forward reopens it',
       (tester) async {
     final history = NavigationHistory();

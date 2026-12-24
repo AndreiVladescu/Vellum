@@ -1,15 +1,19 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../navigation_history.dart';
+
 /// Route that animates a book being eased partway out of the shelf: the tapped
 /// book grows a little — as if pulled forward off the shelf — while the detail
 /// page fades in over it. Popping the route reverses it, so the book shrinks
 /// back to its original size and slots back onto the shelf.
-class BookOpenRoute extends PageRouteBuilder<void> {
+class BookOpenRoute extends PageRouteBuilder<void>
+    implements RebuildableRoute {
   BookOpenRoute({
     required Rect bookRect,
     required Widget bookFace,
     required WidgetBuilder detailBuilder,
-  }) : super(
+  })  : contentBuilder = detailBuilder,
+        super(
           opaque: false,
           transitionDuration: const Duration(milliseconds: 380),
           reverseTransitionDuration: const Duration(milliseconds: 320),
@@ -24,6 +28,10 @@ class BookOpenRoute extends PageRouteBuilder<void> {
             );
           },
         );
+
+  /// The book's page, for the mouse's forward button.
+  @override
+  final WidgetBuilder contentBuilder;
 }
 
 class _BookOpenTransition extends StatelessWidget {
