@@ -453,3 +453,29 @@ async fn an_interrupted_audio_download_resumes_with_a_range() {
     assert_eq!(status, StatusCode::PARTIAL_CONTENT);
     assert_eq!(rest, audio[split..].to_vec());
 }
+
+#[tokio::test]
+async fn an_audio_part_added_later_reaches_a_device_that_has_the_book() {
+    let app = app().await;
+    let token = register(&app).await;
+    make_book(&app, &token, "dune").await;
+    // Timestamps have one-second resolution, and the cursor is inclusive.
+    tokio::time::sleep(std::time::Duration::from_millis(1100)).await;
+    let (_, first) = call(
+        &app,
+        "GET",
+        "/api/books?cursor=&audio=1",
+        Some(&token),
+        None,
+    )
+    .await;
+    let cursor = first["server_now"].as_str().unwrap().replace(' ', "%20");
+    let delta = format!("/api/books?cursor={cursor}&audio=1");
+    let (_, before) = call(&app, "GET", &delta, Some(&token), None).await;
+    assert_eq!(before["books"].as_array().unwrap().len(), 0, "{before}");
+
+    let (status, body) = upload(&app, &token, "dune", "filename=01.mp3", mp3_bytes("x")).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (_, after) = call(&app, "GET", &delta, Some(&token), None).await;
+    assert_eq!(after["books"][0]["files"][0]["format"], "mp3", "{after}");
+}

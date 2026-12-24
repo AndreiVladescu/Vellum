@@ -505,6 +505,13 @@ pub async fn upload_file(
     // no text to index, and a part's file name ("01 - Chapter 1.mp3") would be
     // a wrong guess at the book's title.
     if is_audio {
+        // The book still has to say it changed, as it does for a PDF or EPUB
+        // (there `apply_filename_metadata` stamps it): files travel inside the
+        // book, so a delta pull never saw a part added to a book it had.
+        let _ = sqlx::query("UPDATE book SET updated_at = datetime('now') WHERE id = ?")
+            .bind(&id)
+            .execute(&state.db)
+            .await;
         return Ok(Json(file));
     }
 
