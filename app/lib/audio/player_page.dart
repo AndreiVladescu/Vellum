@@ -330,6 +330,8 @@ class _PlayerPageState extends State<PlayerPage> {
             // so a second tap takes the wish back.
             IconButton.filled(
               iconSize: 40,
+              // Named: the bridge in main.dart turns it black otherwise.
+              color: theme.colorScheme.onPrimary,
               tooltip: player.playing || player.playPending
                   ? l10n.playerPause
                   : l10n.playerPlay,

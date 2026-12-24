@@ -109,6 +109,8 @@ class _Bar extends StatelessWidget {
                             onPressed: () => player.skip(const Duration(seconds: -30)),
                           ),
                           IconButton.filled(
+                            // Named: the bridge in main.dart turns it black.
+                            color: theme.colorScheme.onPrimary,
                             tooltip:
                                 player.playing ? l10n.playerPause : l10n.playerPlay,
                             icon: Icon(

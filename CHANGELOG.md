@@ -28,6 +28,8 @@ follow [semantic versioning](https://semver.org/).
 - An audiobook in several files counts as one book in that list, not one per
   file.
 - The mouse's forward button, and Alt+Right, return to a book you just left.
+- The year card shows its bar per month again, and the player's play button its
+  icon: both were drawn in the colour behind them.
 
 ---
 

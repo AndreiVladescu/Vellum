@@ -141,6 +141,14 @@ void main() {
             expect(contrast(text, ground), greaterThanOrEqualTo(4.5),
                 reason: name);
           }
+          // Shapes drawn on each other: the year card's bars, the avatar on
+          // the menu's header. Once the same colour, and so invisible.
+          final s = p.toScheme(brightness);
+          expect(contrast(s.primary, s.primaryContainer),
+              greaterThanOrEqualTo(3), reason: 'accent on its container');
+          final fab = lookTheme(look, brightness).floatingActionButtonTheme;
+          expect((fab.backgroundColor, fab.foregroundColor),
+              (p.accent, p.onAccent));
         });
       }
     }

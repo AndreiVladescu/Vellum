@@ -195,8 +195,9 @@ class LookPalette {
         outlineVariant: rule,
         primary: accent,
         onPrimary: onAccent,
-        primaryContainer: accent,
-        onPrimaryContainer: onAccent,
+        // Not the accent again: Material draws the two on each other.
+        primaryContainer: soft,
+        onPrimaryContainer: onSoft,
         secondary: accent,
         onSecondary: onAccent,
         secondaryContainer: soft,
@@ -331,6 +332,8 @@ ThemeData lookTheme(AppLook look, Brightness brightness) {
     textButtonTheme: TextButtonThemeData(style: buttonStyle),
     segmentedButtonTheme: SegmentedButtonThemeData(style: buttonStyle),
     floatingActionButtonTheme: FloatingActionButtonThemeData(
+      backgroundColor: palette.accent,
+      foregroundColor: palette.onAccent,
       elevation: flat ? 0 : 3,
       shape: button,
     ),

@@ -466,6 +466,9 @@ void main() {
     await tester.pumpWidget(MaterialApp(
       localizationsDelegates: appLocalizationsDelegates,
       supportedLocales: L10n.supportedLocales,
+      // As in main.dart: it is what used to turn this icon black.
+      // ignore: deprecated_member_use
+      builder: (_, child) => MaterialUiCompatibilityBridge(child: child!),
       home: Scaffold(bottomNavigationBar: NowPlayingBar(host: host)),
     ));
     expect(find.text('Dune'), findsNothing, reason: 'nothing loaded, no bar');
@@ -475,6 +478,9 @@ void main() {
     await settle();
     expect(find.text('Dune'), findsOneWidget);
     expect(find.text('Part 1'), findsOneWidget);
+    final icon = tester.element(find.byIcon(Icons.play_arrow));
+    expect(IconTheme.of(icon).color, Theme.of(icon).colorScheme.onPrimary,
+        reason: 'the icon has to show on the button');
 
     await tester.tap(find.byTooltip('Play'));
     await settle();
