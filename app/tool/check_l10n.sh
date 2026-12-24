@@ -179,6 +179,7 @@ MIGRATED=(
   lib/reader/epub_pagination.dart
   lib/reader/epub_reader_page.dart
   lib/reader/epub_search.dart
+  lib/reader/epub_selection.dart
   lib/reader/ink_tools.dart
   lib/reader/night_mode.dart
   lib/reader/html_entities.dart

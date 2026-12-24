@@ -1,9 +1,11 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/gestures.dart'
     show HitTestResult, PointerDeviceKind, kLongPressTimeout, kTouchSlop;
+import 'package:flutter/rendering.dart' show SelectedContent;
 import 'package:flutter/scheduler.dart';
 import 'package:flutter_widget_from_html_core/flutter_widget_from_html_core.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
@@ -30,6 +32,7 @@ import 'epub_pagination.dart';
 import 'paged_chapter.dart';
 import 'reader_gestures.dart';
 import 'epub_search.dart';
+import 'epub_selection.dart';
 import 'reader_hotkeys.dart';
 import 'reader_search_field.dart';
 import 'page_metric.dart';
@@ -348,10 +351,17 @@ class _EpubReaderPageState extends State<EpubReaderPage>
   }
 
   /// Reports the live text selection inside the chapter (plan 5 #22). The range
-  /// it gives is in characters of the *rendered* chapter text, which is what
-  /// makes an EPUB locator an approximation — see [_highlightSelection].
+  /// it gives is in characters of the *rendered* chapter, which are not the
+  /// characters of its plain text — see [_locateSelection].
   final _selectionNotifier = SelectionListenerNotifier();
   ({int start, int end})? _selectionRange;
+
+  /// The words last selected, as the page has them. Only current while there is
+  /// a [_selectionRange]; read through [_selectedWords].
+  String _lastSelectedWords = '';
+
+  /// What the toolbar was last built for — see [_onSelectionMoved].
+  ({bool any, String? word}) _toolbarSelection = (any: false, word: null);
 
   /// Whether this chapter is bookmarked, so the action toggles instead of
   /// stacking. One bookmark per chapter: any finer and a long chapter collects
@@ -592,34 +602,74 @@ class _EpubReaderPageState extends State<EpubReaderPage>
   void _onSelectionChanged() {
     if (!_selectionNotifier.registered) return;
     final range = _selectionNotifier.selection.range;
-    final next = range == null
+    // Dragged backwards, it ends before it starts.
+    _selectionRange = range == null
         ? null
-        : (start: range.startOffset, end: range.endOffset);
+        : (
+            start: math.min(range.startOffset, range.endOffset),
+            end: math.max(range.startOffset, range.endOffset),
+          );
+    _onSelectionMoved();
+  }
+
+  void _onSelectedContent(SelectedContent? content) {
+    _lastSelectedWords = content?.plainText ?? '';
+    _onSelectionMoved();
+  }
+
+  void _onSelectionMoved() {
     // Rebuild only when something the toolbar shows changes; this fires
     // continuously while dragging. Two things do: whether there is a selection
-    // at all, and whether it is a single word — which is what decides if the
-    // dictionary button is there. Without the second test, narrowing a phrase
-    // down to one word never brings the button back.
-    final had = _selectionRange != null;
-    final hadWord = _selectionIsWord;
-    _selectionRange = next;
+    // at all, and which single word it is, if it is one — what the dictionary
+    // button offers to look up.
+    final now = (any: _selectionRange != null, word: _selectedWord);
+    final before = _toolbarSelection;
+    if (now == before || !mounted) return;
+    _toolbarSelection = now;
     // Selecting text is asking for the toolbar — highlight, note, look up,
     // translate all live there. Only on the edge where a selection appears.
-    if (!had && next != null && _chromeHidden && mounted &&
+    if (!before.any && now.any && _chromeHidden &&
         // Not mid-swipe: a sideways drag selects on its way across.
         _pointerStart == null) {
       _setReadingMode(false);
     }
-    if (((next != null) != had || _selectionIsWord != hadWord) && mounted) {
-      setState(() {});
-    }
+    setState(() {});
   }
 
-  /// Whether what is selected right now is one word — see [singleWord].
-  bool get _selectionIsWord {
-    final epub = _loaded;
-    if (epub == null || _selectionRange == null) return false;
-    return singleWord(_selectedText(epub)) != null;
+  /// The words selected right now, as the page has them: paragraphs run into
+  /// one another. Empty when nothing is.
+  String get _selectedWords =>
+      _selectionRange == null ? '' : _lastSelectedWords.trim();
+
+  /// The selection, if it is one word — see [singleWord].
+  String? get _selectedWord => singleWord(_selectedWords);
+
+  /// The selection in the chapter's plain text: the words selected, and where
+  /// they are. Null when there are none.
+  ///
+  /// The words are what counts. They are looked for in the text, and the place
+  /// they were selected at only says which occurrence was meant; an offset on
+  /// the page is not one in the text (see `epub_selection.dart`).
+  LocatedText? _locateSelection(EpubBook epub) {
+    final range = _selectionRange;
+    final words = _selectedWords;
+    if (range == null || words.isEmpty) return null;
+    final plain = epub.chapters[_chapter].plainText;
+    final page = _selectionArea.currentContext?.findRenderObject();
+    final before = page == null ? '' : selectableText(page);
+    final found = locateSelection(
+      plain: plain,
+      selected: words,
+      lettersBefore:
+          lettersIn(before.substring(0, math.min(range.start, before.length))),
+    );
+    if (found != null) return found;
+    final start = range.start.clamp(0, plain.length);
+    return (
+      start: start,
+      end: (start + words.length).clamp(start, plain.length),
+      quote: words,
+    );
   }
 
   /// The marker currently in hand. A setting, not a question asked per
@@ -659,25 +709,19 @@ class _EpubReaderPageState extends State<EpubReaderPage>
 
   /// Stores the current selection as a highlight (optionally with a note).
   ///
-  /// **Honest about its own precision.** The offsets come from Flutter's
-  /// selection, i.e. from the *rendered* chapter, while the quote is taken from
-  /// this app's plain-text extraction of the same chapter; whitespace handling
-  /// can make the two disagree by a few characters. That is exactly why the
-  /// locator is versioned and why [resolveOffsets] treats the quote as
-  /// authoritative and the offsets as a hint — a highlight that moves slightly
-  /// beats one that confidently points at the wrong sentence.
+  /// The quote is what identifies the passage and the offsets are a hint, which
+  /// is why the locator is versioned and why [resolveOffsets] looks for the
+  /// words: a highlight that moves slightly beats one that confidently points
+  /// at the wrong sentence.
   Future<void> _highlightSelection(EpubBook epub, {bool withNote = false}) async {
-    final range = _selectionRange;
-    if (range == null) return;
-    final plain = epub.chapters[_chapter].plainText;
-    final start = range.start.clamp(0, plain.length);
-    final end = range.end.clamp(start, plain.length);
-    final quote = plain.substring(start, end).trim();
-    if (quote.isEmpty) {
+    if (_selectionRange == null) return;
+    final passage = _locateSelection(epub);
+    if (passage == null) {
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text(L10n.of(context).readerSelectTextFirst)));
       return;
     }
+    final quote = passage.quote;
 
     final colour = _highlightColour;
 
@@ -690,7 +734,8 @@ class _EpubReaderPageState extends State<EpubReaderPage>
       bookId: widget.book.id,
       kind: withNote ? AnnotationKind.note : AnnotationKind.highlight,
       chapter: _chapter,
-      locator: EpubTextLocator(chapter: _chapter, start: start, end: end),
+      locator: EpubTextLocator(
+          chapter: _chapter, start: passage.start, end: passage.end),
       quotedText: quote,
       note: note,
       color: colour.argb,
@@ -704,30 +749,17 @@ class _EpubReaderPageState extends State<EpubReaderPage>
     );
   }
 
-  /// The selected text, as the chapter's own plain text has it.
-  String _selectedText(EpubBook epub) {
-    final range = _selectionRange;
-    if (range == null) return '';
-    final plain = epub.chapters[_chapter].plainText;
-    final start = range.start.clamp(0, plain.length);
-    final end = range.end.clamp(start, plain.length);
-    return plain.substring(start, end).trim();
-  }
-
   /// Looks the selected word up. Words only, as asked — see [singleWord].
   Future<void> _defineSelection(EpubBook epub) async {
-    final range = _selectionRange;
-    if (range == null) return;
-    final word = singleWord(_selectedText(epub));
-    if (word == null) {
+    if (_selectionRange == null) return;
+    final word = _selectedWord;
+    final passage = _locateSelection(epub);
+    if (word == null || passage == null) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
         content: Text(L10n.of(context).readerSelectWord),
       ));
       return;
     }
-    final plain = epub.chapters[_chapter].plainText;
-    final start = range.start.clamp(0, plain.length);
-    final end = range.end.clamp(start, plain.length);
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -738,7 +770,8 @@ class _EpubReaderPageState extends State<EpubReaderPage>
           bookId: widget.book.id,
           kind: AnnotationKind.note,
           chapter: _chapter,
-          locator: EpubTextLocator(chapter: _chapter, start: start, end: end),
+          locator: EpubTextLocator(
+              chapter: _chapter, start: passage.start, end: passage.end),
           quotedText: word,
           note: definition,
           color: _highlightColour.argb,
@@ -756,11 +789,9 @@ class _EpubReaderPageState extends State<EpubReaderPage>
   /// named. The chapter as a fallback for the same reason the PDF reader sends
   /// the page: the question "what is this about" comes before the reading.
   Future<void> _askAi(EpubBook epub, {bool wholeChapter = false}) async {
-    final range = _selectionRange;
-    final plain = epub.chapters[_chapter].plainText;
-    final selected = wholeChapter ? '' : _selectedText(epub);
-    final passage = selected.isEmpty ? plain.trim() : selected;
-    final what = selected.isEmpty ? 'chapter' : 'passage';
+    final selected = wholeChapter ? null : _locateSelection(epub);
+    final passage = selected?.quote ?? epub.chapters[_chapter].plainText;
+    final what = selected == null ? 'chapter' : 'passage';
     if (passage.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(L10n.of(context).readerNoTextToSend)),
@@ -769,8 +800,6 @@ class _EpubReaderPageState extends State<EpubReaderPage>
     }
     final settings = await _aiSettings();
     if (!mounted) return;
-    final start = range == null ? 0 : range.start.clamp(0, plain.length);
-    final end = range == null ? 0 : range.end.clamp(start, plain.length);
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -784,10 +813,11 @@ class _EpubReaderPageState extends State<EpubReaderPage>
           bookId: widget.book.id,
           kind: AnnotationKind.note,
           chapter: _chapter,
-          locator: selected.isEmpty
+          locator: selected == null
               ? EpubScrollLocator(chapter: _chapter, fraction: 0)
-              : EpubTextLocator(chapter: _chapter, start: start, end: end),
-          quotedText: selected.isEmpty ? null : selected,
+              : EpubTextLocator(
+                  chapter: _chapter, start: selected.start, end: selected.end),
+          quotedText: selected?.quote,
           note: answer,
           color: _highlightColour.argb,
         ),
@@ -800,13 +830,9 @@ class _EpubReaderPageState extends State<EpubReaderPage>
   /// same things in the same order, and this is one of them.
   Future<void> _translateSelection(EpubBook epub) async {
     final settings = _settings;
-    final range = _selectionRange;
-    if (settings == null || range == null) return;
-    final plain = epub.chapters[_chapter].plainText;
-    final start = range.start.clamp(0, plain.length);
-    final end = range.end.clamp(start, plain.length);
-    final quote = plain.substring(start, end).trim();
-    if (quote.isEmpty) {
+    if (settings == null || _selectionRange == null) return;
+    final passage = _locateSelection(epub);
+    if (passage == null) {
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text(L10n.of(context).readerSelectTextFirst)));
       return;
@@ -816,15 +842,15 @@ class _EpubReaderPageState extends State<EpubReaderPage>
       isScrollControlled: true,
       showDragHandle: true,
       builder: (_) => TranslateSheet(
-        passage: quote,
+        passage: passage.quote,
         settings: settings,
-
         onSaveAsNote: (translation) => _annotations.add(
           bookId: widget.book.id,
           kind: AnnotationKind.note,
           chapter: _chapter,
-          locator: EpubTextLocator(chapter: _chapter, start: start, end: end),
-          quotedText: quote,
+          locator: EpubTextLocator(
+              chapter: _chapter, start: passage.start, end: passage.end),
+          quotedText: passage.quote,
           note: translation,
           color: _highlightColour.argb,
         ),
@@ -1013,10 +1039,8 @@ class _EpubReaderPageState extends State<EpubReaderPage>
     }
     _readAloud.bookLanguage = epub.language;
     final length = epub.chapters[_chapter].plainText.length;
-    final selection = _selectionRange;
-    final offset = selection != null && selection.end > selection.start
-        ? selection.start
-        : (_topOfViewFraction() * length).floor();
+    final offset = _locateSelection(epub)?.start ??
+        (_topOfViewFraction() * length).floor();
     await _readAloud.start(_chapter, offset: offset);
     if (mounted && _readAloud.controller.current == null &&
         !_readAloud.controller.active) {
@@ -1500,11 +1524,10 @@ class _EpubReaderPageState extends State<EpubReaderPage>
                       onPressed: () => _highlightSelection(epub, withNote: true),
                     ),
                     // A word, not a phrase — the same rule as the PDF reader.
-                    if (_selectionIsWord)
+                    if (_selectedWord case final word?)
                       ReaderAction(
                         icon: Icons.menu_book_outlined,
-                        label: l10n
-                            .readerActLookUp(singleWord(_selectedText(epub))!),
+                        label: l10n.readerActLookUp(word),
                         onPressed: () => _defineSelection(epub),
                       ),
                     ReaderAction(
@@ -1614,6 +1637,7 @@ class _EpubReaderPageState extends State<EpubReaderPage>
             // #222` is black on black); its *pictures* are the factory's job.
             final chapterView = SelectionArea(
               key: _selectionArea,
+              onSelectionChanged: _onSelectedContent,
               child: SelectionListener(
                 selectionNotifier: _selectionNotifier,
                 child: HtmlWidget(
