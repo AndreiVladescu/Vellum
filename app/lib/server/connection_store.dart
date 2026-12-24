@@ -97,7 +97,9 @@ class ServerConnection extends ChangeNotifier {
       token = prefs.getString(_tokenKey);
       insecure = token != null && token.isNotEmpty;
     }
-    return ServerConnection._(prefs, storage, token, insecure);
+    final connection = ServerConnection._(prefs, storage, token, insecure);
+    await connection._syncInFullOnce();
+    return connection;
   }
 
   // Every keyring access goes through these two, so [keyringDisabled] takes
@@ -179,6 +181,16 @@ class ServerConnection extends ChangeNotifier {
     if (url.isNotEmpty) {
       await _prefs.setString(_readingCursorKey(url), value);
     }
+  }
+
+  /// Up to 1.6.1 a sync moved its cursor past a file or a highlight that had
+  /// failed to arrive, and never asked for it again. One full pull, after the
+  /// update that fixed it, fetches what those devices are still missing.
+  Future<void> _syncInFullOnce() async {
+    const done = 'sync.refetchedAfterMissedDownloads';
+    if (_prefs.getBool(done) ?? false) return;
+    await clearAllSyncCursors();
+    await _prefs.setBool(done, true);
   }
 
   /// Drops every delta-pull cursor (all servers), forcing a full pull next time.

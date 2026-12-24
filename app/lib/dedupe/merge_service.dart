@@ -3,7 +3,6 @@ import 'package:drift/drift.dart';
 import '../data/database.dart';
 import '../data/sync_clock.dart';
 import '../data/library_repository.dart';
-import '../data/reading_status.dart';
 import '../l10n/gen/app_localizations.dart';
 
 /// Which book's value to keep for a field where the two disagree.

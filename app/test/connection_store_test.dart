@@ -27,6 +27,18 @@ void main() {
         reason: 'unrelated prefs are untouched');
   });
 
+  test('the first start after the update syncs in full, once', () async {
+    SharedPreferences.setMockInitialValues({
+      'server.url': 'http://a.test',
+      'sync.cursor.http://a.test': '2024-01-01 00:00:00',
+    });
+    final first = await ServerConnection.load();
+    expect(first.syncCursor, isNull);
+
+    await first.setSyncCursor('2026-12-25 00:00:00');
+    expect((await ServerConnection.load()).syncCursor, '2026-12-25 00:00:00');
+  });
+
   test('disconnect forgets the session even when the server never answers',
       () async {
     // The Android report: pressing Disconnect did nothing at all. It awaited

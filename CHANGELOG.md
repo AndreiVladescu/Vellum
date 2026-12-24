@@ -32,6 +32,24 @@ follow [semantic versioning](https://semver.org/).
   icon: both were drawn in the colour behind them.
 - On older Android phones, no grey strip behind the clock on the shelf and a
   book's page.
+- **"Remove every book from this device" keeps the server's books.** Emptying the
+  trash afterwards, or waiting 30 days, deleted the whole library from the
+  server too. The next sync you ask for now brings your library back.
+- **Sync no longer loses what you wrote.** A private note could be replaced by an
+  older one from the server, and an edit made while a sync was running was
+  neither sent nor kept.
+- Merging duplicates keeps both books' notes and the duplicate's rating, reading
+  status and series, and its loans, highlights and photos stay on your other
+  devices.
+- Switches that are off under *What syncs* also hold for automatic syncs, and
+  *Remove from server* no longer removes your loans or highlights from this
+  device.
+- A file, cover or highlight that failed to download is asked for again at the
+  next sync. The first sync after this update is a full one, to fetch what was
+  missed.
+- Importing a book by several people lists it under each of them.
+- Loans are due on the right day after the clocks go forward.
+- A backup cut short no longer counts as one of the backups to keep.
 
 ---
 
