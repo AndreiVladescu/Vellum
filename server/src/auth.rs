@@ -864,42 +864,6 @@ pub(crate) async fn issue_token(state: &AppState, user_id: &str) -> AppResult<St
     Ok(token)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::require_bootstrap_token;
-
-    /// Produced by `hash_password` under argon2 0.5.3 (before the 0.6 bump).
-    /// Hashes like this are already stored in existing servers' databases and
-    /// must keep verifying.
-    const HASH_FROM_ARGON2_0_5: &str = "$argon2id$v=19$m=19456,t=2,p=1$DY8UxR9i2p4mVQ/7HQh8Dw$bVnQsMC2CIV8IPZH4ZJp2hYTzijGjRdNutdVOhvqkL0";
-
-    #[test]
-    fn hash_stored_by_older_argon2_still_verifies() {
-        assert!(super::verify_password(
-            "correct horse battery",
-            HASH_FROM_ARGON2_0_5
-        ));
-        assert!(!super::verify_password("wrong", HASH_FROM_ARGON2_0_5));
-    }
-
-    #[test]
-    fn new_hashes_keep_the_same_strength_and_roundtrip() {
-        let h = super::hash_password("correct horse battery").unwrap();
-        // Same algorithm, version and cost parameters as the 0.5 default.
-        assert!(h.starts_with("$argon2id$v=19$m=19456,t=2,p=1$"), "{h}");
-        assert!(super::verify_password("correct horse battery", &h));
-        assert!(!super::verify_password("nope", &h));
-    }
-
-    #[test]
-    fn bootstrap_open_when_env_unset() {
-        // VELLUM_BOOTSTRAP_TOKEN is unset in the test process, so first-time
-        // registration stays open regardless of what the caller sends.
-        assert!(require_bootstrap_token(None).is_ok());
-        assert!(require_bootstrap_token(Some("anything")).is_ok());
-    }
-}
-
 // ---- Password reset (plan 5 #31, stage 2) ----------------------------------
 
 #[derive(Deserialize)]
@@ -1090,4 +1054,40 @@ pub async fn create_invited_user(
     // promote whoever opens it.
     let user = insert_user(&state.db, email, display_name, password, as_owner).await?;
     Ok(user.id)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::require_bootstrap_token;
+
+    /// Produced by `hash_password` under argon2 0.5.3 (before the 0.6 bump).
+    /// Hashes like this are already stored in existing servers' databases and
+    /// must keep verifying.
+    const HASH_FROM_ARGON2_0_5: &str = "$argon2id$v=19$m=19456,t=2,p=1$DY8UxR9i2p4mVQ/7HQh8Dw$bVnQsMC2CIV8IPZH4ZJp2hYTzijGjRdNutdVOhvqkL0";
+
+    #[test]
+    fn hash_stored_by_older_argon2_still_verifies() {
+        assert!(super::verify_password(
+            "correct horse battery",
+            HASH_FROM_ARGON2_0_5
+        ));
+        assert!(!super::verify_password("wrong", HASH_FROM_ARGON2_0_5));
+    }
+
+    #[test]
+    fn new_hashes_keep_the_same_strength_and_roundtrip() {
+        let h = super::hash_password("correct horse battery").unwrap();
+        // Same algorithm, version and cost parameters as the 0.5 default.
+        assert!(h.starts_with("$argon2id$v=19$m=19456,t=2,p=1$"), "{h}");
+        assert!(super::verify_password("correct horse battery", &h));
+        assert!(!super::verify_password("nope", &h));
+    }
+
+    #[test]
+    fn bootstrap_open_when_env_unset() {
+        // VELLUM_BOOTSTRAP_TOKEN is unset in the test process, so first-time
+        // registration stays open regardless of what the caller sends.
+        assert!(require_bootstrap_token(None).is_ok());
+        assert!(require_bootstrap_token(Some("anything")).is_ok());
+    }
 }
