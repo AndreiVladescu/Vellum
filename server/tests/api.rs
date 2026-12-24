@@ -2208,6 +2208,168 @@ async fn a_snapshot_restores_to_a_database_with_the_same_books() {
     std::fs::remove_dir_all(&restore).ok();
 }
 
+/// Everything the lists a device pulls answer from `cursor` on, by list.
+async fn pulled(app: &axum::Router, token: &str, cursor: &str) -> Vec<(&'static str, usize)> {
+    let mut found = Vec::new();
+    for list in ["books", "copies", "loans", "shelves", "photos"] {
+        let path = if list == "photos" {
+            "copy-photos"
+        } else {
+            list
+        };
+        let uri = format!("/api/{path}?cursor={}", cursor.replace(' ', "%20"));
+        let (status, body) = call(app, "GET", &uri, Some(token), None).await;
+        assert_eq!(status, StatusCode::OK, "{uri}: {body}");
+        found.push((list, body[list].as_array().unwrap().len()));
+    }
+    found
+}
+
+#[tokio::test]
+async fn a_delta_pull_brings_what_was_shared_since_the_cursor() {
+    // Sharing changes no row of the book, so a pull that asked only for changed
+    // rows never brought the book until the reader signed in again.
+    let (app, db) = test_app_with_db().await;
+    let master = register_master(&app).await;
+    let reader = add_member(&app, &master, "reader@lib.test").await;
+    let book = create_book(&app, &master, "Dune").await;
+    let put = async |uri: &str, body: Value| {
+        let (status, body) = call(&app, "PUT", uri, Some(&master), Some(body)).await;
+        assert_eq!(status, StatusCode::OK, "{uri}: {body}");
+    };
+    put("/api/copies/c1", json!({ "book_id": book })).await;
+    put("/api/copy-photos/p1", json!({ "copy_id": "c1" })).await;
+    put(
+        "/api/loans/l1",
+        json!({ "copy_id": "c1", "borrower": "Bob", "loaned_at": "2020-01-01 10:00:00" }),
+    )
+    .await;
+    put(
+        "/api/shelves/s1",
+        json!({ "name": "Sci-fi", "book_ids": [book] }),
+    )
+    .await;
+    put(
+        "/api/shelves/s2",
+        json!({ "name": "Mine", "personal": true }),
+    )
+    .await;
+    let post = async |uri: &str, body: Value| {
+        let (status, body) = call(&app, "POST", uri, Some(&master), Some(body)).await;
+        assert_eq!(status, StatusCode::OK, "{uri}: {body}");
+        body["id"].as_str().unwrap().to_string()
+    };
+    let group = post("/api/groups", json!({ "name": "Lent out" })).await;
+
+    // All of it is old: made in 2020, while the device's cursor says 2021.
+    for sql in [
+        "UPDATE book SET updated_at = '2020-01-01 00:00:00'",
+        "UPDATE physical_copy SET updated_at = '2020-01-01 00:00:00'",
+        "UPDATE loan SET updated_at = '2020-01-01 00:00:00'",
+        "UPDATE shelf SET updated_at = '2020-01-01 00:00:00'",
+        "UPDATE copy_photo SET synced_at = '2020-01-01 00:00:00'",
+    ] {
+        sqlx::query(sql).execute(&db).await.unwrap();
+    }
+    let cursor = "2021-01-01 00:00:00";
+    let unshelved = [
+        ("books", 1),
+        ("copies", 1),
+        ("loans", 1),
+        ("shelves", 0),
+        ("photos", 1),
+    ];
+    let nothing = unshelved.map(|(list, _)| (list, 0));
+    assert_eq!(pulled(&app, &reader, cursor).await, nothing);
+
+    for (what, body) in [
+        (
+            "book",
+            json!({ "scope": "book", "scope_id": book, "grantee_email": "reader@lib.test" }),
+        ),
+        (
+            "library",
+            json!({ "scope": "all", "grantee_email": "reader@lib.test" }),
+        ),
+    ] {
+        let share = post("/api/shares", body).await;
+        let mut expected = unshelved;
+        if what == "library" {
+            expected[3].1 = 1; // the public shelf, never the personal one
+        }
+        assert_eq!(
+            pulled(&app, &reader, cursor).await,
+            expected,
+            "{what} share"
+        );
+        assert_eq!(
+            pulled(&app, &reader, "2999-01-01 00:00:00").await,
+            nothing,
+            "only since the cursor"
+        );
+        assert_eq!(
+            pulled(&app, &master, cursor).await,
+            nothing,
+            "nothing is new to the person sharing"
+        );
+        let (status, _) = call(
+            &app,
+            "DELETE",
+            &format!("/api/shares/{share}"),
+            Some(&master),
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(pulled(&app, &reader, cursor).await, nothing);
+    }
+
+    // A tag shared long ago brings a book put in it now.
+    post(
+        "/api/shares",
+        json!({ "scope": "group", "scope_id": group, "grantee_email": "reader@lib.test" }),
+    )
+    .await;
+    sqlx::query("UPDATE share SET created_at = '2020-01-01 00:00:00'")
+        .execute(&db)
+        .await
+        .unwrap();
+    assert_eq!(pulled(&app, &reader, cursor).await, nothing);
+    post(
+        &format!("/api/groups/{group}/books"),
+        json!({ "book_id": book }),
+    )
+    .await;
+    assert_eq!(
+        pulled(&app, &reader, cursor).await,
+        unshelved,
+        "added to the tag"
+    );
+    // And one that was in it all along comes with the share.
+    for (entry, share) in [("2020", "2022"), ("2022", "2020")] {
+        for (sql, year) in [
+            (
+                "UPDATE book_group_item SET added_at = ? || '-01-01 00:00:00'",
+                entry,
+            ),
+            (
+                "UPDATE share SET created_at = ? || '-01-01 00:00:00'",
+                share,
+            ),
+        ] {
+            sqlx::query(sql).bind(year).execute(&db).await.unwrap();
+        }
+        assert_eq!(pulled(&app, &reader, cursor).await, unshelved);
+    }
+
+    // The clock that decides whose edit wins never moved.
+    let stamp: String = sqlx::query_scalar("SELECT updated_at FROM book")
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    assert_eq!(stamp, "2020-01-01 00:00:00");
+}
+
 /// A book with a photographed copy, and a master with a profile photo.
 async fn add_pictures(app: &axum::Router, master: &str) {
     let book = create_book(app, master, "Signed first edition").await;

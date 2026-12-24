@@ -122,11 +122,14 @@ pub async fn add_book(
     if !book_access(&state, &user, &input.book_id).await?.can_view() {
         return Err(AppError::NotFound("book not found".into()));
     }
-    sqlx::query("INSERT OR IGNORE INTO book_group_item (group_id, book_id) VALUES (?, ?)")
-        .bind(&id)
-        .bind(&input.book_id)
-        .execute(&state.db)
-        .await?;
+    sqlx::query(
+        "INSERT OR IGNORE INTO book_group_item (group_id, book_id, added_at) \
+         VALUES (?, ?, datetime('now'))",
+    )
+    .bind(&id)
+    .bind(&input.book_id)
+    .execute(&state.db)
+    .await?;
     fetch_group(&state, &id).await
 }
 

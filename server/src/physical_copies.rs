@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use crate::AppState;
 use crate::access::copy_access;
 use crate::auth::AuthUser;
-use crate::books::access_predicate;
+use crate::books::{access_predicate, bind_changed_since, changed_since};
 use crate::error::{AppError, AppResult};
 
 #[derive(Serialize, sqlx::FromRow)]
@@ -52,9 +52,9 @@ async fn visible_copies(
     updated_since: Option<&str>,
 ) -> AppResult<Vec<CopyDto>> {
     let filter = if updated_since.is_some() {
-        " AND pc.updated_at >= ?"
+        changed_since("pc.updated_at")
     } else {
-        ""
+        String::new()
     };
     let sql = format!(
         "SELECT pc.id, pc.book_id, pc.location, pc.condition, pc.notes, pc.updated_at \
@@ -67,7 +67,7 @@ async fn visible_copies(
         .bind(user.is_master)
         .bind(&user.id);
     if let Some(ts) = updated_since {
-        query = query.bind(ts.to_string());
+        query = bind_changed_since(query, user, ts);
     }
     Ok(query.fetch_all(&state.db).await?)
 }
@@ -294,9 +294,9 @@ pub async fn list_photos(
     let since = q.cursor.as_deref().map(str::trim).filter(|c| !c.is_empty());
     let filter = if since.is_some() {
         // The server's clock, not the camera's — see migration 0035.
-        " AND cp.synced_at >= ?"
+        changed_since("cp.synced_at")
     } else {
-        ""
+        String::new()
     };
     // Two joins deep: a photo belongs to a copy, which belongs to a book, and
     // the book is what access is decided on.
@@ -313,7 +313,7 @@ pub async fn list_photos(
         .bind(user.is_master)
         .bind(&user.id);
     if let Some(ts) = since {
-        query = query.bind(ts.to_string());
+        query = bind_changed_since(query, &user, ts);
     }
     let photos = query.fetch_all(&state.db).await?;
 

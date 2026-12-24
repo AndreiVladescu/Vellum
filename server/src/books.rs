@@ -1,6 +1,8 @@
 use axum::Json;
 use axum::extract::{Path, State};
 use serde::{Deserialize, Serialize};
+use sqlx::query::QueryAs;
+use sqlx::sqlite::SqliteArguments;
 
 use crate::AppState;
 use crate::access::book_access;
@@ -100,8 +102,8 @@ pub struct BookUpdate {
 /// through a share (whole-library, group, or single-book), plus everything if
 /// they are the master. Shared by the JSON list and the OPDS feed.
 ///
-/// `updated_since` (for the app's delta pull) narrows to rows touched at or
-/// after a cursor. `>=` rather than `>`: SQLite timestamps are second-resolution,
+/// `updated_since` (for the app's delta pull) narrows to rows touched, or made
+/// visible to this caller, at or after a cursor ([`changed_since`]). `>=` rather than `>`: SQLite timestamps are second-resolution,
 /// so `>` could skip a row edited in the very second the cursor was minted; the
 /// small overlap is deduped by the client's per-row last-write-wins compare.
 pub async fn visible_books(
@@ -110,9 +112,9 @@ pub async fn visible_books(
     updated_since: Option<&str>,
 ) -> AppResult<Vec<BookDto>> {
     let filter = if updated_since.is_some() {
-        " AND b.updated_at >= ?"
+        changed_since("b.updated_at")
     } else {
-        ""
+        String::new()
     };
     let sql = format!(
         "SELECT {BOOK_COLUMNS} FROM book b WHERE {} {filter} ORDER BY b.title, b.id",
@@ -123,7 +125,7 @@ pub async fn visible_books(
         .bind(user.is_master)
         .bind(&user.id);
     if let Some(ts) = updated_since {
-        query = query.bind(ts.to_string());
+        query = bind_changed_since(query, user, ts);
     }
     Ok(query.fetch_all(&state.db).await?)
 }
@@ -140,14 +142,23 @@ pub async fn visible_books(
 ///
 /// A macro so it can be `concat!`ed into the predicates below; `access.rs`
 /// spells it out again because its queries are compile-checked literals.
+///
+/// Takes an optional extra condition on the entry, `gi`.
 macro_rules! tag_passes_on_book {
     () => {
-        "EXISTS ( \
-            SELECT 1 FROM book_group_item gi \
-            JOIN book_group g ON g.id = gi.group_id \
-            JOIN app_user go ON go.id = g.owner_id \
-            WHERE gi.group_id = s.scope_id AND gi.book_id = b.id \
-              AND (g.owner_id = b.owner_id OR go.is_master = 1))"
+        $crate::books::tag_passes_on_book!("")
+    };
+    ($and:literal) => {
+        concat!(
+            "EXISTS ( \
+                SELECT 1 FROM book_group_item gi \
+                JOIN book_group g ON g.id = gi.group_id \
+                JOIN app_user go ON go.id = g.owner_id \
+                WHERE gi.group_id = s.scope_id AND gi.book_id = b.id \
+                  AND (g.owner_id = b.owner_id OR go.is_master = 1)",
+            $and,
+            ")"
+        )
     };
 }
 pub(crate) use tag_passes_on_book;
@@ -170,6 +181,48 @@ pub(crate) fn access_predicate() -> &'static str {
         tag_passes_on_book!(),
         ") )) )"
     )
+}
+
+/// The `AND …` that narrows a list built on [`access_predicate`] to a delta
+/// pull: rows whose `column` was touched since the cursor, **or** that became
+/// visible to the caller since then, because a share covering the book was made
+/// or the book was put in a tag they are shared.
+///
+/// Sharing deliberately does not touch the row. `updated_at` is the
+/// last-write-wins clock, and moving it would make every device drop an edit it
+/// has not sent yet in favour of a row in which nothing changed. So the event is
+/// read from where it is recorded instead.
+///
+/// Works for anything that hangs off `book b` (copies, loans, photos). Its
+/// placeholders are filled by [`bind_changed_since`].
+pub(crate) fn changed_since(column: &str) -> String {
+    const BECAME_VISIBLE: &str = concat!(
+        "EXISTS ( \
+            SELECT 1 FROM share s WHERE s.grantee_id = ? AND ( \
+                (s.created_at >= ? AND ( \
+                    (s.scope = 'all'   AND s.owner_id = b.owner_id) OR \
+                    (s.scope = 'book'  AND s.scope_id = b.id) OR \
+                    (s.scope = 'group' AND ",
+        tag_passes_on_book!(),
+        "))) OR (s.scope = 'group' AND ",
+        tag_passes_on_book!(" AND gi.added_at >= ?"),
+        ")))"
+    );
+    format!(" AND ({column} >= ? OR {BECAME_VISIBLE})")
+}
+
+/// Binds [`changed_since`]'s placeholders, for a query that has just bound
+/// `access_predicate`'s.
+pub(crate) fn bind_changed_since<'q, O>(
+    query: QueryAs<'q, sqlx::Sqlite, O, SqliteArguments>,
+    user: &AuthUser,
+    since: &str,
+) -> QueryAs<'q, sqlx::Sqlite, O, SqliteArguments> {
+    query
+        .bind(since.to_string())
+        .bind(user.id.clone())
+        .bind(since.to_string())
+        .bind(since.to_string())
 }
 
 /// A page of visible books (stable `title, id` order) plus the total count of

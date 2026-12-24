@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use crate::AppState;
 use crate::access::loan_access;
 use crate::auth::AuthUser;
-use crate::books::{access_predicate, tag_passes_on_book};
+use crate::books::{access_predicate, bind_changed_since, changed_since, tag_passes_on_book};
 use crate::error::{AppError, AppResult};
 
 #[derive(Serialize, sqlx::FromRow)]
@@ -92,9 +92,9 @@ async fn visible_loans(
     updated_since: Option<&str>,
 ) -> AppResult<Vec<LoanDto>> {
     let filter = if updated_since.is_some() {
-        " AND l.updated_at >= ?"
+        changed_since("l.updated_at")
     } else {
-        ""
+        String::new()
     };
     let sql = format!(
         "SELECT {LOAN_COLUMNS_ALIASED} \
@@ -109,7 +109,7 @@ async fn visible_loans(
         .bind(user.is_master)
         .bind(&user.id);
     if let Some(ts) = updated_since {
-        query = query.bind(ts.to_string());
+        query = bind_changed_since(query, user, ts);
     }
     Ok(query.fetch_all(&state.db).await?)
 }

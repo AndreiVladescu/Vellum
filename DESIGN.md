@@ -1466,10 +1466,14 @@ changed since the previous pull cross the wire. Because the cursor is the
 rows a pull selects; the per-row `updated_at` compare stays only as a tiebreaker.
 The filter is `>=` (SQLite timestamps are second-resolution, so `>` could skip a
 row edited in the cursor's own second) and the small overlap is deduped locally.
-One limitation: a book made newly **visible** by a *share* doesn't change its
-`updated_at`, so a delta pull wouldn't fetch it — the app therefore clears the
-cursor on each login (and disconnect), making the first pull of a session a full
-one.
+A book made newly **visible** by a *share* doesn't change its `updated_at`, and
+must not: that is the last-write-wins clock, and moving it would overwrite edits
+other devices haven't sent. So the delta lists of books, copies, loans, copy
+photos and shelves also return rows whose share was made, or which were put in a
+shared tag (`book_group_item.added_at`, migration 0046), since the cursor
+(`books::changed_since`). The app still clears the cursor on each login (and
+disconnect), making the first pull of a session a full one, which covers the
+cases nothing records: an account made an owner, or a server older than 0046.
 
 **Batched push.** Push sends metadata for up to 200 dirty books per
 `POST /api/books:batch` instead of one `PUT /api/books/{id}` each, so the first

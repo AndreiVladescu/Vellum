@@ -60,7 +60,11 @@ async fn visible_shelves(
     updated_since: Option<&str>,
 ) -> AppResult<Vec<ShelfRow>> {
     let filter = if updated_since.is_some() {
-        " AND s.updated_at >= ?"
+        // Changed since the cursor, or shared since then: sharing doesn't
+        // touch the shelf (see `books::changed_since`).
+        " AND (s.updated_at >= ? OR ( s.personal = 0 AND EXISTS ( \
+            SELECT 1 FROM share sh WHERE sh.grantee_id = ? AND sh.scope = 'all' \
+                AND sh.owner_id = s.owner_id AND sh.created_at >= ?) ))"
     } else {
         ""
     };
@@ -80,7 +84,10 @@ async fn visible_shelves(
         .bind(user.is_master)
         .bind(&user.id);
     if let Some(ts) = updated_since {
-        query = query.bind(ts.to_string());
+        query = query
+            .bind(ts.to_string())
+            .bind(&user.id)
+            .bind(ts.to_string());
     }
     Ok(query.fetch_all(&state.db).await?)
 }
