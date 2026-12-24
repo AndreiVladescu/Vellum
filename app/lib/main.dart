@@ -1170,7 +1170,9 @@ class _LibraryPageState extends State<LibraryPage> {
         cursor: conn.syncCursor,
         onCursor: conn.setSyncCursor,
         scope: widget.settings.syncScope,
+        bringBack: widget.settings.libraryCleared,
       );
+      await widget.settings.setLibraryCleared(false);
       messenger.showSnackBar(SnackBar(
         content: Text(l10n.syncResult(report.pulled, report.pushed)),
       ));

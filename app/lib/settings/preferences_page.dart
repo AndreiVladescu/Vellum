@@ -420,7 +420,10 @@ List<PrefsSection> preferencesCatalogue(
           subtitle: l10n.prefsClearSubtitle,
           keywords: [l10n.prefsKwClear, l10n.prefsSectionDanger],
           heading: l10n.prefsSectionDanger,
-          builder: (_) => _ClearLibraryTile(repository: repository),
+          builder: (_) => _ClearLibraryTile(
+            repository: repository,
+            settings: settings,
+          ),
         ),
       ],
     ),
@@ -2247,9 +2250,10 @@ class _WallpaperTile extends StatelessWidget {
 /// The confirmation is a typed word, not a Yes/No. For something that touches
 /// every book, a dialog you can dismiss by reflex is not a confirmation.
 class _ClearLibraryTile extends StatelessWidget {
-  const _ClearLibraryTile({required this.repository});
+  const _ClearLibraryTile({required this.repository, required this.settings});
 
   final LibraryRepository repository;
+  final AppSettingsStore settings;
 
   static const _word = 'DELETE';
 
@@ -2271,9 +2275,8 @@ class _ClearLibraryTile extends StatelessWidget {
     );
     if (confirmed != true || !context.mounted) return;
 
-    for (final book in books) {
-      await repository.trashBook(book.id);
-    }
+    await repository.trash.clearLibrary();
+    await settings.setLibraryCleared(true);
     if (!context.mounted) return;
     messenger.showSnackBar(appSnackBar(
       content: Text(l10n.trashedBooks(books.length)),

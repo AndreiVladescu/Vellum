@@ -56,16 +56,33 @@ class TrashService {
         .write(BooksCompanion(deletedAt: Value(DateTime.now())));
   }
 
+  /// "Remove every book from this device": the whole library goes to the trash,
+  /// marked so that the delete, when it comes, stays on this device. The server
+  /// and everyone the library is shared with keep theirs.
+  Future<int> clearLibrary() async {
+    final now = DateTime.now();
+    return (db.update(db.books)
+          ..where((b) => b.deletedAt.isNull() & b.status.equals('wishlist').not()))
+        .write(BooksCompanion(deletedAt: Value(now), clearedAt: Value(now)));
+  }
+
+  /// Takes back everything [clearLibrary] put in the trash.
+  Future<void> restoreCleared() async {
+    await (db.update(db.books)..where((b) => b.clearedAt.isNotNull())).write(
+        const BooksCompanion(deletedAt: Value(null), clearedAt: Value(null)));
+  }
+
   /// Takes a book back out of the trash, exactly as it was.
   Future<void> restore(String bookId) async {
-    await (db.update(db.books)..where((b) => b.id.equals(bookId)))
-        .write(const BooksCompanion(deletedAt: Value(null)));
+    await (db.update(db.books)..where((b) => b.id.equals(bookId))).write(
+        const BooksCompanion(deletedAt: Value(null), clearedAt: Value(null)));
   }
 
   /// Deletes a trashed book for good, now, without waiting out the grace
-  /// period — the real delete, tombstone and blobs included.
+  /// period — the real delete, blobs included, and the tombstone unless the
+  /// book left with [clearLibrary].
   Future<void> deleteNow(Book book) =>
-      _writes.deleteBook(book, recordTombstone: true);
+      _writes.deleteBook(book, recordTombstone: book.clearedAt == null);
 
   /// Hard-deletes everything that has been in the trash longer than
   /// [graceperiod], and returns how many books went. Called on launch.
@@ -82,7 +99,7 @@ class TrashService {
     var deleted = 0;
     for (final book in expired) {
       try {
-        await _writes.deleteBook(book, recordTombstone: true);
+        await deleteNow(book);
         deleted++;
       } catch (_) {
         // Leave it in the trash; the next launch tries again.

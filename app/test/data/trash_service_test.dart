@@ -113,6 +113,34 @@ void main() {
     );
   });
 
+  // "Nothing is deleted on your server" is what the button says.
+  test('clearing the library never tells the server to delete anything',
+      () async {
+    await seedBook('b1', 'Dune');
+    await seedBook('b2', 'Emma');
+    await seedBook('old', 'Binned on its own');
+    await trash.trash('old');
+
+    expect(await trash.clearLibrary(), 2);
+    expect(await repo.watchAllBooks().first, isEmpty);
+
+    await trash.deleteNow((await repo.watchBook('b1').first)!);
+    await trash.sweep(now: DateTime.now().add(const Duration(days: 31)));
+
+    expect(await db.select(db.books).get(), isEmpty);
+    expect([for (final d in await db.select(db.localDeletions).get()) d.bookId],
+        ['old'],
+        reason: 'only the book that was removed by itself');
+  });
+
+  test('restoring one cleared book makes it an ordinary book again', () async {
+    await seedBook('b1', 'Dune');
+    await trash.clearLibrary();
+    await trash.restore('b1');
+    final book = (await repo.watchBook('b1').first)!;
+    expect((book.deletedAt, book.clearedAt), (null, null));
+  });
+
   test('deleteNow skips the wait and tombstones immediately', () async {
     final book = await seedBook('b1', 'Dune');
     await trash.trash(book.id);

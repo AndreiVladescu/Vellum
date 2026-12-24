@@ -1,0 +1,177 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:drift/drift.dart' show Value;
+import 'package:drift/native.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:vellum/data/database.dart';
+import 'package:vellum/data/library_repository.dart';
+import 'package:vellum/server/server_client.dart';
+import 'package:vellum/server/sync_service.dart';
+
+const _now = '2030-01-01 00:00:00';
+
+/// A server that answers every list with [lists] and every write with "ok",
+/// and writes what it was asked into [log]. [on] may answer first.
+VellumServerClient _fake(
+  List<String> log, {
+  Future<http.Response?> Function(http.Request)? on,
+  Map<String, List<Object>> lists = const {},
+  Map<String, List<String>> deletions = const {},
+}) =>
+    VellumServerClient(
+      baseUrl: 'http://test',
+      token: 't',
+      httpClient: MockClient((r) async {
+        final path = r.url.path;
+        log.add('${r.method} $path');
+        final custom = await on?.call(r);
+        if (custom != null) return custom;
+        if (r.method != 'GET') return http.Response('{"ok":true}', 200);
+        if (path == '/api/capabilities') {
+          return http.Response(
+              jsonEncode({
+                'version': 'x',
+                'features': ['book_status'],
+              }),
+              200);
+        }
+        if (path == '/api/deletions') {
+          return http.Response(
+              jsonEncode([
+                for (final id in deletions[r.url.queryParameters['kind']] ?? [])
+                  {'book_id': id, 'deleted_at': _now},
+              ]),
+              200);
+        }
+        if (path == '/api/annotations/deletions') {
+          return http.Response(
+              jsonEncode({
+                'server_now': _now,
+                'entries': [
+                  for (final id in deletions['annotation'] ?? [])
+                    {'id': id, 'deleted_at': _now},
+                ],
+              }),
+              200);
+        }
+        if (path.endsWith('/files')) return http.Response('[]', 200);
+        final entries = lists[path] ?? const [];
+        return http.Response(
+            jsonEncode({
+              'server_now': _now,
+              for (final k in [
+                'books',
+                'shelves',
+                'copies',
+                'loans',
+                'photos',
+                'entries',
+              ])
+                k: entries,
+            }),
+            200);
+      }),
+    );
+
+/// A sync must never cost anyone something they wrote. Each test here is a way
+/// it once did.
+void main() {
+  late Directory dir;
+  late LibraryRepository repo;
+  late VellumDatabase db;
+
+  setUp(() async {
+    dir = Directory.systemTemp.createTempSync('vellum_no_loss');
+    db = VellumDatabase(NativeDatabase.memory());
+    repo = await LibraryRepository.forTesting(db, dir);
+  });
+  tearDown(() async {
+    await db.close();
+    dir.deleteSync(recursive: true);
+  });
+
+  Future<void> book(String id, {bool dirty = false, bool excluded = false}) =>
+      db.into(db.books).insert(BooksCompanion.insert(
+          id: id,
+          title: 'Dune',
+          updatedAt: Value(DateTime.utc(2026)),
+          syncExcluded: Value(excluded),
+          needsPush: Value(dirty)));
+
+  group('"Remove every book from this device"', () {
+    final server = {
+      '/api/books': [
+        {'id': 'b1', 'title': 'Dune', 'updated_at': '2026-01-01 00:00:00'},
+        {'id': 'b2', 'title': 'Emma', 'updated_at': '2026-01-01 00:00:00'},
+      ],
+      '/api/shelves': [
+        {
+          'id': 's1',
+          'name': 'Favourites',
+          'sort_order': 0,
+          'book_ids': ['b1'],
+          'updated_at': '2026-01-01 00:00:00',
+        },
+      ],
+    };
+
+    setUp(() async {
+      await book('b1');
+      await book('b2');
+      await db.into(db.shelves).insert(ShelvesCompanion.insert(
+          id: 's1',
+          name: 'Favourites',
+          updatedAt: Value(DateTime.utc(2026)),
+          needsPush: const Value(false)));
+      await db.into(db.shelfBooks).insert(
+          ShelfBooksCompanion.insert(shelfId: 's1', bookId: 'b1'));
+      await repo.trash.clearLibrary();
+      await repo.trash.deleteNow((await repo.watchBook('b1').first)!);
+    });
+
+    test('deletes nothing on the server', () async {
+      final log = <String>[];
+      await SyncService(repo).sync(_fake(log, lists: server));
+      expect(log.where((l) => l.startsWith('DELETE')), isEmpty);
+    });
+
+    test('an automatic sync leaves the device cleared', () async {
+      await SyncService(repo).sync(_fake([]), cursor: _now);
+      expect(await repo.watchAllBooks().first, isEmpty);
+    });
+
+    test('a sync you ask for brings the library back, shelves filled',
+        () async {
+      String? asked;
+      await SyncService(repo).sync(
+        _fake([], lists: server, on: (r) async {
+          if (r.method == 'GET' && r.url.path == '/api/books') {
+            asked = r.url.queryParameters['cursor'];
+          }
+          return null;
+        }),
+        cursor: _now,
+        bringBack: true,
+      );
+      expect(asked, anyOf(isNull, isEmpty), reason: 'everything, not a delta');
+      expect([for (final b in await repo.watchAllBooks().first) b.id],
+          unorderedEquals(['b1', 'b2']));
+      expect([for (final s in await db.select(db.shelfBooks).get()) s.bookId],
+          ['b1']);
+    });
+
+    test('a sync that cannot reach the server changes nothing', () async {
+      await expectLater(
+        SyncService(repo).sync(
+          _fake([], on: (_) async => throw const SocketException('offline')),
+          bringBack: true,
+        ),
+        throwsA(anything),
+      );
+      expect(await repo.watchAllBooks().first, isEmpty);
+    });
+  });
+}

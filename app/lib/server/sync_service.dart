@@ -180,11 +180,16 @@ class SyncService {
   /// changed since it are fetched (delta pull). On success [onCursor] is called
   /// with the new server clock to persist for next time. [onProgress] reports
   /// blob-transfer progress. Returns a [SyncReport] with counts and any issues.
+  ///
+  /// [bringBack] undoes "Remove every book from this device": the whole library
+  /// is fetched again, whatever [cursor] says. Only a sync the user asked for
+  /// passes it, or the next automatic one would refill the device.
   Future<SyncReport> pull(
     VellumServerClient client, {
     String? cursor,
     void Function(String serverNow)? onCursor,
     SyncProgress? onProgress,
+    bool bringBack = false,
   }) async {
     if (_running) {
       throw StateError('a sync is already in progress');
@@ -196,6 +201,7 @@ class SyncService {
         cursor: cursor,
         onCursor: onCursor,
         onProgress: onProgress,
+        bringBack: bringBack,
       );
     } finally {
       _running = false;
@@ -205,12 +211,14 @@ class SyncService {
   /// Full two-way sync in one guarded run: pull first (the server is the
   /// ground truth for anything edited elsewhere), then push whatever is still
   /// locally dirty. Returns the two phases' reports merged into one.
+  /// [bringBack] as in [pull].
   Future<SyncReport> sync(
     VellumServerClient client, {
     String? cursor,
     void Function(String serverNow)? onCursor,
     SyncProgress? onProgress,
     SyncScope scope = SyncScope.everything,
+    bool bringBack = false,
   }) async {
     if (_running) {
       throw StateError('a sync is already in progress');
@@ -223,6 +231,7 @@ class SyncService {
         onCursor: onCursor,
         onProgress: onProgress,
         scope: scope,
+        bringBack: bringBack,
       );
       final pushed = await _push(client, onProgress: onProgress, scope: scope);
       return SyncReport(
@@ -243,13 +252,17 @@ class SyncService {
     void Function(String serverNow)? onCursor,
     SyncProgress? onProgress,
     SyncScope scope = SyncScope.everything,
+    bool bringBack = false,
   }) async {
     final db = _db;
     final issues = <SyncIssue>[];
-    final requests = _PullRequests(client, cursor)
+    final requests = _PullRequests(client, bringBack ? null : cursor)
       ..sendAll(scope, profile: profile != null);
     final listed = await requests.books;
     final books = listed.books;
+    // Only once the server has answered: a sync that cannot reach it must
+    // leave the cleared library where the user put it.
+    if (bringBack) await repository.trash.restoreCleared();
 
     // Apply the server's deletions locally. The server already knows, so pass
     // recordTombstone: false — otherwise we'd re-push this delete forever.
@@ -642,7 +655,7 @@ class SyncService {
     // filters). Loans run after copies for the same reason.
     const nothing = (pulled: 0, deletedLocally: 0);
     final shelfResult = scope.books
-        ? await _pullShelves(requests, issues)
+        ? await _pullShelves(requests, issues, refill: bringBack)
         : nothing;
     final copyResult = scope.copies
         ? await _pullCopies(requests, issues)
@@ -711,10 +724,14 @@ class SyncService {
   /// `shelf_books.book_id` has a foreign key, and a shared library or a book
   /// that failed its own pull must not make this throw. Adopted shelves have
   /// `needsPush` cleared, same as books' `applied` handling.
+  ///
+  /// [refill] takes the server's membership even for a shelf that is no newer
+  /// than ours: clearing the device emptied the shelves without editing them.
   Future<({int pulled, int deletedLocally})> _pullShelves(
     _PullRequests requests,
-    List<SyncIssue> issues,
-  ) async {
+    List<SyncIssue> issues, {
+    bool refill = false,
+  }) async {
     final db = _db;
 
     var deletedLocally = 0;
@@ -751,6 +768,10 @@ class SyncService {
     final listed = await requests.shelves;
     final localShelves = await db.select(db.shelves).get();
     final localUpdatedAt = {for (final s in localShelves) s.id: s.updatedAt};
+    final unsent = {
+      for (final s in localShelves)
+        if (s.needsPush) s.id,
+    };
     final localBookIds = {
       for (final b in await db.select(db.books).get()) b.id,
     };
@@ -762,7 +783,10 @@ class SyncService {
 
         final local = localUpdatedAt[s.id];
         final server = s.updatedAt;
-        if (local != null && server != null && !local.isBefore(server)) {
+        if (local != null &&
+            server != null &&
+            !local.isBefore(server) &&
+            !(refill && !unsent.contains(s.id))) {
           continue;
         }
         adopted.add(s.id);

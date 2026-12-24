@@ -530,7 +530,9 @@ class _ServerPageState extends State<ServerPage> {
           onCursor: widget.connection.setSyncCursor,
           onProgress: _onProgress,
           scope: widget.settings.syncScope,
+          bringBack: widget.settings.libraryCleared,
         );
+        await widget.settings.setLibraryCleared(false);
         // Its own pass, after the guard is free, and only when opted in.
         // Failures here don't spoil an otherwise successful sync report.
         if (widget.settings.syncReadingPosition) {
@@ -586,7 +588,9 @@ class _ServerPageState extends State<ServerPage> {
       cursor: widget.connection.syncCursor,
       onCursor: widget.connection.setSyncCursor,
       onProgress: _onProgress,
+      bringBack: widget.settings.libraryCleared,
     );
+    await widget.settings.setLibraryCleared(false);
     _showReport(true, report.pulled, report);
   });
 

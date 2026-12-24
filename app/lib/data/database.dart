@@ -144,6 +144,14 @@ class Books extends Table {
   /// [LibraryQueries] does it centrally for the shelf, and the push side
   /// skips trashed rows so a book on its way out never reaches the server.
   DateTimeColumn get deletedAt => dateTime().nullable()();
+
+  /// Set when the book went to the trash with "Remove every book from this
+  /// device" rather than on its own.
+  ///
+  /// **App-local, like [deletedAt].** That button promises the server keeps its
+  /// copy, so when these rows are finally deleted no tombstone is written, and
+  /// the next sync the user asks for brings the library back.
+  DateTimeColumn get clearedAt => dateTime().nullable()();
   // ---- Per-book sync opt-out ------------------------------------------------
   /// Keep this book on this device only: no push, no pull, no covers or files
   /// either way.
@@ -862,7 +870,7 @@ class VellumDatabase extends _$VellumDatabase {
       : super(executor ?? _openConnection());
 
   @override
-  int get schemaVersion => 42;
+  int get schemaVersion => 43;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -1418,6 +1426,13 @@ class VellumDatabase extends _$VellumDatabase {
             final sessionCols = await columnsOf('reading_sessions');
             if (!sessionCols.contains('open')) {
               await m.addColumn(readingSessions, readingSessions.open);
+            }
+          }
+          if (from < 43) {
+            // App-local (see Books.clearedAt): null says "trashed on its own",
+            // which is true of every book already in the trash.
+            if (!(await columnsOf('books')).contains('cleared_at')) {
+              await m.addColumn(books, books.clearedAt);
             }
           }
         },

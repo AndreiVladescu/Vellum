@@ -626,6 +626,17 @@ class $BooksTable extends Books with TableInfo<$BooksTable, Book> {
     type: DriftSqlType.dateTime,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _clearedAtMeta = const VerificationMeta(
+    'clearedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> clearedAt = GeneratedColumn<DateTime>(
+    'cleared_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _syncExcludedMeta = const VerificationMeta(
     'syncExcluded',
   );
@@ -690,6 +701,7 @@ class $BooksTable extends Books with TableInfo<$BooksTable, Book> {
     ratingUpdatedAt,
     statusInferred,
     deletedAt,
+    clearedAt,
     syncExcluded,
     addedBy,
   ];
@@ -973,6 +985,12 @@ class $BooksTable extends Books with TableInfo<$BooksTable, Book> {
         deletedAt.isAcceptableOrUnknown(data['deleted_at']!, _deletedAtMeta),
       );
     }
+    if (data.containsKey('cleared_at')) {
+      context.handle(
+        _clearedAtMeta,
+        clearedAt.isAcceptableOrUnknown(data['cleared_at']!, _clearedAtMeta),
+      );
+    }
     if (data.containsKey('sync_excluded')) {
       context.handle(
         _syncExcludedMeta,
@@ -1141,6 +1159,10 @@ class $BooksTable extends Books with TableInfo<$BooksTable, Book> {
         DriftSqlType.dateTime,
         data['${effectivePrefix}deleted_at'],
       ),
+      clearedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}cleared_at'],
+      ),
       syncExcluded: attachedDatabase.typeMapping.read(
         DriftSqlType.bool,
         data['${effectivePrefix}sync_excluded'],
@@ -1255,6 +1277,14 @@ class Book extends DataClass implements Insertable<Book> {
   /// skips trashed rows so a book on its way out never reaches the server.
   final DateTime? deletedAt;
 
+  /// Set when the book went to the trash with "Remove every book from this
+  /// device" rather than on its own.
+  ///
+  /// **App-local, like [deletedAt].** That button promises the server keeps its
+  /// copy, so when these rows are finally deleted no tombstone is written, and
+  /// the next sync the user asks for brings the library back.
+  final DateTime? clearedAt;
+
   /// Keep this book on this device only: no push, no pull, no covers or files
   /// either way.
   ///
@@ -1316,6 +1346,7 @@ class Book extends DataClass implements Insertable<Book> {
     this.ratingUpdatedAt,
     required this.statusInferred,
     this.deletedAt,
+    this.clearedAt,
     required this.syncExcluded,
     this.addedBy,
   });
@@ -1407,6 +1438,9 @@ class Book extends DataClass implements Insertable<Book> {
     map['status_inferred'] = Variable<bool>(statusInferred);
     if (!nullToAbsent || deletedAt != null) {
       map['deleted_at'] = Variable<DateTime>(deletedAt);
+    }
+    if (!nullToAbsent || clearedAt != null) {
+      map['cleared_at'] = Variable<DateTime>(clearedAt);
     }
     map['sync_excluded'] = Variable<bool>(syncExcluded);
     if (!nullToAbsent || addedBy != null) {
@@ -1501,6 +1535,9 @@ class Book extends DataClass implements Insertable<Book> {
       deletedAt: deletedAt == null && nullToAbsent
           ? const Value.absent()
           : Value(deletedAt),
+      clearedAt: clearedAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(clearedAt),
       syncExcluded: Value(syncExcluded),
       addedBy: addedBy == null && nullToAbsent
           ? const Value.absent()
@@ -1554,6 +1591,7 @@ class Book extends DataClass implements Insertable<Book> {
       ratingUpdatedAt: serializer.fromJson<DateTime?>(json['ratingUpdatedAt']),
       statusInferred: serializer.fromJson<bool>(json['statusInferred']),
       deletedAt: serializer.fromJson<DateTime?>(json['deletedAt']),
+      clearedAt: serializer.fromJson<DateTime?>(json['clearedAt']),
       syncExcluded: serializer.fromJson<bool>(json['syncExcluded']),
       addedBy: serializer.fromJson<String?>(json['addedBy']),
     );
@@ -1600,6 +1638,7 @@ class Book extends DataClass implements Insertable<Book> {
       'ratingUpdatedAt': serializer.toJson<DateTime?>(ratingUpdatedAt),
       'statusInferred': serializer.toJson<bool>(statusInferred),
       'deletedAt': serializer.toJson<DateTime?>(deletedAt),
+      'clearedAt': serializer.toJson<DateTime?>(clearedAt),
       'syncExcluded': serializer.toJson<bool>(syncExcluded),
       'addedBy': serializer.toJson<String?>(addedBy),
     };
@@ -1642,6 +1681,7 @@ class Book extends DataClass implements Insertable<Book> {
     Value<DateTime?> ratingUpdatedAt = const Value.absent(),
     bool? statusInferred,
     Value<DateTime?> deletedAt = const Value.absent(),
+    Value<DateTime?> clearedAt = const Value.absent(),
     bool? syncExcluded,
     Value<String?> addedBy = const Value.absent(),
   }) => Book(
@@ -1697,6 +1737,7 @@ class Book extends DataClass implements Insertable<Book> {
         : this.ratingUpdatedAt,
     statusInferred: statusInferred ?? this.statusInferred,
     deletedAt: deletedAt.present ? deletedAt.value : this.deletedAt,
+    clearedAt: clearedAt.present ? clearedAt.value : this.clearedAt,
     syncExcluded: syncExcluded ?? this.syncExcluded,
     addedBy: addedBy.present ? addedBy.value : this.addedBy,
   );
@@ -1776,6 +1817,7 @@ class Book extends DataClass implements Insertable<Book> {
           ? data.statusInferred.value
           : this.statusInferred,
       deletedAt: data.deletedAt.present ? data.deletedAt.value : this.deletedAt,
+      clearedAt: data.clearedAt.present ? data.clearedAt.value : this.clearedAt,
       syncExcluded: data.syncExcluded.present
           ? data.syncExcluded.value
           : this.syncExcluded,
@@ -1822,6 +1864,7 @@ class Book extends DataClass implements Insertable<Book> {
           ..write('ratingUpdatedAt: $ratingUpdatedAt, ')
           ..write('statusInferred: $statusInferred, ')
           ..write('deletedAt: $deletedAt, ')
+          ..write('clearedAt: $clearedAt, ')
           ..write('syncExcluded: $syncExcluded, ')
           ..write('addedBy: $addedBy')
           ..write(')'))
@@ -1866,6 +1909,7 @@ class Book extends DataClass implements Insertable<Book> {
     ratingUpdatedAt,
     statusInferred,
     deletedAt,
+    clearedAt,
     syncExcluded,
     addedBy,
   ]);
@@ -1909,6 +1953,7 @@ class Book extends DataClass implements Insertable<Book> {
           other.ratingUpdatedAt == this.ratingUpdatedAt &&
           other.statusInferred == this.statusInferred &&
           other.deletedAt == this.deletedAt &&
+          other.clearedAt == this.clearedAt &&
           other.syncExcluded == this.syncExcluded &&
           other.addedBy == this.addedBy);
 }
@@ -1950,6 +1995,7 @@ class BooksCompanion extends UpdateCompanion<Book> {
   final Value<DateTime?> ratingUpdatedAt;
   final Value<bool> statusInferred;
   final Value<DateTime?> deletedAt;
+  final Value<DateTime?> clearedAt;
   final Value<bool> syncExcluded;
   final Value<String?> addedBy;
   final Value<int> rowid;
@@ -1990,6 +2036,7 @@ class BooksCompanion extends UpdateCompanion<Book> {
     this.ratingUpdatedAt = const Value.absent(),
     this.statusInferred = const Value.absent(),
     this.deletedAt = const Value.absent(),
+    this.clearedAt = const Value.absent(),
     this.syncExcluded = const Value.absent(),
     this.addedBy = const Value.absent(),
     this.rowid = const Value.absent(),
@@ -2031,6 +2078,7 @@ class BooksCompanion extends UpdateCompanion<Book> {
     this.ratingUpdatedAt = const Value.absent(),
     this.statusInferred = const Value.absent(),
     this.deletedAt = const Value.absent(),
+    this.clearedAt = const Value.absent(),
     this.syncExcluded = const Value.absent(),
     this.addedBy = const Value.absent(),
     this.rowid = const Value.absent(),
@@ -2073,6 +2121,7 @@ class BooksCompanion extends UpdateCompanion<Book> {
     Expression<DateTime>? ratingUpdatedAt,
     Expression<bool>? statusInferred,
     Expression<DateTime>? deletedAt,
+    Expression<DateTime>? clearedAt,
     Expression<bool>? syncExcluded,
     Expression<String>? addedBy,
     Expression<int>? rowid,
@@ -2116,6 +2165,7 @@ class BooksCompanion extends UpdateCompanion<Book> {
       if (ratingUpdatedAt != null) 'rating_updated_at': ratingUpdatedAt,
       if (statusInferred != null) 'status_inferred': statusInferred,
       if (deletedAt != null) 'deleted_at': deletedAt,
+      if (clearedAt != null) 'cleared_at': clearedAt,
       if (syncExcluded != null) 'sync_excluded': syncExcluded,
       if (addedBy != null) 'added_by': addedBy,
       if (rowid != null) 'rowid': rowid,
@@ -2159,6 +2209,7 @@ class BooksCompanion extends UpdateCompanion<Book> {
     Value<DateTime?>? ratingUpdatedAt,
     Value<bool>? statusInferred,
     Value<DateTime?>? deletedAt,
+    Value<DateTime?>? clearedAt,
     Value<bool>? syncExcluded,
     Value<String?>? addedBy,
     Value<int>? rowid,
@@ -2200,6 +2251,7 @@ class BooksCompanion extends UpdateCompanion<Book> {
       ratingUpdatedAt: ratingUpdatedAt ?? this.ratingUpdatedAt,
       statusInferred: statusInferred ?? this.statusInferred,
       deletedAt: deletedAt ?? this.deletedAt,
+      clearedAt: clearedAt ?? this.clearedAt,
       syncExcluded: syncExcluded ?? this.syncExcluded,
       addedBy: addedBy ?? this.addedBy,
       rowid: rowid ?? this.rowid,
@@ -2321,6 +2373,9 @@ class BooksCompanion extends UpdateCompanion<Book> {
     if (deletedAt.present) {
       map['deleted_at'] = Variable<DateTime>(deletedAt.value);
     }
+    if (clearedAt.present) {
+      map['cleared_at'] = Variable<DateTime>(clearedAt.value);
+    }
     if (syncExcluded.present) {
       map['sync_excluded'] = Variable<bool>(syncExcluded.value);
     }
@@ -2372,6 +2427,7 @@ class BooksCompanion extends UpdateCompanion<Book> {
           ..write('ratingUpdatedAt: $ratingUpdatedAt, ')
           ..write('statusInferred: $statusInferred, ')
           ..write('deletedAt: $deletedAt, ')
+          ..write('clearedAt: $clearedAt, ')
           ..write('syncExcluded: $syncExcluded, ')
           ..write('addedBy: $addedBy, ')
           ..write('rowid: $rowid')
@@ -13130,6 +13186,7 @@ typedef $$BooksTableCreateCompanionBuilder = BooksCompanion Function({
   Value<DateTime?> ratingUpdatedAt,
   Value<bool> statusInferred,
   Value<DateTime?> deletedAt,
+  Value<DateTime?> clearedAt,
   Value<bool> syncExcluded,
   Value<String?> addedBy,
   Value<int> rowid,
@@ -13171,6 +13228,7 @@ typedef $$BooksTableUpdateCompanionBuilder = BooksCompanion Function({
   Value<DateTime?> ratingUpdatedAt,
   Value<bool> statusInferred,
   Value<DateTime?> deletedAt,
+  Value<DateTime?> clearedAt,
   Value<bool> syncExcluded,
   Value<String?> addedBy,
   Value<int> rowid,
@@ -13545,6 +13603,11 @@ class $$BooksTableFilterComposer
 
   ColumnFilters<DateTime> get deletedAt => $composableBuilder(
     column: $table.deletedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get clearedAt => $composableBuilder(
+    column: $table.clearedAt,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -13991,6 +14054,11 @@ class $$BooksTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<DateTime> get clearedAt => $composableBuilder(
+    column: $table.clearedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<bool> get syncExcluded => $composableBuilder(
     column: $table.syncExcluded,
     builder: (column) => ColumnOrderings(column),
@@ -14176,6 +14244,9 @@ class $$BooksTableAnnotationComposer
 
   GeneratedColumn<DateTime> get deletedAt =>
       $composableBuilder(column: $table.deletedAt, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get clearedAt =>
+      $composableBuilder(column: $table.clearedAt, builder: (column) => column);
 
   GeneratedColumn<bool> get syncExcluded => $composableBuilder(
     column: $table.syncExcluded,
@@ -14509,6 +14580,7 @@ class $$BooksTableTableManager
                 Value<DateTime?> ratingUpdatedAt = const Value.absent(),
                 Value<bool> statusInferred = const Value.absent(),
                 Value<DateTime?> deletedAt = const Value.absent(),
+                Value<DateTime?> clearedAt = const Value.absent(),
                 Value<bool> syncExcluded = const Value.absent(),
                 Value<String?> addedBy = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
@@ -14549,6 +14621,7 @@ class $$BooksTableTableManager
                 ratingUpdatedAt: ratingUpdatedAt,
                 statusInferred: statusInferred,
                 deletedAt: deletedAt,
+                clearedAt: clearedAt,
                 syncExcluded: syncExcluded,
                 addedBy: addedBy,
                 rowid: rowid,
@@ -14591,6 +14664,7 @@ class $$BooksTableTableManager
                 Value<DateTime?> ratingUpdatedAt = const Value.absent(),
                 Value<bool> statusInferred = const Value.absent(),
                 Value<DateTime?> deletedAt = const Value.absent(),
+                Value<DateTime?> clearedAt = const Value.absent(),
                 Value<bool> syncExcluded = const Value.absent(),
                 Value<String?> addedBy = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
@@ -14631,6 +14705,7 @@ class $$BooksTableTableManager
                 ratingUpdatedAt: ratingUpdatedAt,
                 statusInferred: statusInferred,
                 deletedAt: deletedAt,
+                clearedAt: clearedAt,
                 syncExcluded: syncExcluded,
                 addedBy: addedBy,
                 rowid: rowid,

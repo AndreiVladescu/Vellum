@@ -29,6 +29,7 @@ class AppSettingsStore extends ChangeNotifier {
   static const _shelfGroupByKey = 'settings.shelfGroupBy';
   static const _autoPushKey = 'settings.autoPush';
   static const _menuShownKey = 'settings.menuShown';
+  static const _libraryClearedKey = 'settings.libraryCleared';
   static const _importGenresKey = 'settings.importOpenLibraryGenres';
   static const _acceptShelvesKey = 'settings.acceptSharedShelves';
   static const _trayNotificationsKey = 'settings.trayNotifications';
@@ -420,6 +421,16 @@ class AppSettingsStore extends ChangeNotifier {
 
   Future<void> setAcceptSharedShelves(bool value) async {
     await _prefs.setBool(_acceptShelvesKey, value);
+    notifyListeners();
+  }
+
+  /// Whether "Remove every book from this device" was used and the library has
+  /// not been brought back since. The next sync the user asks for (not the
+  /// automatic ones) then fetches everything again, as that button promises.
+  bool get libraryCleared => _prefs.getBool(_libraryClearedKey) ?? false;
+
+  Future<void> setLibraryCleared(bool value) async {
+    await _prefs.setBool(_libraryClearedKey, value);
     notifyListeners();
   }
 

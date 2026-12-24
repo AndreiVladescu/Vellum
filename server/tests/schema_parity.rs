@@ -5,7 +5,8 @@
 //! for the tables that sync over REST.
 //!
 //! App-local-only columns/tables (reading state, source_metadata, deleted_at —
-//! the trash's grace period, plan 5 #52 — sync_excluded, the per-book "keep
+//! the trash's grace period, plan 5 #52, with its companion cleared_at —
+//! sync_excluded, the per-book "keep
 //! this on this device" switch, which is a statement about one device's
 //! appetite rather than about the book — the physical-layout tables,
 //! local_deletions) are intentionally NOT part of the server schema, so they

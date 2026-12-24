@@ -26,7 +26,8 @@ Exception: a few `book` columns are **app-local-only by design** and must NOT be
 added to the server schema or the *book* sync payload — `sourceMetadata` (the
 import snapshot behind "revert to defaults") and `deletedAt` (the trash's grace
 period, plan 5 #52: a trashed book is hidden locally and *not* deleted anywhere
-until the sweep runs).
+until the sweep runs), with its companion `clearedAt` (the book left with
+"Remove every book from this device", so its delete is never sent).
 
 **Personal data has its own channel, never the book row.** Reading position
 (plan 5 #5) goes through the opt-in per-device `reading_progress` table
