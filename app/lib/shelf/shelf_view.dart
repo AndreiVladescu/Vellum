@@ -457,8 +457,9 @@ void _openFromShelf(
   // Drop the search field's focus before leaving. Flutter restores focus to
   // whatever held it when a route pops, so opening a book while the keyboard
   // was up brought the keyboard back on the way home — as if the shelf were
-  // asking you to type something.
-  FocusScope.of(bookContext).unfocus();
+  // asking you to type something. The field itself, not its scope: a scope
+  // told to unfocus still remembers the field and hands the focus back.
+  FocusManager.instance.primaryFocus?.unfocus();
   final box = bookContext.findRenderObject()! as RenderBox;
   final rect = box.localToGlobal(Offset.zero) & box.size;
   Navigator.of(bookContext).push(

@@ -197,7 +197,7 @@ class _BookRow extends StatelessWidget {
               // Same reason as `ShelfView._openBook`: focus is restored when a
               // route pops, so leaving with the keyboard up brings it back on
               // return. This view is where searching is most likely.
-              FocusScope.of(context).unfocus();
+              FocusManager.instance.primaryFocus?.unfocus();
               Navigator.of(context).push(MaterialPageRoute<void>(
                 builder: (_) => detailBuilder(book),
               ));

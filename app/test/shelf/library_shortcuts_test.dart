@@ -1,6 +1,6 @@
 // The main window's keyboard shortcuts: they work before a search, after every
-// way of leaving one, and after coming back from a book; and typing in a
-// field never sets one off.
+// way of leaving one, and after coming back from a book; typing in a field
+// never sets one off; and coming back from a book never raises the keyboard.
 import 'dart:io';
 
 import 'package:drift/drift.dart' show Value;
@@ -12,6 +12,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:vellum/account/user_profile.dart';
 import 'package:vellum/add_book/add_book_page.dart';
+import 'package:vellum/book_detail/book_detail_page.dart';
 import 'package:vellum/data/database.dart';
 import 'package:vellum/data/library_repository.dart';
 import 'package:vellum/l10n/delegates.dart';
@@ -94,6 +95,7 @@ void main() {
   }
 
   const wide = Size(1910, 1000);
+  const phone = Size(420, 900);
 
   Future<void> ctrl(WidgetTester tester, LogicalKeyboardKey key) async {
     await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
@@ -209,4 +211,36 @@ void main() {
     expect(settings.bookFace, face);
     await close(tester);
   }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
+
+  for (final face in [BookFace.spine, BookFace.list]) {
+    testWidgets('back from a book found by searching, no keyboard: ${face.name}',
+        (tester) async {
+      await open(tester, phone);
+      await tester.runAsync(() => settings.setBookFace(face));
+      await settle(tester);
+      await tester.tap(find.byTooltip('Search'));
+      await settle(tester);
+      await tester.enterText(find.byType(TextField), 'Book 1');
+      await tester.pump(const Duration(milliseconds: 200));
+      await settle(tester);
+      expect(tester.testTextInput.isVisible, isTrue);
+
+      final book = face == BookFace.list
+          ? find.descendant(
+              of: find.byType(BookListView), matching: find.text('Book 12'))
+          : find.byType(BookSpine).last;
+      await tester.tap(book);
+      await settle(tester);
+      expect(find.byType(BookDetailPage), findsOneWidget);
+      expect(tester.testTextInput.isVisible, isFalse);
+      await tester.binding.handlePopRoute();
+      await settle(tester);
+
+      expect(find.byType(BookDetailPage), findsNothing);
+      expect(tester.testTextInput.isVisible, isFalse);
+      expect(tester.widget<TextField>(find.byType(TextField)).focusNode!.hasFocus,
+          isFalse);
+      await close(tester);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+  }
 }
