@@ -66,8 +66,8 @@ The Odyssey,Homer,1996"></textarea>
        </div>`
     : `<p class="muted">Pick a folder of PDFs and EPUBs. Names like
          <b>Author - Title (Year).epub</b> are read for their metadata; anything
-         else keeps its file name as the title. Files are hashed in the browser,
-         so a book already on the server is recognised by its contents rather
+         else keeps its file name as the title. Over HTTPS, files are hashed in the
+         browser, so a book already on the server is recognised by its contents rather
          than its name.</p>
        <div class="row" style="justify-content:flex-start">
          <button class="btn" onclick="importPickFolder()">Choose a folder…</button>
@@ -121,6 +121,12 @@ export const IMP_COLS = {
   pages:     ['pages','page_count','number of pages'],
 };
 
+/// An ISBN as typed, without the `="…"` Goodreads wraps it in so that a
+/// spreadsheet keeps the leading zeros.
+function cleanIsbn(raw){
+  return String(raw ?? '').trim().replace(/^="(.*)"$/, '$1').trim() || null;
+}
+
 export function splitAuthors(raw){
   return String(raw||'').split(/[;,]|\band\b|&/).map(s=>s.trim()).filter(Boolean);
 }
@@ -145,7 +151,7 @@ export function parseCatalogue(text){
         subtitle: raw.subtitle || null,
         authors: Array.isArray(raw.authors) ? raw.authors : splitAuthors(raw.authors || raw.author),
         publisher: raw.publisher || null,
-        isbn: raw.isbn || null,
+        isbn: cleanIsbn(raw.isbn),
         published_year: Number.isFinite(+raw.year) ? +raw.year : (Number.isFinite(+raw.published_year) ? +raw.published_year : null),
         page_count: Number.isFinite(+raw.pages) ? +raw.pages : (Number.isFinite(+raw.page_count) ? +raw.page_count : null),
       });
@@ -172,7 +178,7 @@ export function parseCatalogue(text){
       subtitle: at.subtitle>=0 ? (row[at.subtitle]||'').trim() || null : null,
       authors: at.authors>=0 ? splitAuthors(row[at.authors]) : [],
       publisher: at.publisher>=0 ? (row[at.publisher]||'').trim() || null : null,
-      isbn: at.isbn>=0 ? (row[at.isbn]||'').trim() || null : null,
+      isbn: at.isbn>=0 ? cleanIsbn(row[at.isbn]) : null,
       published_year: num(at.year),
       page_count: num(at.pages),
     });
@@ -195,7 +201,11 @@ export function fromFilename(name){
   return { title: rest.trim() || stem, authors, published_year: year };
 }
 
+/// The file's hash, or null where the browser has no `crypto.subtle`: it
+/// offers it only over HTTPS or on localhost, and many servers at home are
+/// plain http.
 export async function sha256Of(file){
+  if (!crypto.subtle) return null;
   const digest = await crypto.subtle.digest('SHA-256', await file.arrayBuffer());
   return [...new Uint8Array(digest)].map(b=>b.toString(16).padStart(2,'0')).join('');
 }
@@ -213,52 +223,66 @@ export async function importScanFolder(files){
   const books = files.filter(f=>/\.(pdf|epub)$/i.test(f.name));
   if (!books.length){ st.textContent = 'No PDF or EPUB files in that folder.'; return; }
   const items = [];
+  const canHash = !!crypto.subtle;
   for (let i=0;i<books.length;i++){
     const f = books[i];
-    st.textContent = `Hashing ${i+1} of ${books.length}…`;
+    if (canHash) st.textContent = `Hashing ${i+1} of ${books.length}…`;
     items.push({ ...fromFilename(f.name), file: f, sha256: await sha256Of(f) });
   }
   st.textContent = 'Checking '+items.length+' file(s) against your library…';
-  await importReview(items);
+  await importReview(items, canHash ? '' : 'Files could not be compared by their '
+    + 'contents, because the browser only allows that over HTTPS. Duplicates are '
+    + 'recognised by title only.');
 }
 
+/// The most rows `/api/import/check` accepts at once (`MAX_CANDIDATES`).
+const CHECK_BATCH = 1000;
+
 /// Asks the server what each row collides with, then draws the review table.
-export async function importReview(items){
+/// `note` is a warning to show with the result.
+export async function importReview(items, note = ''){
   const st = document.getElementById('imp-status');
-  let verdicts = [];
+  const candidates = items.map((it, i)=>({
+    key: String(i),
+    title: it.title,
+    isbn: it.isbn || null,
+    authors: it.authors || [],
+    sha256: it.sha256 || null,
+  }));
+  const warnings = note ? [note] : [];
+  const byKey = new Map();
+  let checked = 0;
   try {
-    verdicts = await api('POST','/api/import/check', {
-      candidates: items.map((it, i)=>({
-        key: String(i),
-        title: it.title,
-        isbn: it.isbn || null,
-        authors: it.authors || [],
-        sha256: it.sha256 || null,
-      })),
-    });
+    while (checked < candidates.length){
+      const batch = candidates.slice(checked, checked + CHECK_BATCH);
+      for (const v of await api('POST','/api/import/check', { candidates: batch })) byKey.set(v.key, v);
+      checked += batch.length;
+    }
   } catch(e){
     // An older server has no check endpoint. Import is still possible; it just
     // cannot warn, and saying so is better than pretending everything is new.
-    st.textContent = 'Could not check for duplicates ('+e.message+') — review carefully.';
+    const unchecked = items.length - checked;
+    warnings.unshift((checked ? `${unchecked} of them could not be checked for duplicates`
+      : 'They could not be checked for duplicates') + ` (${e.message}). Review them carefully.`);
   }
-  const byKey = new Map(verdicts.map(v=>[v.key, v]));
   IMP.items = items.map((it, i)=>{
     const v = byKey.get(String(i)) || {};
     // Certain duplicates start unticked; a title match is only a suggestion, so
     // it stays ticked and merely says why.
-    return { ...it, verdict: v, include: !v.certain };
+    return { ...it, verdict: v, checked: i < checked, include: !v.certain };
   });
   const dupes = IMP.items.filter(x=>x.verdict.reason).length;
   st.textContent = `${items.length} row(s) read`
-    + (dupes ? `, ${dupes} look like books you already have` : ', none look familiar')
-    + '. Nothing is written until you press Import.';
+    + (dupes ? `, ${dupes} look like books you already have`
+      : checked === items.length ? ', none look familiar' : '')
+    + '. ' + warnings.map(w => w + ' ').join('') + 'Nothing is written until you press Import.';
   importRenderReview();
 }
 
 export function importRenderReview(){
   const rows = IMP.items.map((it, i)=>{
     const v = it.verdict || {};
-    const why = !v.reason ? '<span class="muted">new</span>'
+    const why = !v.reason ? `<span class="muted">${it.checked ? 'new' : 'not checked'}</span>`
       : v.reason === 'same_file' ? `<b>same file</b> as “${esc(v.title)}”`
       : v.reason === 'same_isbn' ? `<b>same ISBN</b> as “${esc(v.title)}”`
       : `looks like “${esc(v.title)}”`;

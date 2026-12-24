@@ -88,6 +88,14 @@ check('understands the aliases a real export uses', () => {
   assert.strictEqual(items[0].page_count, 272);
 });
 
+check('an ISBN loses the ="..." Goodreads wraps it in', () => {
+  // As the file has it: a quoted cell whose own quotes are doubled.
+  const { items } = parseCatalogue(
+    'Title,ISBN13\nDune,"=""9780441013593"""\nUnnumbered,"="""""\nPlain,9781526622426\n',
+  );
+  assert.deepEqual(items.map((i) => i.isbn), ['9780441013593', null, '9781526622426']);
+});
+
 check('splits several authors', () => {
   assert.deepEqual(splitAuthors('Gaiman, Neil; Pratchett, Terry'), [
     'Gaiman',
