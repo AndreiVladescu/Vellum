@@ -74,8 +74,8 @@ class BookDetailPage extends StatelessWidget {
       builder: (context, snapshot) {
         final current = snapshot.data;
         if (current == null) {
-          // Book was deleted while this page was open.
-          return const Scaffold(body: SizedBox.shrink());
+          // Deleted while this page was open: by a sync, or a merge.
+          return _BookGone(fromShelf: onGenreTap != null);
         }
         return _BookDetailBody(
           book: current,
@@ -85,6 +85,57 @@ class BookDetailPage extends StatelessWidget {
           onGenreTap: onGenreTap,
         );
       },
+    );
+  }
+}
+
+/// The button that leaves the page. Only the shelf hands over a genre filter,
+/// so having one means the shelf is what is underneath. From anywhere else (an
+/// author, a room) the button can't promise that and just says Back.
+BookAction _backAction(BuildContext context, {required bool fromShelf}) {
+  final l10n = L10n.of(context);
+  return BookAction(
+    icon: Icons.arrow_back,
+    label: fromShelf
+        ? l10n.shelfTab
+        : MaterialLocalizations.of(context).backButtonTooltip,
+    tooltip: fromShelf ? l10n.detailBackToShelf : null,
+    onPressed: () => Navigator.of(context).maybePop(),
+  );
+}
+
+/// What is left of the page when its book is deleted under it: says so, and
+/// keeps the way back.
+class _BookGone extends StatelessWidget {
+  const _BookGone({required this.fromShelf});
+
+  final bool fromShelf;
+
+  @override
+  Widget build(BuildContext context) {
+    final back = _backAction(context, fromShelf: fromShelf);
+    return Scaffold(
+      body: PageWithBar(
+        bar: PageBar(
+          children: [
+            BarAction(
+              icon: back.icon,
+              label: back.label,
+              tooltip: back.tooltip,
+              onPressed: back.onPressed,
+            ),
+          ],
+        ),
+        body: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Text(
+              L10n.of(context).detailBookRemoved,
+              textAlign: TextAlign.center,
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
@@ -469,21 +520,10 @@ class _BookDetailBodyState extends State<_BookDetailBody> {
   Widget _bar(L10n l10n) {
     final settings = widget.settings;
     final connection = widget.connection;
-    // Only the shelf hands over a genre filter, so having one means the shelf
-    // is what is underneath. From anywhere else (an author, a room) the button
-    // can't promise that and just says Back.
-    final fromShelf = widget.onGenreTap != null;
     return BookActionsBar(
       book: book,
       repository: repository,
-      back: BookAction(
-        icon: Icons.arrow_back,
-        label: fromShelf
-            ? l10n.shelfTab
-            : MaterialLocalizations.of(context).backButtonTooltip,
-        tooltip: fromShelf ? l10n.detailBackToShelf : null,
-        onPressed: () => Navigator.of(context).maybePop(),
-      ),
+      back: _backAction(context, fromShelf: widget.onGenreTap != null),
       main: [
         BookAction(
           icon: Icons.handshake_outlined,

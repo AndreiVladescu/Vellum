@@ -553,4 +553,27 @@ void main() {
       await close(tester);
     });
   }
+
+  for (final fromShelf in [true, false]) {
+    testWidgets(
+        'a book deleted while its page is open leaves a way back '
+        '(from the shelf: $fromShelf)', (tester) async {
+      await open(tester, size: const Size(412, 800), fromShelf: fromShelf);
+      final book = (await tester.runAsync(() => repo.watchBook('b').first))!;
+      // What a sync does with a book deleted on another device.
+      await tester.runAsync(
+          () => repo.deleteBook(book, recordTombstone: false));
+      await settle(tester);
+      expect(find.text('This book was removed from your library.'),
+          findsOneWidget);
+      expect(find.text('Piranesi'), findsNothing);
+
+      await tester.tap(find.text(fromShelf ? 'Shelf' : 'Back'));
+      await settle(tester);
+      expect(find.byType(BookDetailPage), findsNothing);
+      expect(find.text('underneath').hitTestable(), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await close(tester);
+    });
+  }
 }

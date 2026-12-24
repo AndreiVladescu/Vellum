@@ -1282,6 +1282,11 @@
     "description": "Tooltip of the button that closes a book's page and shows the shelf again."
   },
 
+  "detailBookRemoved": "This book was removed from your library.",
+  "@detailBookRemoved": {
+    "description": "Shown on a book's page when the book is deleted while the page is open, for example by a sync."
+  },
+
   "detailSyncOnLabel": "Syncing",
   "@detailSyncOnLabel": {
     "description": "Short label on a book's bar while the book syncs with the server. Tapping it stops that."

@@ -230,6 +230,7 @@
   "detailFindMyCopy": "Găsește-mi exemplarul",
   "detailLendOrReturn": "Împrumută sau returnează",
   "detailBackToShelf": "Înapoi la raft",
+  "detailBookRemoved": "Cartea a fost scoasă din bibliotecă.",
   "detailSyncOnLabel": "Se sincronizează",
   "detailSyncOffLabel": "Nu se sincronizează",
   "detailSyncOffTooltip": "Nu se sincronizează – doar pe acest dispozitiv",
