@@ -141,6 +141,26 @@ void main() {
       player.dispose();
     });
 
+    test('dragging back after the end does not start the sound', () async {
+      final player = AudiobookPlayer(
+          repository: repo,
+          bookId: 'b',
+          engine: () => engine,
+          speedStore: MemorySpeedStore());
+      await player.load();
+      await player.seek(const Duration(seconds: 160));
+      await player.play();
+      engine.finishPart();
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(player.ended, isTrue);
+
+      await player.seek(const Duration(seconds: 155));
+      expect(player.playing, isFalse);
+      // An engine that has merely run out of audio plays on from a seek.
+      expect(engine.isPlaying, isFalse);
+      player.dispose();
+    });
+
     test('a part without a duration is measured once and the length kept',
         () async {
       await (repo.db.update(repo.db.bookFiles)..where((f) => f.id.equals('p1')))

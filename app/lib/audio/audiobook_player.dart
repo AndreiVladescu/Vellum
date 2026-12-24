@@ -614,6 +614,10 @@ class AudiobookPlayer extends ChangeNotifier {
     _playing = false;
     _ended = true;
     _clearSleep();
+    // At its end an engine has only run out of audio: it is still set to play,
+    // and dragging the slider back would start the sound under a page that
+    // says it is stopped.
+    unawaited(_engine?.pause());
     unawaited(_engine?.setVolume(1.0));
     _saveTimer?.cancel();
     _offsetMs = _timeline.durationOf(_part);
