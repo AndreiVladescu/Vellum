@@ -279,6 +279,12 @@ pub fn attachment_name(title: &str, format: &str) -> String {
     if stem.is_empty() {
         stem = "book".to_string();
     }
-    stem.truncate(80);
+    // 80 bytes, less where that would fall inside a letter: outside plain Latin
+    // a letter takes two to four, and `truncate` panics in the middle of one.
+    let mut end = stem.len().min(80);
+    while !stem.is_char_boundary(end) {
+        end -= 1;
+    }
+    stem.truncate(end);
     format!("{}.{}", stem.trim(), format.to_ascii_lowercase())
 }

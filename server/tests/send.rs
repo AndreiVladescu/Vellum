@@ -445,4 +445,9 @@ fn an_attachment_is_named_so_the_recipient_can_convert_it() {
         "punctuation out, one space between words"
     );
     assert_eq!(vellum_server::attachment_name("///", "epub"), "book.epub");
+    // The limit is in bytes, and these letters are three each: cutting at 80
+    // used to land inside one and panic.
+    let long = vellum_server::attachment_name(&"銀河鉄道の夜".repeat(6), "epub");
+    assert_eq!(long.chars().count(), 26 + ".epub".len());
+    assert!(long.starts_with("銀河鉄道の夜銀河") && long.ends_with(".epub"));
 }
