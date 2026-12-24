@@ -510,6 +510,65 @@ async fn approving_a_book_with_no_free_copy_is_refused_not_double_lent() {
     assert_eq!(list.as_array().unwrap()[0]["status"], "pending");
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn answering_a_request_twice_at_once_lends_one_copy() {
+    // A double click, or the console and the phone. Every answer used to read
+    // "pending" before any of them had written, and each lent a copy.
+    let (app, _db) = app().await;
+    let owner = register(&app).await;
+    let reader = member(&app, &owner, "reader@lib.test").await;
+
+    // It takes luck to hit the gap, so several rounds of it.
+    for round in 1..=5 {
+        let title = format!("Book {round}");
+        let (book, _) = shared_book(&app, &owner, &title, Some("reader@lib.test")).await;
+        for n in 0..7 {
+            let (status, _) = call(
+                &app,
+                "PUT",
+                &format!("/api/copies/spare-{round}-{n}"),
+                Some(&owner),
+                Some(serde_json::json!({ "book_id": book })),
+            )
+            .await;
+            assert_eq!(status, StatusCode::OK);
+        }
+        let (_, request) = call(
+            &app,
+            "POST",
+            "/api/borrow-requests",
+            Some(&reader),
+            Some(serde_json::json!({ "book_id": book })),
+        )
+        .await;
+        let uri = format!(
+            "/api/borrow-requests/{}/decide",
+            request["id"].as_str().unwrap()
+        );
+
+        let mut answers = tokio::task::JoinSet::new();
+        for _ in 0..8 {
+            let (app, uri, owner) = (app.clone(), uri.clone(), owner.clone());
+            answers.spawn(async move {
+                let approve = serde_json::json!({ "status": "approved" });
+                call(&app, "POST", &uri, Some(&owner), Some(approve))
+                    .await
+                    .0
+            });
+        }
+        let answers = answers.join_all().await;
+        let count = |wanted| answers.iter().filter(|s| **s == wanted).count();
+        assert_eq!(count(StatusCode::OK), 1, "round {round}: {answers:?}");
+        assert_eq!(count(StatusCode::CONFLICT), 7, "round {round}: {answers:?}");
+        let (_, loans) = call(&app, "GET", "/api/loans", Some(&owner), None).await;
+        assert_eq!(
+            loans.as_array().unwrap().len(),
+            round,
+            "one loan per request"
+        );
+    }
+}
+
 #[tokio::test]
 async fn requests_can_be_filtered_by_status() {
     let (app, _db) = app().await;

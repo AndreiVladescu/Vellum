@@ -269,6 +269,23 @@ pub async fn decide(
         .filter(|r| !r.is_empty());
     let mut tx = crate::write_tx(&state.db).await?;
     let mut loan_id: Option<String> = None;
+    // Asked again now that no one else can write: two answers sent together (a
+    // double click, two devices) both passed the check above, and each approval
+    // lent out a copy.
+    let status: Option<String> =
+        sqlx::query_scalar("SELECT status FROM borrow_request WHERE id = ?")
+            .bind(&id)
+            .fetch_optional(&mut *tx)
+            .await?;
+    match status.as_deref() {
+        Some("pending") => {}
+        Some(status) => {
+            return Err(AppError::Conflict(format!(
+                "this request was already {status}"
+            )));
+        }
+        None => return Err(AppError::NotFound("request not found".into())),
+    }
 
     if decision == "approved" {
         // Which copy to lend: the one asked for, else any copy of the book that
