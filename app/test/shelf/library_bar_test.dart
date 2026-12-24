@@ -396,4 +396,31 @@ void main() {
       await close(tester);
     });
   }
+
+  testWidgets('a ticked book that a sync removes is no longer counted',
+      (tester) async {
+    await open(tester, wide);
+    Future<void> remove(Book book) => tester.runAsync(() async {
+          await repo.deleteBook(book, recordTombstone: false);
+          await Future<void>.delayed(const Duration(milliseconds: 50));
+        });
+    final spines = find.byType(BookSpine);
+    final first = tester.widget<BookSpine>(spines.at(4)).book;
+    final second = tester.widget<BookSpine>(spines.at(5)).book;
+    await tester.longPress(spines.at(4));
+    await settle(tester);
+    await tester.tap(spines.at(5));
+    await settle(tester);
+    expect(find.text('2 selected'), findsOneWidget);
+
+    await remove(first);
+    await settle(tester);
+    expect(find.text('1 selected'), findsOneWidget);
+    // The last one gone ends the selection, and the usual bar is back.
+    await remove(second);
+    await settle(tester);
+    expect(find.textContaining('selected'), findsNothing);
+    expect(find.byTooltip('Choose a shelf'), findsOneWidget);
+    await close(tester);
+  });
 }

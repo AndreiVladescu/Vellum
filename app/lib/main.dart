@@ -353,6 +353,7 @@ class _LibraryPageState extends State<LibraryPage> {
     notifier: _reminderNotifier,
   );
   StreamSubscription<String>? _reminderTapSub;
+  StreamSubscription<List<Book>>? _selectionSub;
 
   LibraryRepository get repository => widget.repository;
 
@@ -378,6 +379,7 @@ class _LibraryPageState extends State<LibraryPage> {
       history.applySection = (section) => setState(() => _tab = section);
       history.currentSection = () => _tab;
     }
+    _selectionSub = _allBooks.listen(_forgetGoneSelection);
     _autoSync();
     _autoPusher.start();
     _live.start();
@@ -712,6 +714,7 @@ class _LibraryPageState extends State<LibraryPage> {
     _incomingSub?.cancel();
     _shortcutSub?.cancel();
     _reminderTapSub?.cancel();
+    _selectionSub?.cancel();
     _loanReminders.dispose();
     _incoming.dispose();
     super.dispose();
@@ -1150,6 +1153,16 @@ class _LibraryPageState extends State<LibraryPage> {
       return;
     }
     _clearSearchAndFilters();
+  }
+
+  /// Unticks the books that have left the library meanwhile, as a sync can
+  /// make them. They would still be counted, and nothing on the shelf would
+  /// show which they were.
+  void _forgetGoneSelection(List<Book> books) {
+    if (!mounted || _selection.isEmpty) return;
+    final here = {for (final b in books) b.id};
+    if (_selection.every(here.contains)) return;
+    setState(() => _selection.retainAll(here));
   }
 
   void _toggleSelected(Book book) => setState(() {
