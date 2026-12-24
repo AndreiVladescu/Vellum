@@ -404,10 +404,21 @@ Future<int> applyLayoutDoc(
           );
       applied.add(placement.id);
     }
+    // A book in this device's trash was left out when the room was published
+    // from here, so its absence says nothing. Its place is kept for a restore.
+    final trashed = await (db.select(db.bookPlacements).join([
+      innerJoin(db.physicalCopies,
+          db.physicalCopies.id.equalsExp(db.bookPlacements.copyId)),
+      innerJoin(db.books, db.books.id.equalsExp(db.physicalCopies.bookId)),
+    ])
+          ..where(db.bookPlacements.environmentId.equals(layout.environmentId) &
+              db.books.deletedAt.isNotNull()))
+        .map((row) => row.readTable(db.bookPlacements).id)
+        .get();
     await (db.delete(db.bookPlacements)
           ..where((p) =>
               p.environmentId.equals(layout.environmentId) &
-              p.id.isNotIn(applied)))
+              p.id.isNotIn({...applied, ...trashed})))
         .go();
   });
   return skipped;

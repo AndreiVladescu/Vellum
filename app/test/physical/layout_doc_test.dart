@@ -164,6 +164,23 @@ void main() {
     );
   });
 
+  test('a trashed book is not published, and a fetch keeps its place',
+      () async {
+    final envId = await seedRoom(books: 2);
+    final gone = (await repo.layout.watchPlacedBooks(envId).first).first;
+    await repo.trashBook(gone.book.id);
+    final doc = await docFor(envId);
+    expect(jsonEncode(doc), isNot(contains(gone.book.id)));
+
+    // Fetching that same room back must not cost the book its place.
+    await applyLayoutDoc(repo.db, parseLayoutDoc(doc), revision: 1);
+    expect(await repo.layout.watchPlacedBooks(envId).first, hasLength(1));
+    await repo.restoreBook(gone.book.id);
+    final back = await repo.layout.watchPlacedBooks(envId).first;
+    expect({for (final pb in back) pb.placement.id},
+        contains(gone.placement.id));
+  });
+
   test('a book removed from the published room disappears locally', () async {
     // The subtractive half: without it, a fetch could only ever add, and a
     // shelf someone tidied would keep its ghosts forever.

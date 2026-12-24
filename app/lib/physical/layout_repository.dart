@@ -397,7 +397,14 @@ class LayoutRepository {
   }
 
   /// Placements joined with their books, for rendering.
-  Stream<List<PlacedBook>> watchPlacedBooks(String environmentId) {
+  ///
+  /// A book in the trash is left out, as it is everywhere else, but its
+  /// placement stays, so restoring the book puts it back where it stood.
+  /// [withTrashed] adds those too: the editor needs to know the spot is taken.
+  Stream<List<PlacedBook>> watchPlacedBooks(
+    String environmentId, {
+    bool withTrashed = false,
+  }) {
     final query =
         db.select(db.bookPlacements).join([
             innerJoin(
@@ -410,6 +417,7 @@ class LayoutRepository {
             ),
           ])
           ..where(db.bookPlacements.environmentId.equals(environmentId));
+    if (!withTrashed) query.where(db.books.deletedAt.isNull());
     return query.watch().map(
       (rows) => [
         for (final r in rows)

@@ -1,0 +1,207 @@
+// Editing a room through the real editor page: what happens to the books and
+// ornaments around the one thing you changed. Books here are 400 pages, about
+// 2.2 cm thick, and stand on a shelf at 1 m unless a test says otherwise.
+import 'dart:io';
+
+import 'package:drift/drift.dart' show Value;
+import 'package:drift/native.dart';
+import 'package:flutter/gestures.dart' show PointerDeviceKind, kSecondaryButton;
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:vellum/data/database.dart';
+import 'package:vellum/data/library_repository.dart';
+import 'package:vellum/l10n/delegates.dart';
+import 'package:vellum/l10n/gen/app_localizations.dart';
+import 'package:vellum/physical/environment_editor_page.dart';
+import 'package:vellum/physical/physical_metrics.dart';
+import 'package:vellum/settings/app_settings.dart';
+import 'package:vellum/shelf/shelf_view.dart' show SpineFace;
+
+void main() {
+  late Directory dir;
+  late LibraryRepository repo;
+  late String env;
+
+  setUp(() => dir = Directory.systemTemp.createTempSync('vellum_room_edit'));
+  tearDown(() => dir.deleteSync(recursive: true));
+
+  Future<void> settle(WidgetTester tester) async {
+    for (var i = 0; i < 8; i++) {
+      await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 5)));
+      await tester.pump(const Duration(milliseconds: 60));
+    }
+  }
+
+  Future<T> db<T>(WidgetTester tester, Future<T> Function() body) async =>
+      (await tester.runAsync(body)) as T;
+
+  /// Opens a room holding what [fill] puts in it, out of books b0, b1, …
+  Future<void> open(
+    WidgetTester tester,
+    Future<void> Function() fill, {
+    int books = 4,
+  }) async {
+    tester.view.physicalSize = const Size(1000, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    late AppSettingsStore settings;
+    await tester.runAsync(() async {
+      repo = await LibraryRepository.forTesting(
+          VellumDatabase(NativeDatabase.memory()), dir);
+      for (var i = 0; i < books; i++) {
+        await repo.db.into(repo.db.books).insert(BooksCompanion.insert(
+              id: 'b$i',
+              title: 'Book $i',
+              pageCount: const Value(400),
+              needsPush: const Value(false),
+            ));
+      }
+      SharedPreferences.setMockInitialValues({});
+      settings = await AppSettingsStore.load();
+      env = await repo.layout.createEnvironment('Study');
+      await fill();
+    });
+    await tester.pumpWidget(MaterialApp(
+      localizationsDelegates: appLocalizationsDelegates,
+      supportedLocales: L10n.supportedLocales,
+      home: EnvironmentEditorPage(
+        repository: repo,
+        settings: settings,
+        environmentId: env,
+        environmentName: 'Study',
+      ),
+    ));
+    await settle(tester);
+  }
+
+  Future<void> close(WidgetTester tester) async {
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await settle(tester);
+    await tester.runAsync(() => repo.db.close());
+  }
+
+  Finder spine(int i) =>
+      find.ancestor(of: find.text('Book $i'), matching: find.byType(SpineFace));
+
+  /// Where every book is, trashed ones included, as metres.
+  Future<Map<String, Rect>> boxes(WidgetTester tester) => db(tester, () async {
+        final placed = await repo.layout
+            .watchPlacedBooks(env, withTrashed: true)
+            .first;
+        return {
+          for (final pb in placed)
+            pb.book.id: () {
+              final p = pb.placement;
+              final thick = PhysicalMetrics.thickness(pb.book,
+                  format: BookFormat.byKey(p.format),
+                  override: p.widthOverride);
+              final tall = PhysicalMetrics.height(pb.book,
+                  format: BookFormat.byKey(p.format),
+                  override: p.heightOverride);
+              final flat = p.rotation == 90;
+              return Rect.fromLTWH(
+                  p.x, p.y, flat ? tall : thick, flat ? thick : tall);
+            }(),
+        };
+      });
+
+  void expectNoOverlap(Map<String, Rect> boxes) {
+    final all = boxes.entries.toList();
+    for (var i = 0; i < all.length; i++) {
+      for (var j = i + 1; j < all.length; j++) {
+        expect(all[i].value.overlaps(all[j].value.deflate(0.0001)), isFalse,
+            reason: '${all[i].key} and ${all[j].key}: $boxes');
+      }
+    }
+  }
+
+  Future<void> shelf({double x2 = 2, double y = 1}) =>
+      repo.layout.addShelf(env, x1: 0, y1: y, x2: x2, y2: y);
+
+  const thickness = 0.0222;
+
+  /// Opens the shelf's own menu, by its plank just right of book [i].
+  Future<void> shelfMenu(WidgetTester tester, int i, String item) async {
+    await tester.tapAt(
+        tester.getRect(spine(i)).bottomRight + const Offset(60, 4),
+        buttons: kSecondaryButton);
+    await settle(tester);
+    await tester.tap(find.text(item));
+    await settle(tester);
+  }
+
+  group('a book in the trash', () {
+    testWidgets('is not drawn, and comes back where it stood', (tester) async {
+      await open(tester, () async {
+        await shelf();
+        for (var i = 0; i < 3; i++) {
+          await repo.layout.placeBook(env, 'b$i', x: thickness * i, y: 1);
+        }
+      });
+      final before = await boxes(tester);
+      await db(tester, () => repo.trashBook('b1'));
+      await settle(tester);
+      expect(spine(1), findsNothing);
+      expect(spine(2), findsOneWidget);
+      // What the stocktake and publishing read.
+      final seen = await db(
+          tester, () => repo.layout.watchPlacedBooks(env).first);
+      expect({for (final pb in seen) pb.book.id}, {'b0', 'b2'});
+
+      await db(tester, () => repo.restoreBook('b1'));
+      await settle(tester);
+      expect(spine(1), findsOneWidget);
+      expect(await boxes(tester), before);
+      await close(tester);
+    });
+
+    testWidgets('keeps its place from the books moved meanwhile',
+        (tester) async {
+      await open(tester, () async {
+        await shelf();
+        await repo.layout.placeBook(env, 'b0', x: 0.1, y: 1);
+        await repo.layout.placeBook(env, 'b1', x: 0.1 + thickness, y: 1);
+        await repo.layout.placeBook(env, 'b2', x: 0.6, y: 1);
+        await repo.trashBook('b1');
+      });
+      // Drop book 2 right on the gap.
+      await tester.tapAt(tester.getCenter(spine(2)));
+      await settle(tester);
+      final from = tester.getCenter(spine(2));
+      final gap = tester.getRect(spine(0)).centerRight + const Offset(4, -6);
+      // A mouse: its slop is 2 px, so the drag starts on the thin book.
+      final drag =
+          await tester.startGesture(from, kind: PointerDeviceKind.mouse);
+      await drag.moveBy(const Offset(-2.5, 0));
+      await tester.pump();
+      for (var i = 1; i <= 10; i++) {
+        await drag.moveTo(Offset.lerp(from, gap, i / 10)!);
+        await tester.pump();
+      }
+      await drag.up();
+      await settle(tester);
+
+      final after = await boxes(tester);
+      expect(after['b2']!.left, lessThan(0.3), reason: 'it did move');
+      expectNoOverlap(after);
+      await close(tester);
+    });
+
+    testWidgets('falls with the shelf it stood on', (tester) async {
+      await open(tester, () async {
+        await shelf();
+        await repo.layout.placeBook(env, 'b0', x: 0.1, y: 1);
+        await repo.layout.placeBook(env, 'b1', x: 0.3, y: 1);
+        await repo.trashBook('b1');
+      });
+      await shelfMenu(tester, 0, 'Delete this segment');
+      final after = await boxes(tester);
+      expect(after['b0']!.top, 0);
+      expect(after['b1']!.top, 0, reason: 'not left in mid-air');
+      await close(tester);
+    });
+  });
+}

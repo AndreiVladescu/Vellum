@@ -92,6 +92,15 @@ class _EnvironmentEditorPageState extends State<EnvironmentEditorPage>
   // Latest stream data, so gesture callbacks can hit-test.
   List<PhysicalShelf> _shelves = const [];
   List<PlacedBook> _placed = const [];
+
+  /// Books in the trash that still have a place here. Never drawn or counted,
+  /// but their spot stays taken and they move with their shelf, so a restored
+  /// book comes back where it stood.
+  List<PlacedBook> _trashed = const [];
+  List<PlacedBook>? _lastPlaced;
+
+  /// Everything that takes up shelf, seen or not.
+  List<PlacedBook> get _standing => [..._placed, ..._trashed];
   List<RoomProp> _props = const [];
 
   /// The prop being dragged, and where it currently is. Kept separate from the
@@ -187,7 +196,7 @@ class _EnvironmentEditorPageState extends State<EnvironmentEditorPage>
   late final Stream<List<PhysicalShelf>> _shelvesStream =
       repo.layout.watchShelves(widget.environmentId);
   late final Stream<List<PlacedBook>> _placedStream =
-      repo.layout.watchPlacedBooks(widget.environmentId);
+      repo.layout.watchPlacedBooks(widget.environmentId, withTrashed: true);
   late final Stream<List<RoomProp>> _propsStream =
       repo.layout.watchProps(widget.environmentId);
 
@@ -352,7 +361,7 @@ class _EnvironmentEditorPageState extends State<EnvironmentEditorPage>
   List<PlacedBook> _ridersOf(PhysicalShelf s) {
     final seg = SettleSegment(x1: s.x1, y1: s.y1, x2: s.x2, y2: s.y2);
     return [
-      for (final pb in _placed)
+      for (final pb in _standing)
         if (restsOnShelf(
           SettleBox(
             x: pb.placement.x,
@@ -623,7 +632,7 @@ class _EnvironmentEditorPageState extends State<EnvironmentEditorPage>
         if (_ridingPropIds.contains(prop.id)) prop,
     ];
     final riders = [
-      for (final pb in _placed)
+      for (final pb in _standing)
         if (_ridingIds.contains(pb.placement.id)) pb,
     ];
     final dragPropId = _dragPropId;
@@ -802,7 +811,7 @@ class _EnvironmentEditorPageState extends State<EnvironmentEditorPage>
             );
           }(),
     ];
-    final others = _placed
+    final others = _standing
         .where((p) => p.placement.id != draggedId)
         .map((p) {
           final of = _footOf(p);
@@ -832,7 +841,9 @@ class _EnvironmentEditorPageState extends State<EnvironmentEditorPage>
   /// correct right after a mutation. Falls to the floor (y = 0) if nothing is
   /// below (non-destructive).
   Future<void> _applyGravity() async {
-    final books = await repo.layout.watchPlacedBooks(widget.environmentId).first;
+    final books = await repo.layout
+        .watchPlacedBooks(widget.environmentId, withTrashed: true)
+        .first;
     final shelves = await repo.layout.watchShelves(widget.environmentId).first;
     if (!mounted) return;
     books.sort((a, b) => a.placement.y.compareTo(b.placement.y));
@@ -1165,7 +1176,7 @@ class _EnvironmentEditorPageState extends State<EnvironmentEditorPage>
     // crosses this shelf — a divider sections the shelf, so a batch packs up to
     // it and continues on the far side rather than through it.
     final occupied = <({double start, double end})>[
-      for (final pb in _placed)
+      for (final pb in _standing)
         if ((pb.placement.y - surface).abs() <= 0.02)
           (start: pb.placement.x, end: pb.placement.x + _footOf(pb).w),
       for (final s in _shelves)
@@ -1844,7 +1855,9 @@ class _EnvironmentEditorPageState extends State<EnvironmentEditorPage>
           shelfId: s.id,
           environmentName: widget.environmentName,
           shelfName: s.label,
-          bookCount: _ridersOf(s).length,
+          bookCount: _ridersOf(s)
+              .where((pb) => pb.book.deletedAt == null)
+              .length,
         ),
     ]..sort((a, b) =>
         a.displayNameOf(l10n).compareTo(b.displayNameOf(l10n)));
@@ -2119,13 +2132,21 @@ class _EnvironmentEditorPageState extends State<EnvironmentEditorPage>
             return StreamBuilder<List<PlacedBook>>(
               stream: _placedStream,
               builder: (context, bookSnap) {
-                final placed = bookSnap.data ?? const <PlacedBook>[];
-                if (!identical(placed, _placed)) {
+                final standing = bookSnap.data ?? const <PlacedBook>[];
+                if (!identical(standing, _lastPlaced)) {
+                  _lastPlaced = standing;
+                  bool isTrashed(PlacedBook pb) => pb.book.deletedAt != null;
+                  _trashed = standing.where(isTrashed).toList();
+                  _placed = _trashed.isEmpty
+                      ? standing
+                      : [
+                          for (final pb in standing)
+                            if (!isTrashed(pb)) pb,
+                        ];
                   // Forget the reusable visuals of books no longer here.
-                  final ids = {for (final pb in placed) pb.placement.id};
+                  final ids = {for (final pb in _placed) pb.placement.id};
                   _visuals.removeWhere((id, _) => !ids.contains(id));
                 }
-                _placed = placed;
                 return StreamBuilder<List<RoomProp>>(
                   stream: _propsStream,
                   builder: (context, propSnap) {
