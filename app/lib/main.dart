@@ -733,6 +733,13 @@ class _LibraryPageState extends State<LibraryPage> {
     });
   }
 
+  /// Empties the box, and drops a search still waiting for a pause in typing:
+  /// it would filter the shelf a moment later, with nothing in the box.
+  void _emptySearchBox() {
+    _searchDebounce?.cancel();
+    _searchController.clear();
+  }
+
   /// The shelf a newly added book should join: whichever chip is selected, or
   /// null on "All". The name comes back too, because a book quietly joining a
   /// shelf is invisible unless the confirmation says which one.
@@ -1150,7 +1157,7 @@ class _LibraryPageState extends State<LibraryPage> {
       });
 
   void _clearSearchAndFilters() {
-    _searchController.clear();
+    _emptySearchBox();
     _searchFocus.unfocus();
     setState(() {
       _searchOpen = false;
@@ -1281,7 +1288,7 @@ class _LibraryPageState extends State<LibraryPage> {
   }
 
   void _closeSearch() {
-    _searchController.clear();
+    _emptySearchBox();
     _searchFocus.unfocus();
     setState(() {
       _searchOpen = false;
@@ -1646,7 +1653,7 @@ class _LibraryPageState extends State<LibraryPage> {
               // necessarily both visible from here (plan 5 #41).
               TextButton.icon(
                 onPressed: () {
-                  _searchController.clear();
+                  _emptySearchBox();
                   setState(() {
                     _query = '';
                     _genreFilter = null;

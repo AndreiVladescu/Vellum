@@ -374,4 +374,26 @@ void main() {
     expect(find.text('No books match “zzz”.'), findsOneWidget);
     await close(tester);
   });
+
+  for (final way in ['Escape', 'Close search']) {
+    testWidgets('$way right after typing really clears the search',
+        (tester) async {
+      await open(tester, way == 'Escape' ? wide : phone);
+      if (way != 'Escape') {
+        await tester.tap(find.byTooltip('Search'));
+        await settle(tester);
+      }
+      final all = shown(tester);
+      await tester.enterText(find.byType(TextField), 'Book 07');
+      await tester.pump(const Duration(milliseconds: 60));
+      if (way == 'Escape') {
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      } else {
+        await tester.tap(find.byTooltip(way));
+      }
+      await settle(tester);
+      expect(shown(tester), all);
+      await close(tester);
+    });
+  }
 }
