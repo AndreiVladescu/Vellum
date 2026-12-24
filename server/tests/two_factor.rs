@@ -155,8 +155,8 @@ fn code(secret: &[u8], steps_ahead: u64) -> String {
 }
 
 /// Turns two-factor on for `token`'s account with the current step's code.
-/// Returns the secret and the recovery codes.
-async fn enrol(app: &axum::Router, token: &str) -> (Vec<u8>, Vec<String>) {
+/// Returns the secret, the recovery codes, and the code it used.
+async fn enrol(app: &axum::Router, token: &str) -> (Vec<u8>, Vec<String>, String) {
     let (status, body) = call(
         app,
         "POST",
@@ -172,12 +172,13 @@ async fn enrol(app: &axum::Router, token: &str) -> (Vec<u8>, Vec<String>) {
     let secret = totp::base32_decode(body["secret"].as_str().unwrap()).unwrap();
     assert_eq!(secret.len(), 20);
 
+    let used = code(&secret, 0);
     let (status, body) = call(
         app,
         "POST",
         "/api/auth/2fa/enable",
         Auth::Bearer(token),
-        Some(json!({ "code": code(&secret, 0) })),
+        Some(json!({ "code": used })),
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{body}");
@@ -187,7 +188,7 @@ async fn enrol(app: &axum::Router, token: &str) -> (Vec<u8>, Vec<String>) {
         .iter()
         .map(|c| c.as_str().unwrap().to_string())
         .collect();
-    (secret, codes)
+    (secret, codes, used)
 }
 
 #[tokio::test]
@@ -305,11 +306,12 @@ async fn enrolment_asks_for_the_password_and_a_working_code() {
 async fn login_takes_a_code_once_and_only_once() {
     let (app, _) = test_app().await;
     let token = register_master(&app).await;
-    let (secret, _) = enrol(&app, &token).await;
+    let (secret, _, spent) = enrol(&app, &token).await;
 
-    // Enrolment used the current step, so its code is already spent.
+    // The very code enrolment used, not "the current one": a new step may have
+    // begun since.
     let c = challenge(&app, MASTER).await;
-    let (status, body) = second_factor(&app, &c, &code(&secret, 0)).await;
+    let (status, body) = second_factor(&app, &c, &spent).await;
     assert_eq!(
         status,
         StatusCode::UNAUTHORIZED,
@@ -342,7 +344,7 @@ async fn login_takes_a_code_once_and_only_once() {
 async fn recovery_codes_work_once_each() {
     let (app, _) = test_app().await;
     let token = register_master(&app).await;
-    let (_, codes) = enrol(&app, &token).await;
+    let (_, codes, _) = enrol(&app, &token).await;
 
     let c = challenge(&app, MASTER).await;
     // Typed sloppily: capitals and spaces instead of dashes.
@@ -393,7 +395,7 @@ async fn recovery_codes_work_once_each() {
 async fn wrong_codes_are_throttled_and_a_new_challenge_does_not_reset_them() {
     let (app, _) = test_app().await;
     let token = register_master(&app).await;
-    let (secret, _) = enrol(&app, &token).await;
+    let (secret, _, _) = enrol(&app, &token).await;
     let right = code(&secret, 1);
     let wrong = if right == "000000" {
         "111111"
@@ -487,7 +489,7 @@ async fn basic_auth_needs_an_app_password_once_two_factor_is_on() {
 async fn turning_it_off_needs_proof() {
     let (app, db) = test_app().await;
     let token = register_master(&app).await;
-    let (secret, _) = enrol(&app, &token).await;
+    let (secret, _, _) = enrol(&app, &token).await;
 
     let (status, _) = call(
         &app,
