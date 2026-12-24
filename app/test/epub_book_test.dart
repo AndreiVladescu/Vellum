@@ -6,6 +6,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:vellum/reader/epub_book.dart';
 
+import 'support/tiny_epub.dart';
+
 /// Builds a tiny but structurally valid EPUB 2 on disk: container.xml → OPF
 /// with a two-chapter spine + NCX titles, and an image referenced by ch1.
 File _makeEpub(Directory dir) {
@@ -109,6 +111,30 @@ void main() {
     final file = File(p.join(dir.path, 'nocover.epub'))
       ..writeAsBytesSync(ZipEncoder().encode(archive));
     expect(await EpubBook.coverBytes(file), isNull);
+  });
+
+  test('a % that is only a % does not keep the book shut', () async {
+    final named = await EpubBook.open(
+        writeTinyEpub(dir, chapterPath: '100%.xhtml'));
+    expect(named.chapters.single.title, 'The Beginning');
+
+    final picture = await EpubBook.open(
+        writeTinyEpub(dir, body: '<p>Hello.</p><img src="50%.png"/>'));
+    expect(picture.chapters.single.html, contains('50%.png'));
+  });
+
+  test('escaped names still find their file', () async {
+    // The archive holds the plain name; the package file links to it escaped.
+    final file = writeTinyEpub(dir,
+        chapterPath: 'café 1.xhtml', chapterHref: 'caf%C3%A9%201.xhtml');
+    expect((await EpubBook.open(file)).chapters.single.title, 'The Beginning');
+  });
+
+  test('reads a package file written with a namespace prefix', () async {
+    final epub = await EpubBook.open(
+        writeTinyEpub(dir, opfPrefix: 'opf:', chapters: 2));
+    expect(epub.chapters, hasLength(2));
+    expect(epub.chapters.first.title, 'The Beginning');
   });
 
   test('rejects a zip that is not an EPUB', () async {

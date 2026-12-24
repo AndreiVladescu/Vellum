@@ -66,6 +66,27 @@ String stripHtml(String html) {
       .trim();
 }
 
+/// [href] with its percent escapes decoded.
+///
+/// Not `Uri.decodeComponent`, which throws on a `%` that starts no escape:
+/// books do name a file `100%.xhtml` and link to it just so, and one such
+/// link would keep the whole book shut. That `%` is only a character.
+String _unescapeHref(String href) => href.replaceAllMapped(
+      RegExp(r'(?:%[0-9A-Fa-f]{2})+'),
+      (m) => utf8.decode(
+        [
+          for (var i = 1; i < m[0]!.length; i += 3)
+            int.parse(m[0]!.substring(i, i + 2), radix: 16),
+        ],
+        allowMalformed: true,
+      ),
+    );
+
+/// Every [name] element under [node], whatever namespace prefix it is written
+/// with: a package file may say `<opf:item>` as well as `<item>`.
+Iterable<XmlElement> _all(XmlNode node, String name) =>
+    node.findAllElements(name, namespaceUri: '*');
+
 /// A parsed EPUB. An EPUB is a zip: `META-INF/container.xml` names the OPF
 /// package file, whose `<manifest>` lists resources and `<spine>` gives the
 /// reading order. Vellum parses just enough of that to page through chapters —
@@ -125,8 +146,7 @@ class EpubBook {
     if (container == null) {
       throw const FormatException('not an EPUB: missing container.xml');
     }
-    final opfPath = XmlDocument.parse(container)
-        .findAllElements('rootfile')
+    final opfPath = _all(XmlDocument.parse(container), 'rootfile')
         .first
         .getAttribute('full-path');
     final opfText = opfPath == null ? null : readText(opfPath);
@@ -136,7 +156,7 @@ class EpubBook {
     final opf = XmlDocument.parse(opfText);
     final opfDir = p.posix.dirname(opfPath);
     String resolve(String base, String href) => p.posix
-        .normalize(p.posix.join(base, Uri.decodeComponent(href.split('#').first)));
+        .normalize(p.posix.join(base, _unescapeHref(href.split('#').first)));
 
     final bookTitle = opf
         .findAllElements('dc:title')
@@ -152,7 +172,7 @@ class EpubBook {
 
     // Manifest: id -> (absolute path, media type); spine: ordered idrefs.
     final items = <String, ({String path, String type})>{};
-    for (final item in opf.findAllElements('item')) {
+    for (final item in _all(opf, 'item')) {
       final id = item.getAttribute('id');
       final href = item.getAttribute('href');
       if (id == null || href == null) continue;
@@ -161,11 +181,11 @@ class EpubBook {
         type: item.getAttribute('media-type') ?? '',
       );
     }
-    final spine = opf.findAllElements('spine').firstOrNull;
+    final spine = _all(opf, 'spine').firstOrNull;
     final chapterPaths = <String>[
-      for (final ref in spine?.findAllElements('itemref') ??
-          const Iterable<XmlElement>.empty())
-        if (items[ref.getAttribute('idref')] case final item?) item.path,
+      if (spine != null)
+        for (final ref in _all(spine, 'itemref'))
+          if (items[ref.getAttribute('idref')] case final item?) item.path,
     ];
 
     // Chapter titles from the EPUB2 NCX or EPUB3 nav doc, when present.
@@ -212,7 +232,7 @@ class EpubBook {
     final container = readText('META-INF/container.xml'); // i18n-ignore
     if (container == null) return null;
     String? opfPath;
-    for (final rf in XmlDocument.parse(container).findAllElements('rootfile')) {
+    for (final rf in _all(XmlDocument.parse(container), 'rootfile')) {
       opfPath = rf.getAttribute('full-path');
       if (opfPath != null) break;
     }
@@ -221,11 +241,11 @@ class EpubBook {
     final opf = XmlDocument.parse(opfText);
     final opfDir = p.posix.dirname(opfPath);
     String resolve(String href) => p.posix.normalize(
-        p.posix.join(opfDir, Uri.decodeComponent(href.split('#').first)));
+        p.posix.join(opfDir, _unescapeHref(href.split('#').first)));
 
     // EPUB3: the manifest item flagged properties="cover-image".
     String? coverHref;
-    for (final item in opf.findAllElements('item')) {
+    for (final item in _all(opf, 'item')) {
       final props = (item.getAttribute('properties') ?? '').split(RegExp(r'\s+'));
       if (props.contains('cover-image')) {
         coverHref = item.getAttribute('href');
@@ -235,14 +255,14 @@ class EpubBook {
     // EPUB2: <meta name="cover" content="<id>"/> -> that manifest item's href.
     if (coverHref == null) {
       String? coverId;
-      for (final meta in opf.findAllElements('meta')) {
+      for (final meta in _all(opf, 'meta')) {
         if (meta.getAttribute('name') == 'cover') {
           coverId = meta.getAttribute('content');
           break;
         }
       }
       if (coverId != null) {
-        for (final item in opf.findAllElements('item')) {
+        for (final item in _all(opf, 'item')) {
           if (item.getAttribute('id') == coverId) {
             coverHref = item.getAttribute('href');
             break;
@@ -266,13 +286,13 @@ class EpubBook {
   ) {
     final titles = <String, String>{};
     // EPUB3: the manifest item with properties="nav".
-    for (final item in opf.findAllElements('item')) {
+    for (final item in _all(opf, 'item')) {
       if (!(item.getAttribute('properties') ?? '').contains('nav')) continue;
       final entry = items[item.getAttribute('id')];
       final text = entry == null ? null : readText(entry.path);
       if (text == null) continue;
       final navDir = p.posix.dirname(entry!.path);
-      for (final a in XmlDocument.parse(text).findAllElements('a')) {
+      for (final a in _all(XmlDocument.parse(text), 'a')) {
         final href = a.getAttribute('href');
         final label = a.innerText.trim();
         if (href != null && label.isNotEmpty) {
@@ -286,10 +306,10 @@ class EpubBook {
     final ncxText = ncxEntry == null ? null : readText(ncxEntry.path);
     if (ncxText != null) {
       final ncxDir = p.posix.dirname(ncxEntry!.path);
-      for (final point in XmlDocument.parse(ncxText).findAllElements('navPoint')) {
+      for (final point in _all(XmlDocument.parse(ncxText), 'navPoint')) {
         final label =
-            point.findAllElements('text').map((e) => e.innerText.trim()).firstOrNull;
-        final src = point.findAllElements('content').firstOrNull?.getAttribute('src');
+            _all(point, 'text').map((e) => e.innerText.trim()).firstOrNull;
+        final src = _all(point, 'content').firstOrNull?.getAttribute('src');
         if (label != null && label.isNotEmpty && src != null) {
           titles.putIfAbsent(resolve(ncxDir, src), () => label);
         }
