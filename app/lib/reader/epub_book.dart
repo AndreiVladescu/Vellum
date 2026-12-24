@@ -6,7 +6,9 @@ import 'dart:typed_data';
 import 'package:archive/archive.dart';
 import 'package:path/path.dart' as p;
 import 'package:xml/xml.dart';
+
 import '../l10n/gen/app_localizations.dart';
+import 'html_entities.dart';
 
 /// One spine entry of an EPUB: its display [title] and the chapter's XHTML,
 /// with images inlined as data URIs so it renders self-contained.
@@ -35,8 +37,8 @@ class EpubChapter {
   String get plainText => stripHtml(html);
 }
 
-/// Strips tags, drops `<script>`/`<style>` bodies, decodes the handful of
-/// entities that actually appear in prose, and collapses whitespace.
+/// Strips tags, drops `<script>`/`<style>` bodies, decodes entities
+/// ([decodeHtmlEntities]) and collapses whitespace.
 ///
 /// Deliberately small and self-contained rather than a parse: it must produce
 /// the *same* string for the same input on every platform and across app
@@ -54,14 +56,7 @@ String stripHtml(String html) {
           RegExp(r'</(p|div|h[1-6]|li|tr|blockquote)>', caseSensitive: false),
           ' ');
   final text = spaced.replaceAll(RegExp(r'<[^>]*>'), '');
-  return text
-      .replaceAll('&nbsp;', ' ')
-      .replaceAll('&amp;', '&')
-      .replaceAll('&lt;', '<')
-      .replaceAll('&gt;', '>')
-      .replaceAll('&quot;', '"')
-      .replaceAll('&#39;', "'")
-      .replaceAll('&apos;', "'")
+  return decodeHtmlEntities(text)
       .replaceAll(RegExp(r'\s+'), ' ')
       .trim();
 }

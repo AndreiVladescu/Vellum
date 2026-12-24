@@ -168,6 +168,16 @@ void main() {
     expect(_visible(out), contains('Bell & Sons'));
   });
 
+  test('a quote stored with raw entities in it is still found', () {
+    // What was stored before every entity was decoded, one of them cut short.
+    const html = '<p>Oh&#8212;don&#8217;t panic, caf&#233; is open.</p>';
+    for (final quote in ['don&#8217;t panic', '8212;don&#8217;t panic, caf&#2']) {
+      final out = withHighlights(html, [_highlight(quote: quote)], 0);
+      expect(out, contains('>don&#8217;t panic'), reason: quote);
+      expect(out, contains('<mark'), reason: quote);
+    }
+  });
+
   group('the text map', () {
     // The map is the annotation offsets' coordinate system, so it has to agree
     // with stripHtml character for character — that is the contract the stored
@@ -183,6 +193,10 @@ void main() {
       '<p>an unclosed &lt; bracket &gt; and a &quot;quote&quot;</p>',
       '<p>the <em>very</em> best</p>',
       '<p>five < seven</p>',
+      '<p>&#8220;Don&#8217;t&#x2009;panic,&#8221; he said&mdash;caf&eacute;</p>',
+      '<p>Mr.&#160;Ahab&emsp; &#8195; and&nbsp;<i>&#xA0;more</i></p>',
+      '<p>&amp;lt; &amp;amp; &unknown; &#xZZ; & AT&T &copy 2020</p>',
+      '<p>&#128512; a face, &#0; nothing, &#146; an apostrophe</p>',
       '',
     ];
 

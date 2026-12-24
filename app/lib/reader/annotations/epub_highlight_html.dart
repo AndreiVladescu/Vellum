@@ -20,6 +20,7 @@ library;
 import 'package:material_ui/material_ui.dart';
 
 import '../../data/database.dart';
+import '../html_entities.dart';
 import 'annotation_locator.dart';
 import 'highlight_palette.dart';
 
@@ -53,9 +54,15 @@ String withHighlights(
 
   final runs = <_Run>[];
   for (final want in wanted) {
-    final at = _locate(map.text, want.quote, want.at);
+    var quote = want.quote;
+    var at = _locate(map.text, quote, want.at);
+    if (at < 0) {
+      quote = _withoutRawEntities(quote);
+      if (quote.length < 3) continue;
+      at = _locate(map.text, quote, want.at);
+    }
     if (at < 0) continue;
-    for (final run in map.runsIn(at, at + want.quote.length)) {
+    for (final run in map.runsIn(at, at + quote.length)) {
       // Nothing is gained by colouring the gap between two paragraphs.
       if (html.substring(run.start, run.end).trim().isEmpty) continue;
       // First claim wins. Overlapping highlights would otherwise nest, and a
@@ -119,6 +126,13 @@ int _locate(String text, String quote, int hint) {
 /// quote and the mapped text are in the same shape.
 String _collapse(String value) =>
     value.replaceAll(RegExp(r'\s+'), ' ').trim();
+
+/// A quote stored before every entity was decoded (it could read `Don&#8217;t`),
+/// as the chapter's text has it now. An entity cut in two at either end, which
+/// no longer says what it was, is left off.
+String _withoutRawEntities(String quote) => _collapse(decodeHtmlEntities(quote)
+    .replaceFirst(RegExp(r'^#?[xX]?[0-9A-Fa-f]+;'), '')
+    .replaceFirst(RegExp(r'&#?[0-9A-Za-z]*$'), ''));
 
 /// `rgba(...)` rather than a hex colour: the ink is translucent so the glyphs
 /// read through it, and `#RRGGBBAA` isn't understood by every renderer.
@@ -191,16 +205,6 @@ final _blockSpace = RegExp(
   caseSensitive: false,
 );
 
-const _entities = <String, String>{
-  '&nbsp;': ' ',
-  '&amp;': '&',
-  '&lt;': '<',
-  '&gt;': '>',
-  '&quot;': '"',
-  '&#39;': "'",
-  '&apos;': "'",
-};
-
 /// Walks [html] once, producing its visible text and the source span of every
 /// character in it.
 HtmlTextMap mapHtmlText(String html) {
@@ -225,10 +229,13 @@ HtmlTextMap mapHtmlText(String html) {
 
   void emit(String ch, int from, int to, {bool canWrap = true}) {
     text.write(ch);
-    start.add(from);
-    end.add(to);
-    // Never wrap inside an existing <mark>: re-running this must not nest.
-    wrappable.add(canWrap && markDepth == 0);
+    // One entry per code unit: an entity can stand for a character of two.
+    for (var unit = 0; unit < ch.length; unit++) {
+      start.add(from);
+      end.add(to);
+      // Never wrap inside an existing <mark>: re-running this must not nest.
+      wrappable.add(canWrap && markDepth == 0);
+    }
   }
 
   void space(int from, int to, {bool markup = false}) {
@@ -301,19 +308,15 @@ HtmlTextMap mapHtmlText(String html) {
     }
 
     if (ch == '&') {
-      final entity = _entities.keys.firstWhere(
-        (e) => html.startsWith(e, i),
-        orElse: () => '',
-      );
-      if (entity.isNotEmpty) {
-        final decoded = _entities[entity]!;
-        if (decoded.trim().isEmpty) {
-          space(i, i + entity.length);
+      final entity = htmlEntityAt(html, i);
+      if (entity != null) {
+        if (entity.text.trim().isEmpty) {
+          space(i, entity.end);
         } else {
           flushSpace();
-          emit(decoded, i, i + entity.length);
+          emit(entity.text, i, entity.end);
         }
-        i += entity.length;
+        i = entity.end;
         continue;
       }
     }

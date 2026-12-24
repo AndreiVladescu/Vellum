@@ -44,6 +44,14 @@ void main() {
     expect(searchEpub(L10nEn(), book, ' quick brown ').hits, hasLength(1));
   });
 
+  test('letters the book wrote as entities are found', () {
+    final book = [
+      _chapter('One', 'The caf&#233; was shut&mdash;he&#x2019;d said so.'),
+    ];
+    expect(searchEpub(L10nEn(), book, 'café').hits, hasLength(1));
+    expect(searchEpub(L10nEn(), book, 'he’d').hits, hasLength(1));
+  });
+
   test('an empty or blank query matches nothing rather than everything', () {
     expect(searchEpub(L10nEn(), _book, '').hits, isEmpty);
     expect(searchEpub(L10nEn(), _book, '   ').hits, isEmpty);
