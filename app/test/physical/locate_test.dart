@@ -160,6 +160,27 @@ void main() {
       expect(moves.single.x, 0.5);
     });
 
+    test('goes around what divides the shelf, keeping the order', () {
+      final books = [
+        for (final id in ['a', 'b', 'c', 'd']) _tb(id, title: id, width: 0.03),
+      ];
+      final moves = tidyPositions(
+        books,
+        shelfLeft: 0,
+        shelfRight: 1,
+        currentX: const {'a': 9, 'b': 9, 'c': 9, 'd': 9},
+        // Out of order, as they come from the database.
+        occupied: const [(start: 0.1, end: 0.2), (start: 0.05, end: 0.06)],
+      );
+      expect(moves.map((m) => m.placementId), ['a', 'b', 'c', 'd']);
+      expect(moves.map((m) => m.x), [
+        0,
+        0.06,
+        closeTo(0.2, 1e-9),
+        closeTo(0.23, 1e-9),
+      ]);
+    });
+
     test('books wider than the shelf overflow rather than vanishing', () {
       // Silently dropping or stacking a book because the shelf is full would be
       // much worse than one sticking out; gravity deals with it afterwards.

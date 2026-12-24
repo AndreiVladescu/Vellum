@@ -15,6 +15,7 @@ import 'package:vellum/l10n/delegates.dart';
 import 'package:vellum/l10n/gen/app_localizations.dart';
 import 'package:vellum/physical/environment_editor_page.dart';
 import 'package:vellum/physical/physical_metrics.dart';
+import 'package:vellum/physical/room_measure.dart';
 import 'package:vellum/physical/room_prop.dart';
 import 'package:vellum/settings/app_settings.dart';
 import 'package:vellum/shelf/shelf_view.dart' show SpineFace;
@@ -267,6 +268,109 @@ void main() {
       await settle(tester);
       expect(await boxes(tester), isEmpty);
       expect((await props(tester))['vase'], const Offset(0.5, 1));
+      await close(tester);
+    });
+  });
+
+  group('tidying a shelf', () {
+    Future<void> tidy(WidgetTester tester, int beside) async {
+      await shelfMenu(tester, beside, 'Tidy this shelf…');
+      await tester.tap(find.text('By title'));
+      await settle(tester);
+    }
+
+    testWidgets('goes around a divider and an ornament', (tester) async {
+      await open(tester, () async {
+        await shelf();
+        await repo.layout.addShelf(env,
+            x1: 0.05, y1: 1, x2: 0.05, y2: 1.4, kind: ShelfKind.divider);
+        await repo.layout
+            .addProp(env, kind: PropKind.bookend, x: 0.1, y: 1);
+        for (var i = 0; i < 6; i++) {
+          await repo.layout.placeBook(env, 'b$i', x: 0.9 - 0.1 * i, y: 1);
+        }
+      }, books: 6);
+      await tidy(tester, 0);
+      final after = await boxes(tester);
+      expectNoOverlap(after);
+      for (final MapEntry(key: id, value: box) in after.entries) {
+        for (final (from, to) in [(0.05, 0.068), (0.1, 0.12)]) {
+          expect(box.right <= from + 0.0006 || box.left >= to - 0.0006, isTrue,
+              reason: '$id at $box stands in $from–$to');
+        }
+      }
+      final order = after.keys.toList()
+        ..sort((a, b) => after[a]!.left.compareTo(after[b]!.left));
+      expect(order, ['b0', 'b1', 'b2', 'b3', 'b4', 'b5']);
+      await close(tester);
+    });
+
+    testWidgets('and so does adding books', (tester) async {
+      await open(tester, () async {
+        await shelf();
+        await repo.layout
+            .addProp(env, kind: PropKind.bookend, x: 0.03, y: 1);
+        await repo.layout.placeBook(env, 'b0', x: 0.6, y: 1);
+      });
+      await shelfMenu(tester, 0, 'Add books to this shelf…');
+      await tester.tap(find.text('Select these 3'));
+      await settle(tester);
+      await tester.tap(find.text('Add 3'));
+      await settle(tester);
+      final after = await boxes(tester);
+      expect(after, hasLength(4));
+      expectNoOverlap(after);
+      for (final box in after.values) {
+        expect(box.right <= 0.0306 || box.left >= 0.0494, isTrue,
+            reason: '$box stands in the bookend');
+      }
+      await close(tester);
+    });
+
+    testWidgets('changes nothing when they would no longer fit',
+        (tester) async {
+      // By title the fat book comes first. It is too wide for the part left
+      // of the divider, and past it there is no room for the others as well.
+      await open(tester, () async {
+        await shelf(x2: 0.13);
+        await repo.layout.addShelf(env,
+            x1: 0.05, y1: 1, x2: 0.05, y2: 1.4, kind: ShelfKind.divider);
+        await repo.layout.placeBook(env, 'b1', x: 0.0, y: 1);
+        await repo.layout.placeBook(env, 'b2', x: 0.0225, y: 1);
+        await repo.layout.placeBook(env, 'b0', x: 0.07, y: 1);
+        final placed = await repo.layout.watchPlacedBooks(env).first;
+        final fat = placed.firstWhere((pb) => pb.book.id == 'b0').placement;
+        await repo.layout
+            .updatePlacement(fat.id, widthOverride: const Value(0.055));
+      }, books: 3);
+      final before = await boxes(tester);
+      await tester.tapAt(
+          tester.getRect(spine(1)).bottomLeft + const Offset(-8, 4),
+          buttons: kSecondaryButton);
+      await settle(tester);
+      await tester.tap(find.text('Tidy this shelf…'));
+      await settle(tester);
+      await tester.tap(find.text('By title'));
+      await settle(tester);
+      expect(find.textContaining('nothing was changed'), findsOneWidget);
+      expect(await boxes(tester), before);
+      await close(tester);
+    });
+
+    testWidgets('leaves no hole for a trashed book, and keeps it a place',
+        (tester) async {
+      await open(tester, () async {
+        await shelf();
+        for (var i = 0; i < 4; i++) {
+          await repo.layout.placeBook(env, 'b$i', x: 0.5 - 0.1 * i, y: 1);
+        }
+        await repo.trashBook('b1');
+      });
+      await tidy(tester, 0);
+      expect(find.text('Tidied 3 of 3 books.'), findsOneWidget);
+      final after = await boxes(tester);
+      expect(after['b2']!.left, closeTo(after['b0']!.right, 1e-9));
+      expect(after['b1']!.left, closeTo(after['b3']!.right, 1e-9));
       await close(tester);
     });
   });

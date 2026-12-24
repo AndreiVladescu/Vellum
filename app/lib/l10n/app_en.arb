@@ -7897,6 +7897,14 @@
     }
   },
 
+  "roomNoRoomToChange": "No room on {where} — nothing was changed.",
+  "@roomNoRoomToChange": {
+    "description": "Announcement when books on a shelf can't be tidied, turned or made thicker because they would no longer fit. The sibling of roomNoRoomOn.",
+    "placeholders": {
+      "where": {"type": "String"}
+    }
+  },
+
   "roomAddedSome": "Added {placed} to {where}; {unplaced} did not fit.",
   "@roomAddedSome": {
     "description": "Announcement when only some of the books fit on the shelf.",

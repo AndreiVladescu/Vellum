@@ -99,6 +99,8 @@ class _EnvironmentEditorPageState extends State<EnvironmentEditorPage>
   List<PlacedBook> _trashed = const [];
   List<PlacedBook>? _lastPlaced;
 
+  static bool _isTrashed(PlacedBook pb) => pb.book.deletedAt != null;
+
   /// Everything that takes up shelf, seen or not.
   List<PlacedBook> get _standing => [..._placed, ..._trashed];
   List<RoomProp> _props = const [];
@@ -1181,6 +1183,28 @@ class _EnvironmentEditorPageState extends State<EnvironmentEditorPage>
     );
   }
 
+  /// What books on a surface at height [surface] have to go around, because it
+  /// doesn't move for them: the uprights that cross it and the ornaments
+  /// standing on it.
+  List<Occupied> _fixedAt(double surface) => [
+        for (final s in _shelves)
+          if (!ShelfKind.parse(s.kind).holdsBooks &&
+              math.min(s.y1, s.y2) <= surface + 0.02 &&
+              math.max(s.y1, s.y2) > surface + 0.02)
+            (
+              start: math.min(s.x1, s.x2),
+              end: math.min(s.x1, s.x2) +
+                  math.max((s.x2 - s.x1).abs(), _barrierThickness),
+            ),
+        for (final prop in _props)
+          if ((prop.y - surface).abs() <= 0.02)
+            () {
+              final span =
+                  PropKind.parse(prop.kind).solidSpan(prop.x, prop.widthM);
+              return (start: span.x, end: span.x + span.w);
+            }(),
+      ];
+
   /// Packs [books] into the free space on [shelf] and writes them in one go.
   Future<void> _placeOnShelf(PhysicalShelf shelf, List<Book> books) async {
     final l10n = L10n.of(context);
@@ -1188,22 +1212,14 @@ class _EnvironmentEditorPageState extends State<EnvironmentEditorPage>
     final left = math.min(shelf.x1, shelf.x2);
     final right = math.max(shelf.x1, shelf.x2);
 
-    // What is in the way: books already resting here, plus any upright that
-    // crosses this shelf — a divider sections the shelf, so a batch packs up to
-    // it and continues on the far side rather than through it.
-    final occupied = <({double start, double end})>[
+    // What is in the way: books already resting here, and what divides the
+    // shelf — a batch packs up to a divider and continues on the far side
+    // rather than through it.
+    final occupied = [
       for (final pb in _standing)
         if ((pb.placement.y - surface).abs() <= 0.02)
           (start: pb.placement.x, end: pb.placement.x + _footOf(pb).w),
-      for (final s in _shelves)
-        if (!ShelfKind.parse(s.kind).holdsBooks &&
-            math.min(s.y1, s.y2) <= surface + 0.02 &&
-            math.max(s.y1, s.y2) > surface + 0.02)
-          (
-            start: math.min(s.x1, s.x2),
-            end: math.min(s.x1, s.x2) +
-                math.max((s.x2 - s.x1).abs(), _barrierThickness),
-          ),
+      ..._fixedAt(surface),
     ];
 
     final result = packOntoShelf(
@@ -1808,7 +1824,9 @@ class _EnvironmentEditorPageState extends State<EnvironmentEditorPage>
   Future<void> _tidyShelf(PhysicalShelf s, TidySort sort) async {
     final l10n = L10n.of(context);
     final riders = _ridersOf(s);
-    if (riders.isEmpty) {
+    final trashed = riders.where(_isTrashed).toList();
+    final seen = [for (final pb in riders) if (!_isTrashed(pb)) pb];
+    if (seen.isEmpty) {
       _say(l10n.roomTidyNothing);
       return;
     }
@@ -1819,25 +1837,42 @@ class _EnvironmentEditorPageState extends State<EnvironmentEditorPage>
     };
     if (!mounted) return;
 
-    final books = [
-      for (final pb in riders)
-        TidyBook(
-          placementId: pb.placement.id,
-          width: _footOf(pb).w,
-          title: pb.book.title,
-          author: (_authorsByBook[pb.book.id] ?? const []).firstOrNull,
-          seriesName: seriesById[pb.book.seriesId],
-          seriesIndex: pb.book.seriesIndex,
-        ),
-    ];
+    List<TidyBook> tidyBooks(Iterable<PlacedBook> from) => [
+            for (final pb in from)
+              TidyBook(
+                placementId: pb.placement.id,
+                width: _footOf(pb).w,
+                title: pb.book.title,
+                author: (_authorsByBook[pb.book.id] ?? const []).firstOrNull,
+                seriesName: seriesById[pb.book.seriesId],
+                seriesIndex: pb.book.seriesIndex,
+              ),
+          ];
+    final right = math.max(s.x1, s.x2);
     final moves = tidyPositions(
-      tidyOrder(books, sort),
+      [
+        ...tidyOrder(tidyBooks(seen), sort),
+        // Books in the trash go to the end, where the place kept for them
+        // doesn't leave a hole in the row.
+        ...tidyOrder(tidyBooks(trashed), sort),
+      ],
       shelfLeft: math.min(s.x1, s.x2),
-      shelfRight: math.max(s.x1, s.x2),
+      shelfRight: right,
       currentX: {for (final pb in riders) pb.placement.id: pb.placement.x},
+      occupied: _fixedAt(math.max(s.y1, s.y2)),
     );
-    if (moves.isEmpty) {
+    final target = {for (final move in moves) move.placementId: move.x};
+    final moved =
+        riders.where((pb) => target.containsKey(pb.placement.id)).toList();
+    if (moved.every(_isTrashed)) {
       _say(l10n.roomTidyAlready);
+      return;
+    }
+    // In order and around the dividers they can need more shelf than they
+    // took before.
+    if (moved.any((pb) =>
+        target[pb.placement.id]! + _footOf(pb).w > right + 0.0005)) {
+      _say(l10n.roomNoRoomToChange(shelfName(l10n, s, _shelves)));
       return;
     }
     for (final move in moves) {
@@ -1845,7 +1880,10 @@ class _EnvironmentEditorPageState extends State<EnvironmentEditorPage>
     }
     // Books that were stacked on top of the ones just moved are now floating.
     await _applyGravity();
-    if (mounted) _say(l10n.roomTidied(moves.length, riders.length));
+    if (mounted) {
+      final changed = moved.where((pb) => !_isTrashed(pb)).length;
+      _say(l10n.roomTidied(changed, seen.length));
+    }
   }
 
   Future<TidySort?> _askTidySort() => showDialog<TidySort>(
@@ -1876,7 +1914,7 @@ class _EnvironmentEditorPageState extends State<EnvironmentEditorPage>
           environmentName: widget.environmentName,
           shelfName: s.label,
           bookCount: _ridersOf(s)
-              .where((pb) => pb.book.deletedAt == null)
+              .where((pb) => !_isTrashed(pb))
               .length,
         ),
     ]..sort((a, b) =>
@@ -2155,13 +2193,12 @@ class _EnvironmentEditorPageState extends State<EnvironmentEditorPage>
                 final standing = bookSnap.data ?? const <PlacedBook>[];
                 if (!identical(standing, _lastPlaced)) {
                   _lastPlaced = standing;
-                  bool isTrashed(PlacedBook pb) => pb.book.deletedAt != null;
-                  _trashed = standing.where(isTrashed).toList();
+                  _trashed = standing.where(_isTrashed).toList();
                   _placed = _trashed.isEmpty
                       ? standing
                       : [
                           for (final pb in standing)
-                            if (!isTrashed(pb)) pb,
+                            if (!_isTrashed(pb)) pb,
                         ];
                   // Forget the reusable visuals of books no longer here.
                   final ids = {for (final pb in _placed) pb.placement.id};

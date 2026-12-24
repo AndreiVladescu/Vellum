@@ -9,6 +9,7 @@ library;
 import 'dart:math' as math;
 
 import '../data/database.dart';
+import 'bulk_place.dart' show Occupied;
 
 /// Where one copy of a book physically is: which room, and which shelf in it.
 ///
@@ -159,19 +160,30 @@ List<TidyBook> tidyOrder(List<TidyBook> books, TidySort sort) {
 /// the overflow runs past the right end, rather than being stacked or dropped:
 /// the room editor's gravity pass will deal with anything left unsupported, and
 /// silently hiding a book because the shelf is full would be much worse than
-/// showing it sticking out. Only moves that actually change a position are
+/// showing it sticking out. A caller that would rather not start on an overfull
+/// shelf can see it from the last book's end, as the editor does. Only moves that actually change a position are
 /// returned, so an already-tidy shelf writes nothing.
+///
+/// [occupied] is what can't be moved — a divider, a side panel, an ornament.
+/// The run of books stops at it and carries on past it, in the same order.
 List<TidyMove> tidyPositions(
   List<TidyBook> books, {
   required double shelfLeft,
   required double shelfRight,
   required Map<String, double> currentX,
+  List<Occupied> occupied = const [],
   double epsilon = 0.0005,
 }) {
   final left = math.min(shelfLeft, shelfRight);
+  final blocked = [...occupied]..sort((a, b) => a.start.compareTo(b.start));
   var cursor = left;
   final moves = <TidyMove>[];
   for (final book in books) {
+    for (final o in blocked) {
+      if (cursor + book.width > o.start + epsilon && cursor < o.end - epsilon) {
+        cursor = o.end;
+      }
+    }
     final target = cursor;
     cursor += book.width;
     final now = currentX[book.placementId];

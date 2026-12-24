@@ -705,10 +705,11 @@ guessing is wrong. A search field in the room **dims** what doesn't match rather
 than hiding it — a room with holes stops being a picture of your shelves.
 
 *Tidy this shelf* re-packs the books resting on a shelf by author, title or
-series, flush from its left end. The ordering falls through to title and then
-placement id so a tidy is deterministic (a shelf that reshuffles itself on every
-press looks broken), missing values sort **last**, and books wider than the shelf
-overflow rather than being dropped — the existing gravity pass cleans up after.
+series, flush from its left end and around whatever divides it (uprights,
+ornaments). If they would no longer all fit, nothing moves. The ordering falls
+through to title and then placement id so a tidy is deterministic (a shelf that
+reshuffles itself on every press looks broken), and missing values sort
+**last**.
 
 Labels print as **HTML, not PDF**: the browser's print dialog already knows about
 paper sizes, margins and previews, and a PDF generator would mean a layout engine

@@ -1362,6 +1362,7 @@
   "roomPutBooksOn": "{count, plural, one{Pune 1 carte pe…} few{Pune {count} cărți pe…} other{Pune {count} de cărți pe…}}",
   "roomAddedBooks": "{count, plural, one{Ai adăugat 1 carte pe {where}.} few{Ai adăugat {count} cărți pe {where}.} other{Ai adăugat {count} de cărți pe {where}.}}",
   "roomNoRoomOn": "Nu mai e loc pe {where} – nu s-a adăugat nimic.",
+  "roomNoRoomToChange": "Nu mai e loc pe {where} – nu s-a schimbat nimic.",
   "roomAddedSome": "Adăugate pe {where}: {placed}; {unplaced} nu au încăput.",
   "roomMenuOpenBook": "Deschide cartea",
   "roomMenuLayFlat": "Așaz-o culcat",
