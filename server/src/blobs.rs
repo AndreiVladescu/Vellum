@@ -705,24 +705,7 @@ pub(crate) async fn store_epub_cover(state: &AppState, book_id: &str) -> Option<
 fn epub_cover_bytes(path: &Path) -> Option<Vec<u8>> {
     let file = std::fs::File::open(path).ok()?;
     let mut zip = zip::ZipArchive::new(file).ok()?;
-
-    fn entry(zip: &mut zip::ZipArchive<std::fs::File>, name: &str) -> Option<Vec<u8>> {
-        use std::io::Read;
-        // Cap the *decompressed* read so a zip-bomb entry (a tiny compressed
-        // blob that inflates to gigabytes) can't exhaust memory. The OPF and
-        // container are tiny; a real cover is well under this. See M1.
-        const MAX_ENTRY_BYTES: u64 = 32 * 1024 * 1024;
-        let f = zip.by_name(name).ok()?;
-        let mut buf = Vec::new();
-        f.take(MAX_ENTRY_BYTES).read_to_end(&mut buf).ok()?;
-        Some(buf)
-    }
-
-    // container.xml names the OPF package file.
-    let container = String::from_utf8(entry(&mut zip, "META-INF/container.xml")?).ok()?;
-    let opf_path = tag_attr(find_tag(&container, "rootfile")?, "full-path")?.to_string();
-    let opf = String::from_utf8(entry(&mut zip, &opf_path)?).ok()?;
-    let opf_dir = opf_path.rsplit_once('/').map(|(d, _)| d).unwrap_or("");
+    let (opf_dir, opf) = epub_package(&mut zip)?;
 
     // EPUB3: the manifest <item> flagged properties="cover-image".
     let mut cover_href: Option<String> = None;
@@ -747,8 +730,7 @@ fn epub_cover_bytes(path: &Path) -> Option<Vec<u8>> {
         }
     }
     let href = cover_href?;
-    let full = join_posix(opf_dir, &href);
-    entry(&mut zip, &full)
+    epub_entry(&mut zip, &join_posix(&opf_dir, &href))
 }
 
 /// Every spine section of an EPUB as plain text, in reading order (plan 5 #32).
@@ -762,22 +744,7 @@ fn epub_cover_bytes(path: &Path) -> Option<Vec<u8>> {
 pub(crate) fn epub_section_texts(path: &Path) -> Option<Vec<String>> {
     let file = std::fs::File::open(path).ok()?;
     let mut zip = zip::ZipArchive::new(file).ok()?;
-
-    fn entry(zip: &mut zip::ZipArchive<std::fs::File>, name: &str) -> Option<Vec<u8>> {
-        use std::io::Read;
-        // Same zip-bomb cap as the cover read (M1): a tiny compressed entry
-        // must not be able to inflate into gigabytes of memory.
-        const MAX_ENTRY_BYTES: u64 = 32 * 1024 * 1024;
-        let f = zip.by_name(name).ok()?;
-        let mut buf = Vec::new();
-        f.take(MAX_ENTRY_BYTES).read_to_end(&mut buf).ok()?;
-        Some(buf)
-    }
-
-    let container = String::from_utf8(entry(&mut zip, "META-INF/container.xml")?).ok()?;
-    let opf_path = tag_attr(find_tag(&container, "rootfile")?, "full-path")?.to_string();
-    let opf = String::from_utf8(entry(&mut zip, &opf_path)?).ok()?;
-    let opf_dir = opf_path.rsplit_once('/').map(|(d, _)| d).unwrap_or("");
+    let (opf_dir, opf) = epub_package(&mut zip)?;
 
     // id -> href for every manifest item, then walk the spine's itemrefs, which
     // is what defines reading order.
@@ -795,8 +762,8 @@ pub(crate) fn epub_section_texts(path: &Path) -> Option<Vec<String>> {
         let Some((_, href)) = manifest.iter().find(|(id, _)| id == idref) else {
             continue;
         };
-        let full = join_posix(opf_dir, href);
-        let Some(bytes) = entry(&mut zip, &full) else {
+        let full = join_posix(&opf_dir, href);
+        let Some(bytes) = epub_entry(&mut zip, &full) else {
             continue;
         };
         let Ok(xhtml) = String::from_utf8(bytes) else {
@@ -819,14 +786,7 @@ pub(crate) fn epub_section_html(path: &Path, index: usize) -> Option<(String, St
 
     let file = std::fs::File::open(path).ok()?;
     let mut zip = zip::ZipArchive::new(file).ok()?;
-    let xhtml = {
-        use std::io::Read;
-        const MAX_ENTRY_BYTES: u64 = 32 * 1024 * 1024;
-        let f = zip.by_name(&full).ok()?;
-        let mut buf = Vec::new();
-        f.take(MAX_ENTRY_BYTES).read_to_end(&mut buf).ok()?;
-        String::from_utf8_lossy(&buf).into_owned()
-    };
+    let xhtml = String::from_utf8_lossy(&epub_entry(&mut zip, &full)?).into_owned();
 
     let base_dir = full
         .rsplit_once('/')
@@ -848,25 +808,9 @@ pub(crate) fn epub_section_html(path: &Path, index: usize) -> Option<(String, St
 /// Spine hrefs in reading order, with the OPF's directory (hrefs are relative
 /// to it). Shared by [`epub_section_html`] and [`epub_section_texts`].
 fn epub_spine_hrefs(path: &Path) -> Option<(String, Vec<String>)> {
-    use std::io::Read;
-    const MAX_ENTRY_BYTES: u64 = 32 * 1024 * 1024;
     let file = std::fs::File::open(path).ok()?;
     let mut zip = zip::ZipArchive::new(file).ok()?;
-
-    let mut read = |name: &str| -> Option<String> {
-        let f = zip.by_name(name).ok()?;
-        let mut buf = Vec::new();
-        f.take(MAX_ENTRY_BYTES).read_to_end(&mut buf).ok()?;
-        String::from_utf8(buf).ok()
-    };
-    let container = read("META-INF/container.xml")?;
-    let opf_path = tag_attr(find_tag(&container, "rootfile")?, "full-path")?.to_string();
-    let opf = read(&opf_path)?;
-    let opf_dir = opf_path
-        .rsplit_once('/')
-        .map(|(d, _)| d)
-        .unwrap_or("")
-        .to_string();
+    let (opf_dir, opf) = epub_package(&mut zip)?;
 
     let manifest: Vec<(String, String)> = item_tags(&opf)
         .filter_map(|tag| {
@@ -906,20 +850,9 @@ pub(crate) fn epub_spine_len(path: &Path) -> usize {
 ///
 /// None when the archive or its package file cannot be read.
 pub(crate) fn epub_docfragments(path: &Path) -> Option<Vec<usize>> {
-    use std::io::Read;
-    const MAX_ENTRY_BYTES: u64 = 32 * 1024 * 1024;
     let file = std::fs::File::open(path).ok()?;
     let mut zip = zip::ZipArchive::new(file).ok()?;
-    let mut read = |name: &str| -> Option<String> {
-        let f = zip.by_name(name).ok()?;
-        let mut buf = Vec::new();
-        f.take(MAX_ENTRY_BYTES).read_to_end(&mut buf).ok()?;
-        String::from_utf8(buf).ok()
-    };
-    let container = read("META-INF/container.xml")?;
-    let opf_path = tag_attr(find_tag(&container, "rootfile")?, "full-path")?.to_string();
-    let opf = read(&opf_path)?;
-    let opf_dir = opf_path.rsplit_once('/').map(|(d, _)| d).unwrap_or("");
+    let (opf_dir, opf) = epub_package(&mut zip)?;
 
     // crengine keeps a manifest item only when both are non-empty.
     let manifest: Vec<(&str, &str)> = item_tags(&opf)
@@ -933,18 +866,15 @@ pub(crate) fn epub_docfragments(path: &Path) -> Option<Vec<usize>> {
             continue; // no DocFragment, and no chapter either
         };
         fragment += 1;
-        // The app decodes `%20` and friends before looking the file up.
-        let raw = join_posix(opf_dir, href);
-        let decoded = join_posix(opf_dir, &percent_decode(href));
-        if zip.index_for_name(&raw).is_some() || zip.index_for_name(&decoded).is_some() {
+        if epub_entry_index(&zip, &join_posix(&opf_dir, href)).is_some() {
             fragments.push(fragment);
         }
     }
     Some(fragments)
 }
 
-/// `%XX` escapes decoded, as the app's `Uri.decodeComponent` does for an
-/// href; anything malformed is left as it is.
+/// `%XX` escapes decoded, as the app does for an href; anything malformed is
+/// left as it is.
 fn percent_decode(s: &str) -> String {
     let bytes = s.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
@@ -970,14 +900,69 @@ fn percent_decode(s: &str) -> String {
 /// crafted entry name like `../../etc/passwd` addresses nothing outside the
 /// book — there is no path to traverse.
 pub(crate) fn epub_entry_bytes(path: &Path, name: &str) -> Option<Vec<u8>> {
-    use std::io::Read;
-    const MAX_ENTRY_BYTES: u64 = 32 * 1024 * 1024;
     let file = std::fs::File::open(path).ok()?;
-    let mut zip = zip::ZipArchive::new(file).ok()?;
-    let f = zip.by_name(name).ok()?;
+    epub_entry(&mut zip::ZipArchive::new(file).ok()?, name)
+}
+
+type EpubZip = zip::ZipArchive<std::fs::File>;
+
+/// The entry an href names. The href is escaped (`Chapter%201.xhtml`) and the
+/// archive's own name is usually not, but some books escape both.
+fn epub_entry_index(zip: &EpubZip, name: &str) -> Option<usize> {
+    zip.index_for_name(name)
+        .or_else(|| zip.index_for_name(&percent_decode(name)))
+}
+
+/// One entry's bytes, by the name an href gives it.
+fn epub_entry(zip: &mut EpubZip, name: &str) -> Option<Vec<u8>> {
+    use std::io::Read;
+    // Cap the *decompressed* read so a zip-bomb entry (a tiny compressed blob
+    // that inflates to gigabytes) can't exhaust memory. The OPF and container
+    // are tiny; a real chapter or cover is well under this. See M1.
+    const MAX_ENTRY_BYTES: u64 = 32 * 1024 * 1024;
+    let index = epub_entry_index(zip, name)?;
+    let f = zip.by_index(index).ok()?;
     let mut buf = Vec::new();
     f.take(MAX_ENTRY_BYTES).read_to_end(&mut buf).ok()?;
     Some(buf)
+}
+
+/// The package file: the directory its hrefs are relative to, and its text,
+/// ready for [`item_tags`] and the other scans.
+fn epub_package(zip: &mut EpubZip) -> Option<(String, String)> {
+    // container.xml names it.
+    let container =
+        plain_tags(&String::from_utf8(epub_entry(zip, "META-INF/container.xml")?).ok()?);
+    let path = tag_attr(find_tag(&container, "rootfile")?, "full-path")?;
+    let opf = plain_tags(&String::from_utf8(epub_entry(zip, path)?).ok()?);
+    let dir = path.rsplit_once('/').map(|(d, _)| d).unwrap_or("");
+    Some((dir.to_string(), opf))
+}
+
+/// [`xml`] as the scans below expect it: element names without a namespace
+/// prefix (`<opf:item` is an `<item`), and attributes a plain space apart even
+/// where the file puts each on its own line.
+fn plain_tags(xml: &str) -> String {
+    let mut out = String::with_capacity(xml.len());
+    for (i, piece) in xml.split('<').enumerate() {
+        if i == 0 {
+            out.push_str(piece);
+            continue;
+        }
+        out.push('<');
+        let (slash, piece) = match piece.strip_prefix('/') {
+            Some(rest) => ("/", rest),
+            None => ("", piece),
+        };
+        out.push_str(slash);
+        let name_end = piece
+            .find(|c: char| c.is_whitespace() || c == '>' || c == '/')
+            .unwrap_or(piece.len());
+        let name = &piece[..name_end];
+        out.push_str(name.rsplit_once(':').map_or(name, |(_, local)| local));
+        out.push_str(&piece[name_end..]);
+    }
+    out.replace(['\n', '\r', '\t'], " ")
 }
 
 /// Everything between `<body …>` and `</body>`, or the whole document when
@@ -1239,7 +1224,7 @@ fn attr_escape(raw: &str) -> String {
 }
 
 /// XHTML to searchable text: drop `<script>`/`<style>` bodies, then every tag,
-/// then decode the handful of entities that actually appear in prose.
+/// then decode the entities.
 ///
 /// A real HTML parser would be more correct and is not worth a dependency here:
 /// the output is only ever fed to an FTS tokenizer, which throws away
@@ -1284,13 +1269,7 @@ fn strip_markup(xhtml: &str) -> String {
 }
 
 fn decode_entities(raw: &str) -> String {
-    raw.replace("&nbsp;", " ")
-        .replace("&amp;", "&")
-        .replace("&lt;", "<")
-        .replace("&gt;", ">")
-        .replace("&quot;", "\"")
-        .replace("&#39;", "'")
-        .replace("&apos;", "'")
+    crate::html_entities::decode(raw).replace('\u{a0}', " ")
 }
 
 /// PDF text via the sandboxed CLI tools (plan 5 #32).
@@ -2080,6 +2059,57 @@ mod tests {
         assert_eq!(image_ext(Sniffed::WebP), Some("webp"));
         assert_eq!(image_ext(Sniffed::Pdf), None);
         assert_eq!(image_ext(Sniffed::Unknown), None);
+    }
+
+    /// As some real books have it: a prefixed package file with an attribute to
+    /// a line, escaped names, a `%` that escapes nothing, text full of codes.
+    #[test]
+    fn an_epub_written_unusually_is_read_whole() {
+        use std::io::Write;
+        const OPF: &str = "<opf:package xmlns:opf=\"http://www.idpf.org/2007/opf\">\
+            <opf:metadata><opf:meta name=\"cover\" content=\"cov\"/></opf:metadata>\
+            <opf:manifest>\n<opf:item\n  id=\"c1\"\n\thref=\"Chapter%201.xhtml\"/>\
+            <opf:item id=\"c2\" href=\"100%.xhtml\"/>\
+            <opf:item id=\"cov\" href=\"the%20cover.png\"/></opf:manifest>\
+            <opf:spine><opf:itemref\nidref=\"c1\"/><opf:itemref idref=\"c2\"/></opf:spine>\
+            </opf:package>";
+        let mut zw = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        for (name, data) in [
+            (
+                "META-INF/container.xml",
+                "<c:container><c:rootfiles><c:rootfile\nfull-path=\"OEBPS/content.opf\"/>\
+                 </c:rootfiles></c:container>"
+                    .as_bytes(),
+            ),
+            ("OEBPS/content.opf", OPF.as_bytes()),
+            (
+                "OEBPS/Chapter 1.xhtml",
+                b"<body><h1>Caf&eacute;</h1><img src=\"the%20cover.png\"/></body>",
+            ),
+            ("OEBPS/100%.xhtml", b"<body>Don&#8217;t&nbsp;stop</body>"),
+            ("OEBPS/the cover.png", b"\x89PNG\r\n\x1a\n cover"),
+        ] {
+            zw.start_file(name, zip::write::SimpleFileOptions::default())
+                .unwrap();
+            zw.write_all(data).unwrap();
+        }
+        let dir = std::env::temp_dir().join(format!("vellum_epub_{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("book.epub");
+        std::fs::write(&path, zw.finish().unwrap().into_inner()).unwrap();
+
+        let texts = epub_section_texts(&path).unwrap();
+        assert_eq!(
+            texts.iter().map(|t| t.trim()).collect::<Vec<_>>(),
+            ["Café", "Don’t stop"]
+        );
+        assert_eq!(epub_docfragments(&path), Some(vec![1, 2]));
+        assert!(epub_cover_bytes(&path).is_some());
+        let (title, _) = epub_section_html(&path, 0).unwrap();
+        assert_eq!(title, "Café");
+        // The name as the reader page asks for it, back from its asset URL.
+        assert!(epub_entry_bytes(&path, "OEBPS/the%20cover.png").is_some());
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]

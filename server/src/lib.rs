@@ -28,6 +28,7 @@ mod error;
 mod events;
 mod groups;
 mod gzip;
+mod html_entities;
 mod ids;
 mod import_check;
 mod koreader;
