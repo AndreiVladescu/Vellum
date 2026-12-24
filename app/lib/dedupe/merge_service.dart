@@ -3,6 +3,7 @@ import 'package:drift/drift.dart';
 import '../data/database.dart';
 import '../data/sync_clock.dart';
 import '../data/library_repository.dart';
+import '../data/reading_status.dart';
 import '../l10n/gen/app_localizations.dart';
 
 /// Which book's value to keep for a field where the two disagree.
@@ -183,6 +184,16 @@ class MergeService {
           coverPath: Value(pick('coverPath', keeper.coverPath, loser.coverPath)),
         ),
       );
+      if (keeper.seriesId == null && loser.seriesId != null) {
+        await (db.update(db.books)..where((b) => b.id.equals(keeperId))).write(
+          BooksCompanion(
+            seriesId: Value(loser.seriesId),
+            seriesIndex: Value(loser.seriesIndex),
+          ),
+        );
+        log.add('series: filled from the duplicate',
+            (l10n) => l10n.mergeLogFilled('series'));
+      }
       // A merge changes synced data, so the result has to be pushed — with a
       // clock the server will accept (see [stampSyncClock]).
       await stampSyncClock(db, SyncedRow.book, keeper.id);
@@ -199,6 +210,17 @@ class MergeService {
       }
 
       // ---- physical copies (placements and loans ride along, keyed by copy) --
+      // The merge deletes the duplicate on the server, and everything that hung
+      // off it there goes too: loans, photos, and further down highlights and
+      // sittings. So what moves is also marked to be sent again, or it would
+      // survive on this device alone.
+      for (final table in ['loans', 'copy_photos']) {
+        await db.customStatement(
+          'UPDATE $table SET needs_push = 1 WHERE copy_id IN '
+          '(SELECT id FROM physical_copies WHERE book_id = ?)',
+          [loserId],
+        );
+      }
       final movedCopies = await db.customUpdate(
         'UPDATE physical_copies SET book_id = ?, needs_push = 1 WHERE book_id = ?',
         variables: [Variable(keeperId), Variable(loserId)],
@@ -294,7 +316,7 @@ class MergeService {
       // rather than dropped: losing someone's marginalia to a tidy-up would be
       // the worst thing this operation could do.
       final movedNotes = await db.customUpdate(
-        'UPDATE annotations SET book_id = ? WHERE book_id = ?',
+        'UPDATE annotations SET book_id = ?, needs_push = 1 WHERE book_id = ?',
         variables: [Variable(keeperId), Variable(loserId)],
         updates: {db.annotations},
       );
@@ -304,7 +326,9 @@ class MergeService {
       }
 
       final movedSessions = await db.customUpdate(
-        'UPDATE reading_sessions SET book_id = ? WHERE book_id = ?',
+        // Not a sitting still open: that is sent once it is over.
+        'UPDATE reading_sessions SET book_id = ?, needs_push = 1 - open '
+        'WHERE book_id = ?',
         variables: [Variable(keeperId), Variable(loserId)],
         updates: {db.readingSessions},
       );
@@ -312,6 +336,9 @@ class MergeService {
         log.add('moved $movedSessions reading session(s)',
             (l10n) => l10n.mergeLogSessions(movedSessions));
       }
+
+      // ---- your notes, status and rating ----
+      await _mergePersonal(keeper, loser, log);
 
       // ---- reading state: keep whichever is further along ----
       // Reading state is app-local and never synced, but losing "you were on
@@ -360,5 +387,71 @@ class MergeService {
     });
 
     return log;
+  }
+
+  /// What you wrote and decided about the book. The keeper's word stands where
+  /// both have one, except that notes are kept from both: there is no telling
+  /// which of two notes someone would want to lose.
+  Future<void> _mergePersonal(Book keeper, Book loser, MergeLog log) async {
+    final now = DateTime.now();
+    var changes = const BooksCompanion();
+
+    final mine = (keeper.readerNotes ?? '').trim();
+    final theirs = (loser.readerNotes ?? '').trim();
+    if (theirs.isNotEmpty && theirs != mine) {
+      changes = changes.copyWith(
+        readerNotes: Value(mine.isEmpty ? theirs : '$mine\n\n$theirs'),
+        readerNotesUpdatedAt: Value(now),
+        readerNotesNeedsPush: const Value(true),
+      );
+      log.add('kept the notes from the duplicate',
+          (l10n) => l10n.mergeLogNotes);
+    }
+
+    // The status that says more. Owning a book you have not opened says more
+    // than wanting it, and having finished it more than having begun.
+    int says(Book b) => switch (ReadingStatus.parse(b.status)) {
+          ReadingStatus.wishlist => 0,
+          ReadingStatus.unread => 1,
+          ReadingStatus.finished => 3,
+          _ => 2,
+        };
+    final takeStatus = says(loser) > says(keeper);
+    final readCount = loser.readCount > keeper.readCount
+        ? loser.readCount
+        : keeper.readCount;
+    if (takeStatus || readCount != keeper.readCount) {
+      final from = takeStatus ? loser : keeper;
+      changes = changes.copyWith(
+        status: Value(from.status),
+        startedAt: Value(from.startedAt),
+        finishedAt: Value(from.finishedAt),
+        statusInferred: Value(from.statusInferred),
+        readCount: Value(readCount),
+        statusUpdatedAt: Value(now),
+        statusNeedsPush: const Value(true),
+      );
+      log.add('kept the reading status of the duplicate',
+          (l10n) => l10n.mergeLogStatus);
+    }
+    if (keeper.rating == null && loser.rating != null) {
+      changes = changes.copyWith(
+        rating: Value(loser.rating),
+        ratingUpdatedAt: Value(now),
+        statusNeedsPush: const Value(true),
+      );
+      log.add('kept the rating of the duplicate',
+          (l10n) => l10n.mergeLogRating);
+    }
+    if (keeper.listenPosition == null && loser.listenPosition != null) {
+      changes = changes.copyWith(
+        listenPosition: Value(loser.listenPosition),
+        lastListenedAt: Value(loser.lastListenedAt),
+      );
+    }
+
+    if (changes.toColumns(false).isEmpty) return;
+    await (_db.update(_db.books)..where((b) => b.id.equals(keeper.id)))
+        .write(changes);
   }
 }

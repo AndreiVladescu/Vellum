@@ -6742,6 +6742,21 @@
     }
   },
 
+  "mergeLogNotes": "kept the duplicate’s notes",
+  "@mergeLogNotes": {
+    "description": "Line of the merge report."
+  },
+
+  "mergeLogStatus": "kept the duplicate’s reading status",
+  "@mergeLogStatus": {
+    "description": "Line of the merge report."
+  },
+
+  "mergeLogRating": "kept the duplicate’s rating",
+  "@mergeLogRating": {
+    "description": "Line of the merge report."
+  },
+
   "mergeLogReadingPosition": "kept the duplicate’s reading position (further along)",
   "@mergeLogReadingPosition": {
     "description": "Line of the merge report."

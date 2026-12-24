@@ -270,4 +270,84 @@ void main() {
     // The survivor is untouched — in particular still not dirty.
     expect((await repo.watchBook('keep').first)?.needsPush, false);
   });
+
+  test('what you wrote and decided about the duplicate is kept', () async {
+    final repo = await _repo(dir);
+    final db = repo.db;
+    await seedBook(db, 'keep', 'Dune');
+    await seedBook(db, 'dupe', 'Dune');
+    await repo.setReaderNotes('dupe', 'lent to me by Ana');
+    await repo.seriesService.setSeries('dupe', 'Dune saga', 1);
+    await (db.update(db.books)..where((b) => b.id.equals('dupe'))).write(
+      BooksCompanion(
+        status: const Value('finished'),
+        finishedAt: Value(DateTime(2025, 5, 5)),
+        rating: const Value(5),
+        readCount: const Value(2),
+        listenPosition: const Value(120),
+      ),
+    );
+
+    await MergeService(repo).merge(keeperId: 'keep', loserId: 'dupe');
+
+    final kept = (await repo.watchBook('keep').first)!;
+    expect(kept.readerNotes, 'lent to me by Ana');
+    expect(kept.status, 'finished');
+    expect(kept.finishedAt, DateTime(2025, 5, 5));
+    expect(kept.rating, 5);
+    expect(kept.readCount, 2);
+    expect(kept.listenPosition, 120);
+    expect(kept.seriesIndex, 1);
+    expect(await repo.seriesService.nameOf('keep'), 'Dune saga');
+    expect((kept.readerNotesNeedsPush, kept.statusNeedsPush), (true, true),
+        reason: 'the other devices should hear of it');
+  });
+
+  test('your own rating and status stand, and both notes are kept', () async {
+    final repo = await _repo(dir);
+    final db = repo.db;
+    await seedBook(db, 'keep', 'Dune');
+    await seedBook(db, 'dupe', 'Dune');
+    await repo.setReaderNotes('keep', 'mine');
+    await repo.setReaderNotes('dupe', 'other');
+    await (db.update(db.books)..where((b) => b.id.equals('keep'))).write(
+        const BooksCompanion(status: Value('finished'), rating: Value(4)));
+    await (db.update(db.books)..where((b) => b.id.equals('dupe'))).write(
+        const BooksCompanion(status: Value('reading'), rating: Value(2)));
+
+    await MergeService(repo).merge(keeperId: 'keep', loserId: 'dupe');
+
+    final kept = (await repo.watchBook('keep').first)!;
+    expect((kept.status, kept.rating, kept.readerNotes),
+        ('finished', 4, 'mine\n\nother'));
+  });
+
+  // The server deletes the duplicate and, with it, all that hung off it there.
+  test('everything that moved is sent to the server again', () async {
+    final repo = await _repo(dir);
+    final db = repo.db;
+    await seedBook(db, 'keep', 'Dune');
+    await seedBook(db, 'dupe', 'Dune');
+    final copyId = await repo.addPhysicalCopy('dupe');
+    await repo.lendCopy(copyId, 'Alice');
+    await db.into(db.copyPhotos).insert(CopyPhotosCompanion.insert(
+        id: 'p1', copyId: copyId, path: 'photos/p1.jpg'));
+    await db.into(db.annotations).insert(AnnotationsCompanion.insert(
+        id: 'a1', bookId: 'dupe', kind: 'highlight'));
+    await db.into(db.readingSessions).insert(ReadingSessionsCompanion.insert(
+        id: 's1',
+        bookId: 'dupe',
+        startedAt: DateTime(2026),
+        endedAt: DateTime(2026, 1, 1, 1)));
+    for (final t in ['loans', 'copy_photos', 'annotations', 'reading_sessions']) {
+      await db.customStatement('UPDATE $t SET needs_push = 0');
+    }
+
+    await MergeService(repo).merge(keeperId: 'keep', loserId: 'dupe');
+
+    expect((await db.select(db.loans).getSingle()).needsPush, isTrue);
+    expect((await db.select(db.copyPhotos).getSingle()).needsPush, isTrue);
+    expect((await db.select(db.annotations).getSingle()).needsPush, isTrue);
+    expect((await db.select(db.readingSessions).getSingle()).needsPush, isTrue);
+  });
 }
