@@ -34,6 +34,10 @@ class ShelfTargetSheet extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final l10n = L10n.of(context);
+    // Beside the name the buttons take what they need first, and on a narrow
+    // phone or with large text that left the name a letter or two per line.
+    final below = MediaQuery.sizeOf(context).width <
+        MediaQuery.textScalerOf(context).scale(canMove ? 400 : 280);
     return SafeArea(
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -59,31 +63,40 @@ class ShelfTargetSheet extends StatelessWidget {
               itemCount: shelves.length,
               itemBuilder: (context, i) {
                 final shelf = shelves[i];
+                final buttons = [
+                  TextButton(
+                    onPressed: () => Navigator.pop(
+                      context,
+                      (shelf: shelf, move: false),
+                    ),
+                    child: Text(l10n.shelfTargetAddHere),
+                  ),
+                  if (canMove)
+                    FilledButton(
+                      onPressed: () => Navigator.pop(
+                        context,
+                        (shelf: shelf, move: true),
+                      ),
+                      child: Text(l10n.shelfTargetMoveHere),
+                    ),
+                ];
                 return ListTile(
                   leading: const Icon(Icons.shelves),
                   title: Text(shelf.name),
-                  trailing: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      TextButton(
-                        onPressed: () => Navigator.pop(
-                          context,
-                          (shelf: shelf, move: false),
+                  subtitle: below
+                      ? Wrap(
+                          alignment: WrapAlignment.end,
+                          spacing: 8,
+                          children: buttons,
+                        )
+                      : null,
+                  trailing: below
+                      ? null
+                      : Row(
+                          mainAxisSize: MainAxisSize.min,
+                          spacing: 8,
+                          children: buttons,
                         ),
-                        child: Text(l10n.shelfTargetAddHere),
-                      ),
-                      if (canMove) ...[
-                        const SizedBox(width: 8),
-                        FilledButton(
-                          onPressed: () => Navigator.pop(
-                            context,
-                            (shelf: shelf, move: true),
-                          ),
-                          child: Text(l10n.shelfTargetMoveHere),
-                        ),
-                      ],
-                    ],
-                  ),
                 );
               },
             ),
