@@ -137,6 +137,7 @@ MIGRATED=(
   lib/physical/layout_doc.dart
   lib/physical/layout_repository.dart
   lib/physical/locate.dart
+  lib/physical/make_room.dart
   lib/physical/physical_libraries_page.dart
   lib/physical/physical_metrics.dart
   lib/physical/placement_toolbar.dart

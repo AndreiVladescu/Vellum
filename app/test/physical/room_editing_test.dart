@@ -435,4 +435,52 @@ void main() {
       await close(tester);
     });
   });
+
+  group('a thicker book', () {
+    Future<void> thickness(WidgetTester tester, int i, String cm) async {
+      await tester.tapAt(tester.getCenter(spine(i)));
+      await settle(tester);
+      await tester.tap(find.byIcon(Icons.straighten));
+      await settle(tester);
+      await tester.enterText(
+          find
+              .descendant(
+                  of: find.byType(AlertDialog),
+                  matching: find.byType(TextField))
+              .first,
+          cm);
+      await tester.tap(find.text('Save'));
+      await settle(tester);
+    }
+
+    testWidgets('pushes its neighbours along', (tester) async {
+      await open(tester, () async {
+        await shelf();
+        for (var i = 0; i < 3; i++) {
+          await repo.layout.placeBook(env, 'b$i', x: 0.1 + 0.0225 * i, y: 1);
+        }
+      });
+      await thickness(tester, 0, '8');
+      final after = await boxes(tester);
+      expect(after['b0']!.left, 0.1);
+      expect(after['b0']!.width, closeTo(0.08, 1e-9));
+      expect(after['b1']!.left, closeTo(0.18, 1e-9));
+      expectNoOverlap(after);
+      await close(tester);
+    });
+
+    testWidgets('stays as it was when the shelf is full', (tester) async {
+      await open(tester, () async {
+        await shelf(x2: 0.095);
+        for (var i = 0; i < 4; i++) {
+          await repo.layout.placeBook(env, 'b$i', x: 0.0225 * i, y: 1);
+        }
+      });
+      final before = await boxes(tester);
+      await thickness(tester, 1, '8');
+      expect(find.textContaining('nothing was changed'), findsOneWidget);
+      expect(await boxes(tester), before);
+      await close(tester);
+    });
+  });
 }

@@ -25,6 +25,7 @@ import 'room_gestures.dart';
 import 'bulk_place.dart';
 import 'labels.dart';
 import 'locate.dart';
+import 'make_room.dart';
 import 'physical_metrics.dart';
 import 'placement_toolbar.dart';
 import 'room_backdrop.dart';
@@ -1343,22 +1344,62 @@ class _EnvironmentEditorPageState extends State<EnvironmentEditorPage>
     final defH = PhysicalMetrics.height(pb.book, format: fmt);
     final t = result.thicknessCm / 100;
     final h = result.heightCm / 100;
-    await repo.layout.updatePlacement(
-      pb.placement.id,
-      format: Value(result.formatKey),
-      widthOverride: (t - defT).abs() < 0.0005 ? const Value(null) : Value(t),
-      heightOverride: (h - defH).abs() < 0.0005 ? const Value(null) : Value(h),
+    await _applySize(
+      pb,
+      format: result.formatKey,
+      width: (t - defT).abs() < 0.0005 ? null : t,
+      height: (h - defH).abs() < 0.0005 ? null : h,
     );
-    await _applyGravity();
   }
 
-  Future<void> _resetSize(PlacedBook pb) async {
+  Future<void> _resetSize(PlacedBook pb) => _applySize(pb);
+
+  /// Gives [pb] a size, moving its neighbours aside for it. With no room for
+  /// that everything stays as it was.
+  Future<void> _applySize(
+    PlacedBook pb, {
+    String? format,
+    double? width,
+    double? height,
+  }) async {
+    if (!mounted) return;
+    final shelf = _shelfUnder(pb);
+    final surface = shelf == null ? 0.0 : math.max(shelf.y1, shelf.y2);
+    final size = _foot(pb.book, pb.placement.rotation, format, width, height);
+    final moves = makeRoomFor(
+      pb.placement.id,
+      width: size.w,
+      height: size.h,
+      books: [
+        for (final other in _standing)
+          if (_shelfUnder(other)?.id == shelf?.id)
+            (
+              id: other.placement.id,
+              x: other.placement.x,
+              y: other.placement.y,
+              w: _footOf(other).w,
+              h: _footOf(other).h,
+            ),
+      ],
+      surface: surface,
+      // The floor has no ends.
+      left: shelf == null ? -10000 : math.min(shelf.x1, shelf.x2),
+      right: shelf == null ? 10000 : math.max(shelf.x1, shelf.x2),
+      fixed: _fixedAt(surface),
+    );
+    if (moves == null) {
+      _sayNoRoom(shelf);
+      return;
+    }
     await repo.layout.updatePlacement(
       pb.placement.id,
-      format: const Value(null),
-      widthOverride: const Value(null),
-      heightOverride: const Value(null),
+      format: Value(format),
+      widthOverride: Value(width),
+      heightOverride: Value(height),
     );
+    for (final MapEntry(key: id, value: to) in moves.entries) {
+      await repo.layout.updatePlacement(id, x: to.x, y: to.y);
+    }
     await _applyGravity();
   }
 
