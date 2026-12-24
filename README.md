@@ -143,10 +143,10 @@ proxy.
 
 | | |
 |---|---|
-| ![The shelf face-out, with Anne of Green Gables open in the side pane](img/covers_view.png) **Face-out.** The same shelf with the covers showing. | ![The Hound of the Baskervilles' own page: description, file, copies, series, rating and reading history](img/book_page.png) **A book's page.** Its files, paper copies, series, rating and your reading history. |
+| ![The shelf face-out: whole covers standing on four boards](img/covers_view.png) **Face-out.** The same shelf with the covers showing. | ![The Hound of the Baskervilles' own page: the cover on a shelf, rating, description, file, copies, series and reading history](img/book_page.png) **A book's page.** Its files, paper copies, series, rating and your reading history. |
 | ![Middlemarch in the paged EPUB reader, with a highlight](img/reader.png) **Reading.** A paged EPUB with a highlight from today. | ![Reading insights: streaks, totals, pages a day and when you read](img/insights.png) **Insights.** Streaks, totals and when you read. |
-| ![The year in review card: 22 books finished, a bar per month, pages and time read](img/year_in_review.png) **Year in review.** A picture you can save or share. | ![The shelf in the dark theme, with Dracula open in the side pane](img/dark_theme.png) **Dark theme.** |
-| ![The shelf with the interface in Romanian](img/romanian.png) **În română.** The interface follows your system language, or you can choose one. | ![The living room: two bookcases with books standing and stacked, a vase, a clock and a plant](img/physical_view.png) **Your room.** Where each paper copy stands. |
+| ![The year in review card: 24 books finished, a bar per month, pages and time read](img/year_in_review.png) **Year in review.** A picture you can save or share. | ![The shelf, spine-out, in the dark theme](img/dark_theme.png) **Dark theme.** |
+| ![The shelf in Romanian, with the menu standing beside it](img/romanian.png) **În română.** The interface follows your system language, or you can choose one. | ![The living room: two bookcases with books standing and stacked, a vase, a clock and a plant](img/physical_view.png) **Your room.** Where each paper copy stands. |
 
 On a phone:
 
