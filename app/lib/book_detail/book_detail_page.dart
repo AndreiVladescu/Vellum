@@ -2,7 +2,6 @@ import 'dart:math' as math;
 
 import 'package:desktop_drop/desktop_drop.dart';
 import 'package:file_selector/file_selector.dart';
-import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../audio/attach_audio.dart';
@@ -578,35 +577,28 @@ class _BookDetailBodyState extends State<_BookDetailBody> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    // Without an app bar nobody else tells a phone whether the clock and the
-    // battery at the top should be drawn dark or light.
-    return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: theme.brightness == Brightness.dark
-          ? SystemUiOverlayStyle.light
-          : SystemUiOverlayStyle.dark,
-      child: Theme(
-        // Desktop themes pull buttons in to 40 pixels; here they stay as tall
-        // as on a phone.
-        data: theme.copyWith(visualDensity: VisualDensity.standard),
-        child: Scaffold(
-          body: DropTarget(
-            onDragEntered: (_) => setState(() => _dragging = true),
-            onDragExited: (_) => setState(() => _dragging = false),
-            onDragDone: (details) {
-              setState(() => _dragging = false);
-              _handleDrop(details.files);
-            },
-            child: Container(
-              foregroundDecoration: _dragging
-                  ? BoxDecoration(
-                      border: Border.all(color: scheme.primary, width: 3),
-                      color: scheme.primary.withValues(alpha: 0.06),
-                    )
-                  : null,
-              child: PageWithBar(
-                bar: _bar(L10n.of(context)),
-                body: _content(),
-              ),
+    return Theme(
+      // Desktop themes pull buttons in to 40 pixels; here they stay as tall
+      // as on a phone.
+      data: theme.copyWith(visualDensity: VisualDensity.standard),
+      child: Scaffold(
+        body: DropTarget(
+          onDragEntered: (_) => setState(() => _dragging = true),
+          onDragExited: (_) => setState(() => _dragging = false),
+          onDragDone: (details) {
+            setState(() => _dragging = false);
+            _handleDrop(details.files);
+          },
+          child: Container(
+            foregroundDecoration: _dragging
+                ? BoxDecoration(
+                    border: Border.all(color: scheme.primary, width: 3),
+                    color: scheme.primary.withValues(alpha: 0.06),
+                  )
+                : null,
+            child: PageWithBar(
+              bar: _bar(L10n.of(context)),
+              body: _content(),
             ),
           ),
         ),

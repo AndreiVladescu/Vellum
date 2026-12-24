@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// A page that is one [bar] along the top and [body] under it: the main window,
@@ -9,7 +10,16 @@ class PageWithBar extends StatelessWidget {
   final Widget body;
 
   @override
-  Widget build(BuildContext context) => Column(
+  Widget build(BuildContext context) {
+    final icons = Theme.of(context).brightness == Brightness.dark
+        ? SystemUiOverlayStyle.light
+        : SystemUiOverlayStyle.dark;
+    // Without an app bar nobody else tells a phone to draw its clock and
+    // battery dark or light, or to leave out the grey strip that older
+    // Androids put behind them.
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: icons.copyWith(statusBarColor: Colors.transparent),
+      child: Column(
         children: [
           bar,
           Expanded(
@@ -21,7 +31,9 @@ class PageWithBar extends StatelessWidget {
             ),
           ),
         ],
-      );
+      ),
+    );
+  }
 }
 
 /// The slim bar along the top that holds a page's actions, so the rest of the

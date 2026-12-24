@@ -30,6 +30,8 @@ follow [semantic versioning](https://semver.org/).
 - The mouse's forward button, and Alt+Right, return to a book you just left.
 - The year card shows its bar per month again, and the player's play button its
   icon: both were drawn in the colour behind them.
+- On older Android phones, no grey strip behind the clock on the shelf and a
+  book's page.
 
 ---
 

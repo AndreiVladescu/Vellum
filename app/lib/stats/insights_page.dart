@@ -1,4 +1,3 @@
-import 'package:flutter/services.dart';
 import 'package:intl/intl.dart' show DateFormat;
 import 'package:material_ui/material_ui.dart';
 
@@ -137,53 +136,46 @@ class _InsightsPageState extends State<InsightsPage> {
 
   @override
   Widget build(BuildContext context) {
-    final brightness = Theme.of(context).brightness;
-    // No app bar, so say here which colour the status bar icons should be.
-    return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: brightness == Brightness.dark
-          ? SystemUiOverlayStyle.light
-          : SystemUiOverlayStyle.dark,
-      // Around the whole Scaffold, because the bar depends on the data too.
-      child: FutureBuilder<_Loaded>(
-        future: _insights,
-        builder: (context, snapshot) {
-          final loaded = snapshot.data;
-          final fetched = loaded?.input;
-          final empty = fetched != null &&
-              fetched.sessions.isEmpty &&
-              fetched.listening.isEmpty &&
-              ReadingStats.finishedPerMonth(fetched.books).isEmpty;
-          final listening = fetched != null &&
-              !empty &&
-              (_listening ??
-                  (fetched.sessions.isEmpty && fetched.listening.isNotEmpty));
-          return Scaffold(
-            body: PageWithBar(
-              bar: _bar(
-                context,
-                hasData: fetched != null && !empty,
-                hasListening: fetched?.listening.isNotEmpty ?? false,
-                listening: listening,
-              ),
-              body: SafeArea(
-                bottom: false,
-                child: loaded == null
-                    ? const Center(child: CircularProgressIndicator())
-                    : LayoutBuilder(builder: (context, constraints) {
-                        return _page(
-                          context,
-                          loaded.input,
-                          loaded.byRange[_range]!,
-                          width: constraints.maxWidth,
-                          empty: empty,
-                          listening: listening,
-                        );
-                      }),
-              ),
+    // Around the whole Scaffold, because the bar depends on the data too.
+    return FutureBuilder<_Loaded>(
+      future: _insights,
+      builder: (context, snapshot) {
+        final loaded = snapshot.data;
+        final fetched = loaded?.input;
+        final empty = fetched != null &&
+            fetched.sessions.isEmpty &&
+            fetched.listening.isEmpty &&
+            ReadingStats.finishedPerMonth(fetched.books).isEmpty;
+        final listening = fetched != null &&
+            !empty &&
+            (_listening ??
+                (fetched.sessions.isEmpty && fetched.listening.isNotEmpty));
+        return Scaffold(
+          body: PageWithBar(
+            bar: _bar(
+              context,
+              hasData: fetched != null && !empty,
+              hasListening: fetched?.listening.isNotEmpty ?? false,
+              listening: listening,
             ),
-          );
-        },
-      ),
+            body: SafeArea(
+              bottom: false,
+              child: loaded == null
+                  ? const Center(child: CircularProgressIndicator())
+                  : LayoutBuilder(builder: (context, constraints) {
+                      return _page(
+                        context,
+                        loaded.input,
+                        loaded.byRange[_range]!,
+                        width: constraints.maxWidth,
+                        empty: empty,
+                        listening: listening,
+                      );
+                    }),
+            ),
+          ),
+        );
+      },
     );
   }
 
