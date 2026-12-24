@@ -6,6 +6,7 @@
 import 'dart:io';
 
 import 'package:drift/native.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vellum/l10n/delegates.dart';
@@ -42,6 +43,7 @@ void main() {
     Set<String> alreadyPlaced = const {},
     List<String> titles = const ['Dune', 'Piranesi', 'Solaris'],
     void Function(List<Book>?)? onDone,
+    String? font,
   }) async {
     late LibraryRepository repo;
     await tester.runAsync(() async {
@@ -57,6 +59,7 @@ void main() {
     });
     await tester.pumpWidget(
       MaterialApp(
+        theme: ThemeData(fontFamily: font),
         localizationsDelegates: appLocalizationsDelegates,
         supportedLocales: L10n.supportedLocales,
         home: Scaffold(
@@ -68,6 +71,8 @@ void main() {
                   // Matches how the editor opens it: without this the sheet is
                   // capped at half the screen and the lower rows are off-stage.
                   isScrollControlled: true,
+                  showDragHandle: true,
+                  useSafeArea: true,
                   builder: (_) => BookPicker(
                     repository: repo,
                     alreadyPlacedIds: alreadyPlaced,
@@ -196,6 +201,76 @@ void main() {
 
     expect(called, isTrue);
     expect(picked, isNull);
+    await unmount(tester);
+  });
+
+  // The test font is twice as wide as a real one, and these are about space.
+  Future<void> loadFont() async {
+    final font = File('assets/fonts/HankenGrotesk.ttf').readAsBytesSync();
+    await (FontLoader('Hanken Grotesk')
+          ..addFont(Future.value(ByteData.sublistView(font))))
+        .load();
+  }
+
+  for (final (size, keyboard) in const [
+    (Size(360, 640), 250.0),
+    (Size(412, 860), 310.0),
+  ]) {
+    testWidgets('a book can be searched and ticked over the keyboard at $size',
+        (tester) async {
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.runAsync(loadFont);
+      List<Book>? picked;
+      await pump(
+        tester,
+        font: 'Hanken Grotesk',
+        titles: [for (var i = 10; i < 50; i++) 'Book $i'],
+        onDone: (books) => picked = books,
+      );
+      await tester.tap(find.byType(TextField));
+      tester.view.viewInsets = FakeViewPadding(bottom: keyboard);
+      await settle(tester);
+      expect(tester.testTextInput.isVisible, isTrue,
+          reason: 'making room must not drop the focus');
+      await tester.enterText(find.byType(TextField), 'Book 1');
+      await settle(tester);
+      expect(tester.takeException(), isNull);
+
+      final books = tester.getRect(find.byType(ListView));
+      expect(books.height, greaterThan(96));
+      expect(tester.getRect(find.byType(FilledButton)).bottom,
+          lessThanOrEqualTo(size.height - keyboard));
+
+      final last = find.text('Book 19');
+      await tester.dragUntilVisible(
+          last, find.byType(ListView), const Offset(0, -40));
+      await settle(tester);
+      await tester.tap(last);
+      await settle(tester);
+      // The words are kept as the sheet grows back.
+      tester.view.viewInsets = FakeViewPadding.zero;
+      await settle(tester);
+      expect(find.text('Book 1'), findsOneWidget);
+      await tester.tap(find.text('Add 1'));
+      await settle(tester);
+      expect([for (final b in picked!) b.title], ['Book 19']);
+      expect(tester.takeException(), isNull);
+      await unmount(tester);
+    });
+  }
+
+  testWidgets('a phone on its side fits the keyboard too', (tester) async {
+    tester.view.physicalSize = const Size(800, 360);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await pump(tester);
+    tester.view.viewInsets = const FakeViewPadding(bottom: 180);
+    await settle(tester);
+    expect(tester.takeException(), isNull);
+    expect(find.byType(TextField).hitTestable(), findsOneWidget);
+    expect(find.text('Cancel').hitTestable(), findsOneWidget);
     await unmount(tester);
   });
 }
