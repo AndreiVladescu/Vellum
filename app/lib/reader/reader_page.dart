@@ -12,8 +12,8 @@ import 'package:wakelock_plus/wakelock_plus.dart';
 import '../data/database.dart';
 import 'reader_system_ui.dart';
 import '../data/library_repository.dart';
+import '../stats/book_reading_stats.dart';
 import '../stats/reading_sitting.dart';
-import '../stats/stats_queries.dart';
 import '../shortcuts.dart';
 import 'ai/ai_settings.dart';
 import 'ai/ask_ai_sheet.dart';
@@ -621,10 +621,8 @@ class _ReaderPageState extends State<ReaderPage>
   double? _pace;
 
   Future<void> _loadPace() async {
-    final db = widget.repository.db;
-    final sessions = await db.select(db.readingSessions).get();
-    if (!mounted) return;
-    setState(() => _pace = ReadingStats.pagesPerMinute(sessions));
+    final pace = await measuredPdfPace(widget.repository.db);
+    if (mounted) setState(() => _pace = pace);
   }
 
   /// Enters or leaves reading mode.

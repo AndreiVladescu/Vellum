@@ -105,3 +105,25 @@ class BookReading {
     return minutes < 1 ? 1 : minutes;
   }
 }
+
+/// Pages a minute over every book read as a PDF: what the PDF reader's *time
+/// left* and the speed its auto-scroll starts at are worked out from.
+///
+/// Books with an EPUB are left out, as on the book page. Their sittings count
+/// chapters, and do not say which file they were in; a few chapters an hour
+/// taken for pages made every estimate many times too long.
+Future<double?> measuredPdfPace(VellumDatabase db) async {
+  final formats = <String, Set<String>>{};
+  for (final file in await db.select(db.bookFiles).get()) {
+    (formats[file.bookId] ??= {}).add(file.format.toLowerCase());
+  }
+  bool inPages(String bookId) {
+    final has = formats[bookId] ?? const <String>{};
+    return has.contains('pdf') && !has.contains('epub');
+  }
+
+  return ReadingStats.pagesPerMinute([
+    for (final sitting in await db.select(db.readingSessions).get())
+      if (inPages(sitting.bookId)) sitting,
+  ]);
+}

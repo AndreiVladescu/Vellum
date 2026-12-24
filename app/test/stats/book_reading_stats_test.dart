@@ -1,4 +1,6 @@
 // The numbers behind "Your reading" on the book page (v1.3.1).
+import 'package:drift/drift.dart' show Value;
+import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vellum/data/database.dart';
 import 'package:vellum/stats/book_reading_stats.dart';
@@ -90,5 +92,36 @@ void main() {
           BookReading.minutesLeft(pace: 5, pageCount: 300, currentPage: 299),
           1);
     });
+  });
+
+  test('the pace of a PDF is not measured in the chapters of an EPUB',
+      () async {
+    final db = VellumDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    Future<void> book(String id, List<String> formats, int from, int to) async {
+      await db.into(db.books).insert(BooksCompanion.insert(id: id, title: id));
+      for (final f in formats) {
+        await db.into(db.bookFiles).insert(BookFilesCompanion.insert(
+            id: '$id-$f', bookId: id, format: f, path: '$id.$f', sizeBytes: 1,
+            sha256: '$id-$f'));
+      }
+      final start = DateTime(2026, 7);
+      await db.into(db.readingSessions).insert(ReadingSessionsCompanion.insert(
+            id: 's-$id',
+            bookId: id,
+            startedAt: start,
+            endedAt: start.add(const Duration(minutes: 60)),
+            startPage: Value(from),
+            endPage: Value(to),
+          ));
+    }
+
+    await book('novel', ['epub'], 1, 3); // two chapters in an hour
+    await book('both', ['pdf', 'epub'], 1, 3);
+    expect(await measuredPdfPace(db), isNull,
+        reason: 'nothing measured in pages yet');
+
+    await book('manual', ['pdf', 'mp3'], 1, 61);
+    expect(await measuredPdfPace(db), 1.0);
   });
 }
