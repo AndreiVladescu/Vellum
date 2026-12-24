@@ -835,9 +835,9 @@ class _EnvironmentEditorPageState extends State<EnvironmentEditorPage>
     return (pos: Offset(r.x, r.y), onSurface: r.onSurface);
   }
 
-  /// Gravity pass: after a book is removed or moved, drop any book now left
-  /// unsupported onto the highest surface (shelf or book) beneath it, so stacks
-  /// collapse. Vertical only — books keep their x. Reads fresh state so it's
+  /// Gravity pass: after a book is removed or moved, drop any book or ornament
+  /// now left unsupported onto the highest surface (shelf or book) beneath it,
+  /// so stacks collapse. Vertical only — everything keeps its x. Reads fresh state so it's
   /// correct right after a mutation. Falls to the floor (y = 0) if nothing is
   /// below (non-destructive).
   Future<void> _applyGravity() async {
@@ -845,14 +845,14 @@ class _EnvironmentEditorPageState extends State<EnvironmentEditorPage>
         .watchPlacedBooks(widget.environmentId, withTrashed: true)
         .first;
     final shelves = await repo.layout.watchShelves(widget.environmentId).first;
+    final props = await repo.layout.watchProps(widget.environmentId).first;
     if (!mounted) return;
     books.sort((a, b) => a.placement.y.compareTo(b.placement.y));
     const tol = 0.02;
     final tops = <({double x, double w, double topY})>[];
-    for (final pb in books) {
-      final f = _footOf(pb);
-      final x = pb.placement.x;
-      final bottom = pb.placement.y;
+
+    /// The highest thing under a box of width [w] with its left end at [x].
+    double surfaceUnder(double x, double w, double bottom) {
       double surface = 0; // floor
       for (final s in shelves) {
         // Same rule as `_settle`: furniture holds nothing up.
@@ -860,21 +860,37 @@ class _EnvironmentEditorPageState extends State<EnvironmentEditorPage>
         final left = math.min(s.x1, s.x2);
         final right = math.max(s.x1, s.x2);
         final top = math.max(s.y1, s.y2);
-        if (x + f.w > left && x < right && top <= bottom + tol && top > surface) {
+        if (x + w > left && x < right && top <= bottom + tol && top > surface) {
           surface = top;
         }
       }
       for (final t in tops) {
-        if (x + f.w > t.x &&
+        if (x + w > t.x &&
             x < t.x + t.w &&
             t.topY <= bottom + tol &&
             t.topY > surface) {
           surface = t.topY;
         }
       }
+      return surface;
+    }
+
+    for (final pb in books) {
+      final f = _footOf(pb);
+      final x = pb.placement.x;
+      final bottom = pb.placement.y;
+      final surface = surfaceUnder(x, f.w, bottom);
       tops.add((x: x, w: f.w, topY: surface + f.h));
       if ((surface - bottom).abs() > 0.001) {
         await repo.layout.updatePlacement(pb.placement.id, y: surface);
+      }
+    }
+    // Ornaments last, when the books have come to rest. They can stand on a
+    // book, but nothing stands on them — the same rule as `_settle`.
+    for (final prop in props) {
+      final surface = surfaceUnder(prop.x, prop.widthM, prop.y);
+      if ((surface - prop.y).abs() > 0.001) {
+        await repo.layout.moveProp(prop.id, x: prop.x, y: surface);
       }
     }
   }
@@ -1521,11 +1537,12 @@ class _EnvironmentEditorPageState extends State<EnvironmentEditorPage>
     );
     if (result == null) return;
 
-    // Books resting on the shelf should travel with it, so an edit doesn't
-    // strand them in mid-air. Capture them (and the move delta) before the edit.
+    // What rests on the shelf should travel with it, so an edit doesn't
+    // strand it in mid-air. Capture them (and the move delta) before the edit.
     final dx = result.left - math.min(s.x1, s.x2);
     final dy = result.y - math.max(s.y1, s.y2);
     final riders = _ridersOf(s);
+    final propRiders = _propRidersOf(s);
 
     await repo.layout.updateShelf(
       s.id,
@@ -1543,6 +1560,9 @@ class _EnvironmentEditorPageState extends State<EnvironmentEditorPage>
           x: pb.placement.x + dx,
           y: pb.placement.y + dy,
         );
+      }
+      for (final prop in propRiders) {
+        await repo.layout.moveProp(prop.id, x: prop.x + dx, y: prop.y + dy);
       }
     }
     await _applyGravity();

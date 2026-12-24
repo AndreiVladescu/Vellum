@@ -15,6 +15,7 @@ import 'package:vellum/l10n/delegates.dart';
 import 'package:vellum/l10n/gen/app_localizations.dart';
 import 'package:vellum/physical/environment_editor_page.dart';
 import 'package:vellum/physical/physical_metrics.dart';
+import 'package:vellum/physical/room_prop.dart';
 import 'package:vellum/settings/app_settings.dart';
 import 'package:vellum/shelf/shelf_view.dart' show SpineFace;
 
@@ -201,6 +202,71 @@ void main() {
       final after = await boxes(tester);
       expect(after['b0']!.top, 0);
       expect(after['b1']!.top, 0, reason: 'not left in mid-air');
+      await close(tester);
+    });
+  });
+
+  group('ornaments', () {
+    Future<Map<String, Offset>> props(WidgetTester tester) => db(
+        tester,
+        () async => {
+              for (final p in await repo.layout.watchProps(env).first)
+                p.kind: Offset(p.x, p.y),
+            });
+
+    testWidgets('fall like the books when their shelf is deleted',
+        (tester) async {
+      await open(tester, () async {
+        await shelf();
+        await shelf(x2: 0.8, y: 0.4);
+        await repo.layout.placeBook(env, 'b0', x: 0.1, y: 1);
+        await repo.layout.placeBook(env, 'b1', x: 1.2, y: 1);
+        await repo.layout.addProp(env, kind: PropKind.vase, x: 0.5, y: 1);
+        await repo.layout.addProp(env, kind: PropKind.clock, x: 1.5, y: 1);
+      });
+      await shelfMenu(tester, 1, 'Delete this segment');
+      final books = await boxes(tester);
+      expect((books['b0']!.top, books['b1']!.top), (0.4, 0));
+      expect(await props(tester), {
+        'vase': const Offset(0.5, 0.4), // onto the shelf below
+        'clock': const Offset(1.5, 0), // past its end, to the floor
+      });
+      await close(tester);
+    });
+
+    testWidgets('go along when their shelf is moved in its dialog',
+        (tester) async {
+      await open(tester, () async {
+        await shelf();
+        await repo.layout.placeBook(env, 'b0', x: 0.1, y: 1);
+        await repo.layout.addProp(env, kind: PropKind.vase, x: 0.5, y: 1);
+      });
+      await shelfMenu(tester, 0, 'Edit this segment…');
+      await tester.enterText(
+          find.descendant(
+              of: find.byType(AlertDialog), matching: find.byType(TextField))
+              .at(2),
+          '1.3');
+      await tester.tap(find.byType(FilledButton).last);
+      await settle(tester);
+      expect((await boxes(tester))['b0']!.top, closeTo(1.3, 1e-9));
+      expect((await props(tester))['vase']!.dy, closeTo(1.3, 1e-9));
+      await close(tester);
+    });
+
+    testWidgets('stay on their shelf when a book leaves it',
+        (tester) async {
+      await open(tester, () async {
+        await shelf();
+        await repo.layout.placeBook(env, 'b0', x: 0.1, y: 1);
+        await repo.layout.addProp(env, kind: PropKind.vase, x: 0.5, y: 1);
+      });
+      await tester.tapAt(tester.getCenter(spine(0)));
+      await settle(tester);
+      await tester.tap(find.byIcon(Icons.delete_outline).last);
+      await settle(tester);
+      expect(await boxes(tester), isEmpty);
+      expect((await props(tester))['vase'], const Offset(0.5, 1));
       await close(tester);
     });
   });
