@@ -111,6 +111,12 @@ class _EpubReaderPageState extends State<EpubReaderPage>
   bool _restored = false;
   Timer? _saveDebounce;
 
+  /// The longest a moved position waits to be saved. The debounce alone never
+  /// ends while the page scrolls by itself, so a chapter read on auto-scroll
+  /// was not saved at all.
+  Timer? _saveOverdue;
+  static const _saveAtLeastEvery = Duration(seconds: 3);
+
   /// Paged mode (roadmap v1.4.0): where in the chapter the page is, and the
   /// chapter cut into pages, once it has been laid out. The anchor is the
   /// position; the page number is derived from it against [_pages], so a
@@ -551,6 +557,14 @@ class _EpubReaderPageState extends State<EpubReaderPage>
     }
   }
 
+  /// Saves a move the timers have not got to yet. Here and not in [dispose]:
+  /// by then the scroll view is gone, and its position with it.
+  @override
+  void deactivate() {
+    if (_saveOverdue?.isActive ?? false) _savePosition();
+    super.deactivate();
+  }
+
   @override
   void dispose() {
     ReaderSystemUi.leave();
@@ -563,7 +577,7 @@ class _EpubReaderPageState extends State<EpubReaderPage>
     _readAloud.removeListener(_onSpeechChanged);
     _readAloud.dispose();
     _annotationsSub?.cancel();
-    _saveDebounce?.cancel();
+    _cancelSave();
     _scroll.removeListener(_onScroll);
     _selectionNotifier.removeListener(_onSelectionChanged);
     _selectionNotifier.dispose();
@@ -1112,16 +1126,26 @@ class _EpubReaderPageState extends State<EpubReaderPage>
   void _savePositionSoon() {
     if (_count == 0) return;
     _saveDebounce?.cancel();
-    _saveDebounce = Timer(const Duration(milliseconds: 500), () {
-      final fraction = _positionFraction;
-      widget.repository.saveEpubPosition(
-        widget.book.id,
-        chapterIndex: _chapter,
-        chapterCount: _count,
-        scrollFraction: fraction,
-      );
-      _saveFilePosition(_count, fraction);
-    });
+    _saveDebounce = Timer(const Duration(milliseconds: 500), _savePosition);
+    _saveOverdue ??= Timer(_saveAtLeastEvery, _savePosition);
+  }
+
+  void _cancelSave() {
+    _saveDebounce?.cancel();
+    _saveOverdue?.cancel();
+    _saveOverdue = null;
+  }
+
+  void _savePosition() {
+    _cancelSave();
+    final fraction = _positionFraction;
+    widget.repository.saveEpubPosition(
+      widget.book.id,
+      chapterIndex: _chapter,
+      chapterCount: _count,
+      scrollFraction: fraction,
+    );
+    _saveFilePosition(_count, fraction);
   }
 
   /// The same position, against this *file* — so an EPUB and a PDF of one book
@@ -1247,7 +1271,7 @@ class _EpubReaderPageState extends State<EpubReaderPage>
     _refreshBookmark();
     if (_scroll.hasClients) _scroll.jumpTo(0);
     // Save immediately — a new chapter is worth more than a debounce.
-    _saveDebounce?.cancel();
+    _cancelSave();
     widget.repository.saveEpubPosition(
       widget.book.id,
       chapterIndex: _chapter,
