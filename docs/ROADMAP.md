@@ -52,6 +52,9 @@ and fixes from the emulator pass. Flutter 3.50 (v1.4.0a) is held back.
 `v1.6.0` (2026-11-20) — Romanian, KOReader both ways, audiobooks downloaded on
 demand, a side pane on wide screens, reader polish, Windows media controls and
 a two-row home widget. Flutter 3.50 is still held back.
+`v1.6.1` (2026-12-24) — three themes and new layouts for the main window, book
+page, Insights and web console, security updates for the server, and Flutter
+3.50.1 (v1.4.0a). Not the v1.6.1 planned below.
 
 ---
 

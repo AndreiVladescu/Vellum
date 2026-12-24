@@ -6,7 +6,10 @@ follow [semantic versioning](https://semver.org/).
 
 ---
 
-## Unreleased
+## v1.6.1 — 2026-12-24
+
+A new look for the app and the web console, with your books taking up nearly
+the whole window.
 
 ### Added
 
@@ -49,6 +52,11 @@ follow [semantic versioning](https://semver.org/).
 - Double-clicking a title or year in the console's table edits it again, and a
   search that finds nothing no longer says the library is empty.
 - Server: updated the email, JSON and URL libraries for published security fixes.
+
+### Maintenance
+
+- Built with Flutter 3.50.1.
+- Zooming the physical room is smoother on Android.
 
 ---
 
