@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 
 import '../data/database.dart';
+import '../settings/app_settings.dart';
 import 'session_recorder.dart';
 
 /// One reader page's sitting: how long the book in it was being *read*, as
@@ -22,7 +23,8 @@ class ReadingSitting with WidgetsBindingObserver {
     this.bookId, {
     SessionRecorder? recorder,
     DateTime Function()? clock,
-  })  : _recorder = recorder ?? SessionRecorder(db),
+  })  : _recorder = recorder ??
+            SessionRecorder(db, device: AppSettingsStore.thisDevice),
         _clock = clock ?? DateTime.now;
 
   /// How long a page can go without a sign of reading and still be read.

@@ -6,6 +6,7 @@ import 'dart:io';
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:vellum/audio/audiobook_player.dart';
 import 'package:vellum/audio/playback_options.dart';
 import 'package:vellum/data/database.dart';
@@ -200,6 +201,22 @@ void main() {
     final rows = await sittings();
     expect(rows.map((s) => s.kind), ['listen', 'read']);
     expect(rows.last.endPage, 9);
+    player.dispose();
+  });
+
+  test('a listening sitting says which device it was on', () async {
+    SharedPreferences.setMockInitialValues({
+      'settings.deviceId': 'this-one',
+      'settings.deviceLabel': 'Phone',
+    });
+    final player = make();
+    await player.load();
+    await player.play();
+    now = now.add(const Duration(minutes: 1));
+    await player.pause();
+    await player.sittingsSettled;
+    final row = (await sittings()).single;
+    expect((row.deviceId, row.deviceLabel), ('this-one', 'Phone'));
     player.dispose();
   });
 }

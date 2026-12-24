@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import '../data/database.dart';
 import '../data/library_repository.dart';
 import '../data/sync_clock.dart';
+import '../settings/app_settings.dart';
 import 'audio_engine.dart';
 import 'audiobook_import.dart';
 import 'playback_options.dart';
@@ -91,7 +92,8 @@ class AudiobookPlayer extends ChangeNotifier {
     this.fetchPart,
   })  : _engineFactory = engine ?? JustAudioEngine.new,
         _speedStore = speedStore ?? PrefsSpeedStore(),
-        _recorder = recorder ?? SessionRecorder(repository.db),
+        _recorder = recorder ??
+            SessionRecorder(repository.db, device: AppSettingsStore.thisDevice),
         _clock = clock ?? DateTime.now;
 
   final LibraryRepository repository;

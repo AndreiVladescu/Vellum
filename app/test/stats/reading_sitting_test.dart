@@ -5,6 +5,7 @@ import 'dart:ui' show AppLifecycleState;
 import 'package:drift/drift.dart' show OrderingTerm;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:vellum/data/database.dart';
 import 'package:vellum/stats/reading_sitting.dart';
 import 'package:vellum/stats/stats_queries.dart';
@@ -135,5 +136,17 @@ void main() {
       ..active(page: 2)
       ..close(page: 2);
     expect((await rows(sitting)).single.endPage, 2);
+  });
+
+  test('a sitting says which device it was on', () async {
+    SharedPreferences.setMockInitialValues({
+      'settings.deviceId': 'this-one',
+      'settings.deviceLabel': 'Desktop',
+    });
+    final sitting = make()
+      ..open(page: 1)
+      ..close(page: 2);
+    final row = (await rows(sitting)).single;
+    expect((row.deviceId, row.deviceLabel), ('this-one', 'Desktop'));
   });
 }

@@ -17,6 +17,9 @@ import 'shelf_sort.dart';
 import 'spine_art.dart';
 import 'wallpaper.dart';
 
+/// The id and the name this install goes by among the account's devices.
+typedef DeviceIdentity = ({String id, String label});
+
 /// App-wide preferences stored on device.
 class AppSettingsStore extends ChangeNotifier {
   AppSettingsStore._(this._prefs);
@@ -511,6 +514,12 @@ class AppSettingsStore extends ChangeNotifier {
     }
     if (label.trim().isEmpty) label = Platform.operatingSystem;
     return label;
+  }
+
+  /// [deviceId] and [deviceLabel], for code that has no store at hand.
+  static Future<DeviceIdentity> thisDevice() async {
+    final store = AppSettingsStore._(await SharedPreferences.getInstance());
+    return (id: store.deviceId, label: store.deviceLabel);
   }
 
   /// A folder the user asked Vellum to keep an eye on for new books (plan 5

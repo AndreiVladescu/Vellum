@@ -2,6 +2,7 @@ import 'package:drift/drift.dart';
 import 'package:uuid/uuid.dart';
 
 import '../data/database.dart';
+import '../settings/app_settings.dart';
 
 /// Records reading sessions (plan 5 #19).
 ///
@@ -24,15 +25,15 @@ import '../data/database.dart';
 /// kept beside it. Coalescing matches on the kind as well as the book, so
 /// reading straight after listening starts a new sitting.
 class SessionRecorder {
-  SessionRecorder(this.db, {this.deviceId, this.deviceLabel});
+  SessionRecorder(this.db, {this.device});
 
   final VellumDatabase db;
 
-  /// Which device this sitting happened on, so statistics stay answerable once
-  /// they span three of them. Null in tests and anywhere the settings aren't
-  /// to hand — the session is still recorded, just unattributed.
-  final String? deviceId;
-  final String? deviceLabel;
+  /// Which device this sitting happens on, so statistics stay answerable once
+  /// they span three of them. In the app it is [AppSettingsStore.thisDevice].
+  /// Asked only when a sitting is written. Without it, or if it fails, the
+  /// session is still recorded, just unattributed.
+  final Future<DeviceIdentity> Function()? device;
 
   static const _uuid = Uuid();
 
@@ -79,6 +80,7 @@ class SessionRecorder {
     }
 
     final id = _uuid.v4();
+    final on = await _device();
     await db.into(db.readingSessions).insert(ReadingSessionsCompanion.insert(
           id: id,
           bookId: bookId,
@@ -89,8 +91,8 @@ class SessionRecorder {
           kind: Value(kind),
           startSecond: Value(second),
           endSecond: Value(second),
-          deviceId: Value(deviceId),
-          deviceLabel: Value(deviceLabel),
+          deviceId: Value(on?.id),
+          deviceLabel: Value(on?.label),
           // Not yet: an open sitting is a fact still being made, and the row
           // defaults to dirty. A sync mid-read used to publish "ended at
           // 09:10, page 24" of a sitting that ran to 10:05 — and a server that
@@ -101,6 +103,14 @@ class SessionRecorder {
         ));
     _sessionId = id;
     return id;
+  }
+
+  Future<DeviceIdentity?> _device() async {
+    try {
+      return await device?.call();
+    } catch (_) {
+      return null;
+    }
   }
 
   Future<void> _setOpen(String id, bool open) =>
