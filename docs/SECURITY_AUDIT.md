@@ -154,7 +154,7 @@ absolute path, and after canonicalization still inside `data_dir`). The same
 guard should apply to `spine_style` only insofar as it is never used as a path
 (it isn't today — it is opaque JSON — so it's fine).
 
-**✅ Fix applied (2026-07-11):** `books.rs::validate_cover_path` rejects any
+**✅ Fix applied (2026-07-11):** `books.rs::own_cover_path` (then `validate_cover_path`) rejects any
 client-supplied `cover_path` that isn't a single `covers/<name>` segment (no
 `/`, `\`, `..`, or NUL), called from `create`/`upsert`/`update`. As a
 defence-in-depth backstop, `blobs.rs::is_safe_rel` now gates `serve_blob` (and

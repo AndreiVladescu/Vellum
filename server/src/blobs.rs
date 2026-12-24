@@ -1623,7 +1623,7 @@ pub(crate) fn image_mime(bytes: &[u8]) -> Option<&'static str> {
 /// construction, so content-addressing them would dedupe only identical art
 /// across different books — a small win that would also change `cover_path`,
 /// which travels in the sync payload and is validated by
-/// `books::validate_cover_path`. Not worth a cross-cutting change.
+/// `books::own_cover_path`. Not worth a cross-cutting change.
 pub(crate) fn content_addressed_rel(sha: &str, ext: &str) -> String {
     format!("files/{}/{}.{}", &sha[..2], sha, ext)
 }

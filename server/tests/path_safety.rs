@@ -244,3 +244,88 @@ async fn ordinary_ids_are_still_accepted() {
         assert_eq!(status, StatusCode::OK, "rejected a legitimate id: {id}");
     }
 }
+
+/// A `cover_path` naming another book's cover: inside the store, so it passes
+/// the traversal check, but still somebody else's picture.
+#[tokio::test]
+async fn a_cover_path_cannot_name_another_books_cover() {
+    let h = app().await;
+    let owner = master(&h.app).await;
+    let (_, _) = call(
+        &h.app,
+        "POST",
+        "/api/users",
+        Some(&owner),
+        Some(serde_json::json!({
+            "email": "member@lib.test", "display_name": "Member", "password": "memberpass1"
+        })),
+    )
+    .await;
+    let (_, body) = call(
+        &h.app,
+        "POST",
+        "/api/auth/login",
+        None,
+        Some(serde_json::json!({ "email": "member@lib.test", "password": "memberpass1" })),
+    )
+    .await;
+    let member = body["token"].as_str().unwrap().to_string();
+
+    let title = serde_json::json!({ "title": "Private" });
+    call(
+        &h.app,
+        "PUT",
+        "/api/books/private",
+        Some(&owner),
+        Some(title),
+    )
+    .await;
+    let cover = "/api/books/private/cover";
+    assert_eq!(
+        put_bytes(&h.app, cover, &owner, "image/png", png()).await,
+        StatusCode::OK
+    );
+
+    // Through each way in. None is refused: an app that sends a stray value
+    // must keep working.
+    let theirs = serde_json::json!({ "title": "Mine", "cover_path": "covers/private.png" });
+    let (status, made) = call(
+        &h.app,
+        "POST",
+        "/api/books",
+        Some(&member),
+        Some(theirs.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let made = made["id"].as_str().unwrap().to_string();
+    for (method, id) in [
+        ("PUT", "mine"),
+        ("PUT", "mine"),
+        ("PATCH", "mine"),
+        ("PATCH", &made),
+    ] {
+        let uri = format!("/api/books/{id}");
+        let (status, body) = call(&h.app, method, &uri, Some(&member), Some(theirs.clone())).await;
+        assert_eq!(status, StatusCode::OK, "{method} {id}: {body}");
+        assert_eq!(body["cover_path"], serde_json::Value::Null, "{method} {id}");
+        let (status, _) = call(&h.app, "GET", &format!("{uri}/cover"), Some(&member), None).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "reads the private cover");
+    }
+
+    // Replacing the member's own cover used to clear away "the previous one".
+    let mut other = png();
+    other.push(1);
+    assert_eq!(
+        put_bytes(&h.app, "/api/books/mine/cover", &member, "image/png", other).await,
+        StatusCode::OK
+    );
+    let (status, _) = call(&h.app, "GET", cover, Some(&owner), None).await;
+    assert_eq!(status, StatusCode::OK, "the owner's cover is still there");
+
+    // A book's own path, echoed back, changes nothing.
+    let echo = serde_json::json!({ "title": "Mine", "cover_path": "covers/mine.png" });
+    let (status, body) = call(&h.app, "PUT", "/api/books/mine", Some(&member), Some(echo)).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["cover_path"], "covers/mine.png");
+}

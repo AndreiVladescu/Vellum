@@ -2106,12 +2106,13 @@ async fn a_sweep_reports_a_row_whose_blob_is_gone() {
     let book = create_book(&app, &master, "Dune").await;
 
     // A cover row pointing at nothing, the way a half-restored data dir looks.
+    let vanished = format!("covers/{book}.jpg");
     let (status, _) = call(
         &app,
         "PUT",
         &format!("/api/books/{book}"),
         Some(&master),
-        Some(json!({ "title": "Dune", "cover_path": "covers/vanished.jpg" })),
+        Some(json!({ "title": "Dune", "cover_path": vanished })),
     )
     .await;
     assert_eq!(status, StatusCode::OK);
@@ -2119,7 +2120,7 @@ async fn a_sweep_reports_a_row_whose_blob_is_gone() {
     let (_, body) = call(&app, "POST", "/api/admin/sweep", Some(&master), None).await;
     let missing = body["missing_covers"].as_array().unwrap();
     assert_eq!(missing.len(), 1);
-    assert!(missing[0].as_str().unwrap().contains("covers/vanished.jpg"));
+    assert!(missing[0].as_str().unwrap().contains(&vanished));
     // Nothing was deleted from the database — reporting is not repairing.
     let (_, still_there) = call(
         &app,

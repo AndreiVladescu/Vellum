@@ -587,8 +587,8 @@ pub async fn create(
     if input.title.trim().is_empty() {
         return Err(AppError::BadRequest("title is required".into()));
     }
-    validate_cover_path(input.cover_path.as_deref())?;
     let id = uuid::Uuid::new_v4().to_string();
+    let cover_path = own_cover_path(&id, input.cover_path.as_deref())?;
     sqlx::query(
         "INSERT INTO book (id, title, subtitle, description, isbn, publisher, \
             published_year, page_count, cover_path, spine_style, owner_id) \
@@ -602,7 +602,7 @@ pub async fn create(
     .bind(&input.publisher)
     .bind(input.published_year)
     .bind(input.page_count)
-    .bind(&input.cover_path)
+    .bind(&cover_path)
     .bind(&input.spine_style)
     .bind(&user.id)
     .execute(&state.db)
@@ -658,7 +658,7 @@ async fn upsert_one(
     if input.title.trim().is_empty() {
         return Err(AppError::BadRequest("title is required".into()));
     }
-    validate_cover_path(input.cover_path.as_deref())?;
+    let cover_path = own_cover_path(id, input.cover_path.as_deref())?;
     let existing: Option<(Option<String>, String)> =
         sqlx::query_as("SELECT owner_id, updated_at FROM book WHERE id = ?")
             .bind(id)
@@ -708,8 +708,7 @@ async fn upsert_one(
             && current.published_year == input.published_year
             && current.page_count == input.page_count
             // cover_path / spine_style only overwrite when provided (COALESCE).
-            && input
-                .cover_path
+            && cover_path
                 .as_ref()
                 .is_none_or(|c| current.cover_path.as_ref() == Some(c))
             && input
@@ -771,7 +770,7 @@ async fn upsert_one(
         .bind(&input.publisher)
         .bind(input.published_year)
         .bind(input.page_count)
-        .bind(&input.cover_path)
+        .bind(&cover_path)
         .bind(&input.spine_style)
         .bind(id)
         .execute(&mut *tx)
@@ -790,7 +789,7 @@ async fn upsert_one(
         .bind(&input.publisher)
         .bind(input.published_year)
         .bind(input.page_count)
-        .bind(&input.cover_path)
+        .bind(&cover_path)
         .bind(&input.spine_style)
         .bind(&user.id)
         .execute(&mut *tx)
@@ -1106,7 +1105,7 @@ pub async fn update(
             "you have read-only access to this book".into(),
         ));
     }
-    validate_cover_path(input.cover_path.as_deref())?;
+    let cover_path = own_cover_path(&id, input.cover_path.as_deref())?;
     sqlx::query(
         "UPDATE book SET \
             title = COALESCE(?, title), \
@@ -1128,7 +1127,7 @@ pub async fn update(
     .bind(&input.publisher)
     .bind(input.published_year)
     .bind(input.page_count)
-    .bind(&input.cover_path)
+    .bind(&cover_path)
     .bind(&input.spine_style)
     .bind(&id)
     .execute(&state.db)
@@ -1329,46 +1328,66 @@ fn nullable(value: String) -> Option<String> {
     }
 }
 
-/// Reject a client-supplied `cover_path` that could escape the blob store.
+/// The part of a client-supplied `cover_path` worth keeping: this book's own
+/// cover, or nothing.
 ///
 /// Covers are set server-side (upload, or the PDF/EPUB first-page render); a
-/// legitimate client only ever sends `None`. When a value *is* present we accept
-/// only the server's own shape — a single `covers/<name>` segment with no path
-/// separators or `..` — so a crafted `../../vellum.db` can't be stored and then
-/// streamed straight back by [`crate::blobs::get_cover`] as an arbitrary-file
-/// read. See docs/SECURITY_AUDIT.md (H1).
-fn validate_cover_path(cover_path: Option<&str>) -> AppResult<()> {
+/// legitimate client only ever sends `None`, or echoes back what it was given.
+/// Two things are guarded against:
+///
+/// - Anything but a single `covers/<name>` segment is refused, so a crafted
+///   `../../vellum.db` can't be stored and then streamed straight back by
+///   [`crate::blobs::get_cover`] as an arbitrary-file read. See
+///   docs/SECURITY_AUDIT.md (H1).
+/// - Another book's cover (`covers/<their id>.jpg`) is ignored. Stored, it would
+///   show a picture the caller has no access to, and replacing it would delete
+///   the other book's file. Ignored rather than refused, so that a client
+///   copying a book's fields is not suddenly answered 400.
+fn own_cover_path(id: &str, cover_path: Option<&str>) -> AppResult<Option<String>> {
     let Some(p) = cover_path else {
-        return Ok(());
+        return Ok(None);
     };
-    let safe = p.strip_prefix("covers/").is_some_and(|name| {
+    let name = p.strip_prefix("covers/").filter(|name| {
         !name.is_empty()
             && !name.contains('/')
             && !name.contains('\\')
             && !name.contains("..")
             && !name.contains('\0')
     });
-    if safe {
-        Ok(())
-    } else {
-        Err(AppError::BadRequest("invalid cover_path".into()))
-    }
+    let Some(name) = name else {
+        return Err(AppError::BadRequest("invalid cover_path".into()));
+    };
+    let own = name
+        .strip_prefix(id)
+        .and_then(|rest| rest.strip_prefix('.'))
+        .is_some_and(|ext| ["jpg", "png", "gif", "webp"].contains(&ext));
+    Ok(own.then(|| p.to_string()))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::validate_cover_path;
+    use super::own_cover_path;
 
     #[test]
     fn cover_path_validation_blocks_traversal() {
+        let check = |p| own_cover_path("9e1c-uuid", p);
         // Omitted or server-shaped values are fine.
-        assert!(validate_cover_path(None).is_ok());
-        assert!(validate_cover_path(Some("covers/9e1c-uuid.jpg")).is_ok());
+        assert!(check(None).is_ok());
+        assert!(check(Some("covers/9e1c-uuid.jpg")).is_ok());
         // Anything that could escape the covers/ dir is rejected.
-        assert!(validate_cover_path(Some("../vellum.db")).is_err());
-        assert!(validate_cover_path(Some("covers/../../etc/passwd")).is_err());
-        assert!(validate_cover_path(Some("/etc/passwd")).is_err());
-        assert!(validate_cover_path(Some("files/x.pdf")).is_err());
-        assert!(validate_cover_path(Some("covers/")).is_err());
+        assert!(check(Some("../vellum.db")).is_err());
+        assert!(check(Some("covers/../../etc/passwd")).is_err());
+        assert!(check(Some("/etc/passwd")).is_err());
+        assert!(check(Some("files/x.pdf")).is_err());
+        assert!(check(Some("covers/")).is_err());
+    }
+
+    #[test]
+    fn only_a_books_own_cover_is_kept() {
+        let kept = |p| own_cover_path("a1", Some(p)).unwrap();
+        assert_eq!(kept("covers/a1.png").as_deref(), Some("covers/a1.png"));
+        assert_eq!(kept("covers/b2.png"), None);
+        assert_eq!(kept("covers/a1.b2.png"), None);
+        assert_eq!(kept("covers/a12.png"), None);
     }
 }
