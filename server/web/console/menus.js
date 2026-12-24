@@ -1,4 +1,4 @@
-// Drop-down menus, in the header and in the bar along the bottom.
+// Drop-down menus, in the header and in the bars.
 
 // ---- menus (plan 6 #7) ----------------------------------------------------
 //
@@ -113,10 +113,10 @@ export function menuAway(ev){
   if (tools && !path.includes(tools) && !path.includes(menuButton(tools))) closeTools();
 }
 
-// ---- the bottom bar's tools on a narrow screen ----------------------------
+// ---- the bar's tools on a narrow screen -----------------------------------
 //
 // A phone has room for the main control or two; the rest of the bar folds into
-// a panel above it, behind one button. On a wide screen the same elements are
+// a panel below it, behind one button. On a wide screen the same elements are
 // simply in the bar and the button is not shown.
 
 function openTools(){ return document.querySelector('.bar-tools.open'); }

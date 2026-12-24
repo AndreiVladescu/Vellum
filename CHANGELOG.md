@@ -15,7 +15,8 @@ follow [semantic versioning](https://semver.org/).
 
 ### Changed
 
-- **The bar is at the top,** on the main window, a book's page and Insights.
+- **The bar is at the top,** on the main window, a book's page and Insights, and
+  under the header in the web console.
 - A book's page shows its cover alone, without the spine beside it.
 - Covers under *Continue reading* are no longer cropped, with your page along
   the foot.

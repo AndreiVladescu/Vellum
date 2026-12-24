@@ -189,11 +189,12 @@ token. That is a courtesy, not a gate â€” the endpoints answer 403 regardless â€
 and it only ever removes: a tab whose role is unknown is offered everything, as
 before, and a page whose loader is refused falls back to the books.
 
-**The frame is the app's: content first, one bar along the bottom.** The four
+**The frame is the app's: content first, one bar at the top.** The four
 groups are menus in the header (`menus.js`: arrow keys, Escape closes and returns
-focus), so the book table has the full width. The bottom bar holds the current
+focus), so the book table has the full width. The bar under it holds the current
 page's tools: search, filters, saved views and *Add book* on the books, the way
-back and that page's actions elsewhere. A selection adds its own bar above it.
+back and that page's actions elsewhere. A selection brings its own bar along the bottom,
+so ticking a row never moves the rows.
 At 800px and below the groups fold behind one Menu button, the filters behind
 another, and each book becomes a short block instead of a row. The page itself
 never scrolls sideways; a table with too many columns does, in its own box. On a

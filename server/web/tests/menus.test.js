@@ -1,4 +1,4 @@
-// The console's menus: the four in the header and the ones on the bottom bar.
+// The console's menus: the four in the header and the ones on the bars.
 //
 // Everything the console can do is behind one of these, so what matters is that
 // a menu can always be opened, walked and left, by mouse and by keyboard, and

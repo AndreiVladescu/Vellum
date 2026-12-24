@@ -30,7 +30,7 @@ export function pageOpens(){ return openCount; }
 /// router.js), hence `tabindex="-1"` — focusable by script, not a Tab stop.
 ///
 /// [tools] is the markup of the page's main controls, which sit on the bar
-/// along the bottom beside the way back, where the books keep theirs. [fold],
+/// under the header beside the way back, where the books keep theirs. [fold],
 /// when given, names the button they fold behind on a narrow screen: for a
 /// form, which a phone has no room to keep on screen.
 export function openPage(title, subtitle, html, tools = '', fold = ''){
@@ -38,21 +38,21 @@ export function openPage(title, subtitle, html, tools = '', fold = ''){
   closeModal();
   const page = document.getElementById('page');
   page.innerHTML = `
-    <div class="pagehead">
-      <h2 tabindex="-1">${esc(title)}</h2>
-      ${subtitle ? `<p class="muted">${esc(subtitle)}</p>` : ''}
-    </div>
-    <div class="pagebody">${html}</div>
     <div class="toolbar pagebar">
       <a class="tool" href="#/library/books">${icon('back')}Library</a>
       ${tools ? '<span class="sep"></span>' : ''}
       ${tools && fold
         ? `<span class="spacer narrow"></span>
            <button class="tool fold-btn" type="button" data-act="tools"
-                   aria-expanded="false" aria-controls="page-tools">${esc(fold)}${icon('up')}</button>
+                   aria-expanded="false" aria-controls="page-tools">${esc(fold)}${icon('down')}</button>
            <div class="bar-tools" id="page-tools">${tools}</div>`
         : tools}
-    </div>`;
+    </div>
+    <div class="pagehead">
+      <h2 tabindex="-1">${esc(title)}</h2>
+      ${subtitle ? `<p class="muted">${esc(subtitle)}</p>` : ''}
+    </div>
+    <div class="pagebody">${html}</div>`;
   page.classList.remove('hidden');
   document.getElementById('tbl').classList.add('hidden');
   document.getElementById('books-heading').classList.add('hidden');
@@ -62,6 +62,7 @@ export function openPage(title, subtitle, html, tools = '', fold = ''){
   for (const bar of document.querySelectorAll('#topbar .toolbar')) {
     bar.classList.add('hidden');
   }
+  document.getElementById('selbar').classList.add('hidden');
   window.scrollTo(0, 0);
 }
 

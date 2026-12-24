@@ -8,8 +8,9 @@
    No external assets (CSP: same-origin only). */
 
 * { box-sizing: border-box; }
-/* What the header and the bottom bar cover, so nothing scrolls to under them. */
-html { scroll-padding:96px 0 112px; }
+/* What the bars and the table's head cover, so nothing scrolls to under them. */
+html { scroll-padding:calc(var(--thead-top,106px) + 46px) 0 16px; }
+html:has(#selbar:not(.hidden)) { scroll-padding-bottom:62px; }
 body {
   margin:0;
   scrollbar-color: color-mix(in srgb, var(--muted) 45%, transparent) transparent;
@@ -38,10 +39,10 @@ button, select, input, textarea { font:inherit; }
   fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round;
 }
 
-/* ---- shell: header, page, bottom bar ----------------------------------------
-   The page scrolls, and the two bars stick to the window's edges: where you can
-   go along the top, what you can do here along the bottom. Below 800px the
-   header's menus fold into one and the bottom bar's into another. */
+/* ---- shell: header, bar, page -----------------------------------------------
+   The page scrolls, and the two bars stick to the window's top: where you can
+   go, and under it what you can do here. Below 800px the header's menus fold
+   into one and the bar's into another. */
 #app { min-height:100dvh; display:flex; flex-direction:column; font-size:.906rem; line-height:1.45; }
 #main { flex:1; min-width:0; display:flex; flex-direction:column; }
 
@@ -98,11 +99,11 @@ button, select, input, textarea { font:inherit; }
 .btn[disabled] { opacity:.45; cursor:default; }
 a.btn { display:inline-block; text-decoration:none; }
 
-/* ---- the bar along the bottom ---- */
-#topbar, .pagebar { position:sticky; bottom:0; z-index:6; margin-top:auto; }
+/* ---- the bar under the header ---- */
+#topbar, .pagebar { position:sticky; top:var(--bar-top,50px); z-index:6; }
 .toolbar {
   display:flex; align-items:center; gap:4px; min-height:56px; padding:4px 14px 4px 18px;
-  background:var(--paper-2); border-top:1px solid var(--rule);
+  background:var(--paper-2); border-bottom:1px solid var(--rule);
 }
 .toolbar .spacer { flex:1; }
 .toolbar .btn.primary {
@@ -129,7 +130,9 @@ a.btn { display:inline-block; text-decoration:none; }
 
 /* While something is selected, and only then. */
 #selbar {
-  min-height:46px; background:var(--soft); color:var(--soft-ink); border-top-color:var(--accent);
+  position:sticky; bottom:0; z-index:5; margin-top:auto;
+  min-height:46px; background:var(--soft); color:var(--soft-ink);
+  border-top:1px solid var(--accent); border-bottom:0;
 }
 #selbar .tool:hover, #selbar .tool[aria-expanded="true"] { background:color-mix(in srgb, var(--accent) 14%, transparent); }
 #selbar .sep { margin:0 10px; }
@@ -185,7 +188,7 @@ th, td {
   border-bottom:1px solid var(--rule);
 }
 thead th {
-  position:sticky; top:var(--thead-top,104px); background:var(--paper-2); z-index:3;
+  position:sticky; top:var(--thead-top,106px); background:var(--paper-2); z-index:3;
   font-size:.72rem; font-weight:600; color:var(--muted);
   border-bottom:1px solid var(--rule);
 }
@@ -474,9 +477,9 @@ a.ov-tile:hover { border-color:var(--accent); }
 .cover-box:hover .overlay, .cover-box:focus-visible .overlay { opacity:1; }
 
 /* ---- progress, toasts, misc ---- */
-/* Clear of the bottom bar, and of the selection bar when there is one. */
-body { --above-bar:72px; }
-body:has(#selbar:not(.hidden)) { --above-bar:118px; }
+/* Clear of the selection bar when there is one. */
+body { --above-bar:18px; }
+body:has(#selbar:not(.hidden)) { --above-bar:64px; }
 .uprog {
   position:fixed; bottom:var(--above-bar); left:50%; transform:translateX(-50%); z-index:40;
   display:none; align-items:center; gap:10px;
@@ -534,11 +537,11 @@ body:has(#selbar:not(.hidden)) { --above-bar:118px; }
   .toolbar:not(#selbar) .sep { margin:0 3px; }
   .toolbar .tool { padding:0 8px; }
   #selbar { flex-wrap:wrap; }
+  body:has(#selbar:not(.hidden)) { --above-bar:112px; }
 }
 
 /* The books' bar takes a second line before it takes a menu button. */
 @media (min-width:800.02px) and (max-width:1100px) {
-  html { scroll-padding-bottom:160px; }
   #bookbar { flex-wrap:wrap; row-gap:0; }
   #bookbar .search { flex:1; }
   #bookbar .bar-tools { order:1; flex:1 0 100%; padding-bottom:2px; margin-left:-8px; }
@@ -548,9 +551,8 @@ body:has(#selbar:not(.hidden)) { --above-bar:118px; }
 }
 
 @media (max-width:800px) {
-  html { scroll-padding:112px 0 180px; }
-  .toolbar { padding:8px 12px; gap:6px; padding-bottom:max(8px, env(safe-area-inset-bottom)); }
-  #selbar { padding-block:4px; gap:0 2px; }
+  .toolbar { padding:8px 12px; gap:6px; }
+  #selbar { padding-block:4px max(4px, env(safe-area-inset-bottom)); gap:0 2px; }
   #selbar .sep { display:none; }
   #selbar .count { padding:0 6px; }
   /* Two lines rather than three: the red one joins the first. */
@@ -594,13 +596,13 @@ body:has(#selbar:not(.hidden)) { --above-bar:118px; }
   #refresh-btn .ic { display:none; }
   #refresh-btn span { position:static; width:auto; height:auto; margin:0; clip:auto; }
 
-  /* The bar's tools: a panel over the bar, each menu opening in place. */
+  /* The bar's tools: a panel under the bar, each menu opening in place. */
   .fold-btn { display:inline-flex; }
   .spacer.narrow { display:block; }
   .bar-tools {
-    display:none; position:absolute; left:0; right:0; bottom:100%; z-index:8;
+    display:none; position:absolute; left:0; right:0; top:100%; z-index:8;
     max-height:calc(100dvh - 130px); overflow:auto; padding:8px 12px;
-    background:var(--paper-2); border-top:1px solid var(--rule);
+    background:var(--paper-2); border-bottom:1px solid var(--rule); box-shadow:var(--shadow-float);
   }
   #bookbar { position:relative; }
   .bar-tools.open { display:flex; flex-direction:column; align-items:stretch; gap:2px; }
@@ -622,7 +624,7 @@ body:has(#selbar:not(.hidden)) { --above-bar:118px; }
     position:relative; padding:8px 14px 4px 46px; border-bottom:1px solid var(--rule);
   }
   #tbl :is(th, td), #tbl.compact td { display:block; width:auto; height:auto; padding:0; border:0; text-align:left; }
-  #tbl thead { position:sticky; top:var(--thead-top,50px); z-index:3; background:var(--paper); }
+  #tbl thead { position:sticky; top:var(--thead-top,110px); z-index:3; background:var(--paper); }
   #tbl thead tr:not(.empty) { min-height:44px; padding-block:0; }
   #tbl thead tr:not(.empty) .c-check { padding-top:14px; }
   #tbl :is(.c-year, .c-pages, .c-status, .c-cover, .c-acts) { padding:0; }

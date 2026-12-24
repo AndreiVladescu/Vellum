@@ -112,7 +112,7 @@ check('the heading and the line under it are the ones passed in', () => {
   assert.ok(html.includes('Borrow requests'), 'the title');
   assert.ok(html.includes('Approving creates the loan'), 'the subtitle');
   assert.ok(html.includes('<i>rows</i>'), 'the body, unescaped — it is markup');
-  // On the bar along the bottom, drawn with an SVG arrow rather than a '←'.
+  // On the bar under the header, drawn with an SVG arrow rather than a '←'.
   assert.match(html, /<a class="tool" href="#\/library\/books">.*Library<\/a>/, 'and the way back');
 });
 

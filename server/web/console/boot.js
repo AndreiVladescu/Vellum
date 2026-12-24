@@ -51,7 +51,7 @@ export function start(){
     // Arrows, space and Enter belong to the table, not to the bars; and space
     // and Enter not to any focused button or link, where they have to press it
     // rather than also open a book.
-    if (t.closest && t.closest('#nav, #topbar')) return;
+    if (t.closest && t.closest('#nav, #topbar, #selbar')) return;
     if ((tag==='button' || tag==='a') && (e.key===' ' || e.key==='Enter')) return;
     if (!S.view.length) return;
     if (e.key === 'ArrowDown'){ e.preventDefault(); S.cursor = Math.min(S.view.length-1, S.cursor+1); afterCursorMove(); }

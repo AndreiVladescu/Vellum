@@ -99,27 +99,8 @@
   <main id="main">
   <!-- What focus lands on when the books are the page (router.js). -->
   <h1 id="books-heading" class="sr-only" tabindex="-1">Books</h1>
-  <div class="tablewrap">
-    <table id="tbl">
-      <thead id="thead"></thead>
-      <tbody id="rows"></tbody>
-    </table>
-  </div>
-  <div id="loadmore" class="hidden">
-    <button class="btn" onclick="loadMoreBooks()"></button>
-  </div>
-
-  <!-- Where Shares, People, Borrow requests and the rest are read. A page in
-       the same place the table sits, rather than a box floating over it. -->
-  <div id="page" class="hidden"></div>
-
-  <!-- The books' controls, along the bottom of the window. The id is from when
-       they were at the top; pages.js hides them by it. -->
+  <!-- The books' controls, under the header. -->
   <div id="topbar">
-    <!-- Only rendered while rows are selected: these are the controls that
-         used to sit on screen doing nothing most of the time. -->
-    <div class="toolbar hidden" id="selbar" role="group" aria-label="Selected books"></div>
-
     <div class="toolbar" id="bookbar">
       <label class="search">
         <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M10.5 16.5a6 6 0 1 0 0-12 6 6 0 0 0 0 12zM15 15l5 5"/></svg>
@@ -128,7 +109,7 @@
                oninput="setQ(this.value)" autocomplete="off">
       </label>
       <button class="tool fold-btn" type="button" id="tools-toggle" data-act="tools"
-              aria-expanded="false" aria-controls="bar-tools">Filters<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg></button>
+              aria-expanded="false" aria-controls="bar-tools">Filters<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
       <div class="bar-tools" id="bar-tools">
         <!-- Content search (plan 5 #32). Hidden unless this server advertises
              `content_search`: a button that can only 400 is worse than none. -->
@@ -137,18 +118,18 @@
         <span class="sep hidden" id="contentsep"></span>
         <div class="menu-wrap">
           <button class="tool" type="button" id="tagbtn" data-act="menu"
-                  aria-expanded="false" aria-controls="m-tags"><span id="tag-label">Any tag</span><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg></button>
-          <div class="menu up hidden" id="m-tags"><div id="tagfilters"></div></div>
+                  aria-expanded="false" aria-controls="m-tags"><span id="tag-label">Any tag</span><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+          <div class="menu hidden" id="m-tags"><div id="tagfilters"></div></div>
         </div>
         <div class="menu-wrap">
           <button class="tool" type="button" id="missingbtn" data-act="menu"
-                  aria-expanded="false" aria-controls="m-missing"><span id="missing-label">Missing</span><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg></button>
-          <div class="menu up hidden" id="m-missing"><div id="missingfilters"></div></div>
+                  aria-expanded="false" aria-controls="m-missing"><span id="missing-label">Missing</span><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+          <div class="menu hidden" id="m-missing"><div id="missingfilters"></div></div>
         </div>
         <div class="menu-wrap">
           <button class="tool" type="button" data-act="menu"
-                  aria-expanded="false" aria-controls="m-views">Views<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg></button>
-          <div class="menu up hidden" id="m-views">
+                  aria-expanded="false" aria-controls="m-views">Views<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+          <div class="menu hidden" id="m-views">
             <p class="label hidden" id="viewslabel">Saved views</p>
             <div id="views"></div>
             <button type="button" onclick="pick(saveView)">Save this view…</button>
@@ -156,8 +137,8 @@
         </div>
         <div class="menu-wrap">
           <button class="tool" type="button" data-act="menu"
-                  aria-expanded="false" aria-controls="m-library">Table<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg></button>
-          <div class="menu up hidden" id="m-library">
+                  aria-expanded="false" aria-controls="m-library">Table<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+          <div class="menu hidden" id="m-library">
             <button type="button" onclick="pick(openColumns)">Choose columns…</button>
             <div id="density"></div>
             <hr>
@@ -173,6 +154,24 @@
               onclick="openAddBook()"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Add book</button>
     </div>
   </div>
+
+  <div class="tablewrap">
+    <table id="tbl">
+      <thead id="thead"></thead>
+      <tbody id="rows"></tbody>
+    </table>
+  </div>
+  <div id="loadmore" class="hidden">
+    <button class="btn" onclick="loadMoreBooks()"></button>
+  </div>
+
+  <!-- Where Shares, People, Borrow requests and the rest are read. A page in
+       the same place the table sits, rather than a box floating over it. -->
+  <div id="page" class="hidden"></div>
+
+  <!-- Only rendered while rows are selected. Along the bottom, so that ticking
+       a row doesn't push the rows down under the pointer. -->
+  <div class="toolbar hidden" id="selbar" role="group" aria-label="Selected books"></div>
   </main>
 </div>
 

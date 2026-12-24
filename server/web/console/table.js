@@ -235,11 +235,15 @@ export function renderSelectionBar(){
 
 export function clearSelection(){ S.selected.clear(); render(); }
 
-/// Keeps the sticky table head directly under the header, whose height follows
-/// the typeface: measured, or the head floats over it or leaves a gap.
+/// Keeps the books' bar directly under the header, and the sticky table head
+/// directly under that. Both heights follow the typeface, and the bar takes a
+/// second line on a narrower window: measured, or things float or leave a gap.
 export function syncStickyHead(){
-  const bar = document.getElementById('nav');
-  if (!bar) return;
-  document.documentElement.style.setProperty(
-    '--thead-top', bar.getBoundingClientRect().height + 'px');
+  const nav = document.getElementById('nav');
+  const bar = document.getElementById('topbar');
+  if (!nav || !bar) return;
+  const top = nav.getBoundingClientRect().height;
+  const style = document.documentElement.style;
+  style.setProperty('--bar-top', top + 'px');
+  style.setProperty('--thead-top', top + bar.getBoundingClientRect().height + 'px');
 }
