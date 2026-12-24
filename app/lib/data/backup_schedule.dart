@@ -55,6 +55,7 @@ class BackupScheduler {
   final DateTime Function() now;
 
   static const _prefix = 'vellum-backup-';
+  static const _unfinished = '.part';
 
   /// Runs a backup if one is due. Never throws: a failed automatic backup must
   /// not stop the app from starting.
@@ -72,9 +73,14 @@ class BackupScheduler {
     final folder = Directory(folderPath);
     try {
       if (!await folder.exists()) await folder.create(recursive: true);
-      final dest = File(p.join(folder.path, nameFor(now(), encrypted: passphrase != null)));
-      await BackupService(repository).exportTo(dest,
+      // Under another name until it is whole. The app can be closed halfway, and
+      // half an archive counted among the ones to keep pushes out a good one.
+      await _dropUnfinished(folder);
+      final name = nameFor(now(), encrypted: passphrase != null);
+      final part = File(p.join(folder.path, '$name$_unfinished'));
+      await BackupService(repository).exportTo(part,
           passphrase: passphrase, includeAudio: settings.backupIncludeAudio);
+      await part.rename(p.join(folder.path, name));
       // Only after a successful write: a failure must leave the schedule due,
       // or one bad day silently skips a whole interval.
       await settings.setLastBackupAt(now());
@@ -82,6 +88,23 @@ class BackupScheduler {
       return BackupRunResult.written;
     } catch (_) {
       return BackupRunResult.failed;
+    }
+  }
+
+  /// Clears what a run that never finished left behind: the half archive, and
+  /// the plain copy an encrypted one is made from.
+  static Future<void> _dropUnfinished(Directory folder) async {
+    await for (final entry in folder.list()) {
+      final name = p.basename(entry.path);
+      if (entry is File &&
+          name.startsWith(_prefix) &&
+          (name.endsWith(_unfinished) || name.endsWith('$_unfinished.plain'))) {
+        try {
+          await entry.delete();
+        } catch (_) {
+          // Not worth failing the new backup over.
+        }
+      }
     }
   }
 

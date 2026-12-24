@@ -251,6 +251,36 @@ void main() {
       await repo.db.close();
     }, timeout: const Timeout(Duration(minutes: 2)));
 
+    // The app was closed halfway through, twice.
+    test('half archives are cleared, and never push out a good one', () async {
+      final repo = await _repo(dir, 'source.sqlite');
+      final settings = await AppSettingsStore.load();
+      final folder = Directory(p.join(dir.path, 'backups'))..createSync();
+      File touch(String name) =>
+          File(p.join(folder.path, name))..writeAsStringSync('x');
+      final good = touch('vellum-backup-20260101-000000.zip');
+      final half = touch('vellum-backup-20260102-000000.zip.part');
+      final halfPlain = touch('vellum-backup-20260103-000000.vbk.part.plain');
+      final theirs = touch('holiday.zip.part');
+      await settings.setBackupFrequency('daily');
+      await settings.setBackupFolder(folder.path);
+      await settings.setBackupKeep(2);
+
+      final scheduler = BackupScheduler(
+        repository: repo,
+        settings: settings,
+        now: () => DateTime(2026, 7, 26, 9),
+      );
+      expect(await scheduler.runIfDue(), BackupRunResult.written);
+
+      expect(good.existsSync(), isTrue);
+      expect(half.existsSync() || halfPlain.existsSync(), isFalse);
+      expect(theirs.existsSync(), isTrue, reason: 'not ours to touch');
+      expect(File(p.join(folder.path, 'vellum-backup-20260726-090000.zip'))
+          .lengthSync(), greaterThan(1));
+      await repo.db.close();
+    });
+
     test('does nothing without a folder or when switched off', () async {
       final repo = await _repo(dir, 'source.sqlite');
       final settings = await AppSettingsStore.load();
