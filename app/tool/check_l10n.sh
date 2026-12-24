@@ -275,6 +275,7 @@ MIGRATED=(
   lib/stats/year_review.dart
   lib/stats/year_review_page.dart
   lib/stats/reading_goals.dart
+  lib/stats/reading_sitting.dart
   lib/stats/session_recorder.dart
   lib/stats/stats_queries.dart
   lib/widgets/adaptive.dart

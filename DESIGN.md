@@ -780,10 +780,14 @@ nothing about it is ever edited, and re-pushing one is the same fact arriving
 twice rather than a duplicate row. Each carries the `device_id` it happened on,
 so "where do I actually read" stays answerable.
 
-Two details do the work. **Coalescing:** reopening a book within two minutes
+Three details do the work. **Coalescing:** reopening a book within two minutes
 extends the previous session instead of starting a new one, so a phone call
 doesn't turn one evening into six sessions and make every average measure
-interruptions. **Local-only, permanently:** this is behavioural data, it has no
+interruptions. **Only time spent reading:** a sitting ends when the app leaves the
+screen and begins again on return, and counts no more than ten minutes past the
+last page turned or scrolled, so a book left open overnight is not nine hours
+read. Listening is exempt: audio plays on with the screen off.
+**Local-only, permanently:** this is behavioural data, it has no
 sync channel and should never get one, it rides backups because those snapshot the
 database file, and *Clear reading history* really deletes it.
 

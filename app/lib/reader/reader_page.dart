@@ -12,6 +12,7 @@ import 'package:wakelock_plus/wakelock_plus.dart';
 import '../data/database.dart';
 import 'reader_system_ui.dart';
 import '../data/library_repository.dart';
+import '../stats/reading_sitting.dart';
 import '../stats/stats_queries.dart';
 import '../shortcuts.dart';
 import 'ai/ai_settings.dart';
@@ -124,8 +125,8 @@ class _ReaderPageState extends State<ReaderPage>
 
   /// Records this sitting (plan 5 #19). Opened on the first page report rather
   /// than in initState, so the session's start page is a real page number.
-  late final SessionRecorder _session =
-      SessionRecorder(widget.repository.db);
+  late final ReadingSitting _sitting =
+      ReadingSitting(widget.repository.db, widget.book.id);
 
   /// The selected passages, resolved *while the selection is live*.
   ///
@@ -323,6 +324,8 @@ class _ReaderPageState extends State<ReaderPage>
     _readAloud.init();
     _watchForASlowOpen();
     _loadPace();
+    // Every move of the page, by hand or by itself, is reading.
+    _controller.addListener(_sitting.active);
     _annotationsSub =
         _annotations.watchForBook(widget.book.id).listen((annotations) {
       _highlights.update(annotations);
@@ -397,9 +400,10 @@ class _ReaderPageState extends State<ReaderPage>
     _volumeKeys.dispose();
     _readAloud.removeListener(_onSpeechChanged);
     _readAloud.dispose();
-    // Closing the session is fire-and-forget: the widget is going away, and a
+    _controller.removeListener(_sitting.active);
+    // Closing the sitting is fire-and-forget: the widget is going away, and a
     // dropped write costs one session row, not correctness.
-    _session.end(page: _page);
+    _sitting.close(page: _page);
     _annotationsSub?.cancel();
     _highlights.dispose();
     _searcher?.removeListener(_onSearchChanged);
@@ -516,9 +520,9 @@ class _ReaderPageState extends State<ReaderPage>
       _pageCount = _controller.pageCount;
     });
     if (_peek.counts(page, settling: _framing)) _savePlace(page);
-    _session.begin(widget.book.id, page: page).then((_) {
-      _session.touch(page: page);
-    });
+    _sitting
+      ..open(page: page)
+      ..active(page: page);
     _refreshBookmark(page);
   }
 
@@ -2472,6 +2476,7 @@ class _PdfSpeech implements TtsSource {
   void onSpeaking(int section, int index, TtsChunk chunk) {
     final state = _state;
     if (!state.mounted || !state._controller.isReady) return;
+    state._sitting.active();
     // Only when the voice has moved on to another page: the sentence itself is
     // not located on the page, so within one the view is left alone.
     if (state._page != section + 1) {

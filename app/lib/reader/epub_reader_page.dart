@@ -14,6 +14,7 @@ import '../data/database.dart';
 import 'reader_system_ui.dart';
 import '../data/library_repository.dart';
 import '../shortcuts.dart';
+import '../stats/reading_sitting.dart';
 import 'ai/ai_settings.dart';
 import 'ai/ask_ai_sheet.dart';
 import 'auto_scroll.dart';
@@ -164,8 +165,8 @@ class _EpubReaderPageState extends State<EpubReaderPage>
   /// Records this sitting (plan 5 #19). Pages are chapters here, which is the
   /// honest unit for an EPUB — the stats say "pages" because that is what the
   /// reader turns.
-  late final SessionRecorder _session =
-      SessionRecorder(widget.repository.db);
+  late final ReadingSitting _sitting =
+      ReadingSitting(widget.repository.db, widget.book.id);
 
   /// Appearance settings (plan 5 #23). Loaded here rather than passed in, so a
   /// reader opened from anywhere gets them without every call site threading
@@ -441,7 +442,7 @@ class _EpubReaderPageState extends State<EpubReaderPage>
       settings.addListener(_onSettingsChanged);
       _volumeKeys.sync(settings.volumeKeysTurnPages);
     });
-    _session.begin(widget.book.id, page: (widget.book.lastReadPage ?? 1));
+    _sitting.open(page: widget.book.lastReadPage ?? 1);
   }
 
   void _onSettingsChanged() {
@@ -594,7 +595,7 @@ class _EpubReaderPageState extends State<EpubReaderPage>
     _settings?.removeListener(_onSettingsChanged);
     _searchController.dispose();
     _searchFocus.dispose();
-    _session.end(page: _chapter + 1);
+    _sitting.close(page: _chapter + 1);
     _scroll.dispose();
     super.dispose();
   }
@@ -1077,6 +1078,7 @@ class _EpubReaderPageState extends State<EpubReaderPage>
   /// the place.
   void _followSpeech(int chapter, TtsChunk chunk, int textLength) {
     if (!mounted) return;
+    _sitting.active();
     if (chapter != _chapter) _goTo(chapter, _count);
     final fraction = textLength <= 0 ? 0.0 : chunk.start / textLength;
     if (_paged) {
@@ -1144,6 +1146,7 @@ class _EpubReaderPageState extends State<EpubReaderPage>
   // Persist the in-chapter scroll position, debounced so a flick isn't a write
   // storm. The chapter itself is saved eagerly on navigation in [_goTo].
   void _onScroll() {
+    _sitting.active();
     if (!_paged) _savePositionSoon();
   }
 
@@ -1274,6 +1277,7 @@ class _EpubReaderPageState extends State<EpubReaderPage>
     // A page turned by hand gives the next timed turn a fresh interval.
     if (_autoPageTimer?.isActive ?? false) _scheduleAutoPage();
     setState(() => _anchor = AtContentFraction(pages.contentFractionOf(page)));
+    _sitting.active();
     _savePositionSoon();
   }
 
@@ -1291,7 +1295,7 @@ class _EpubReaderPageState extends State<EpubReaderPage>
         _notReadySince = DateTime.now();
       }
     });
-    _session.touch(page: _chapter + 1);
+    _sitting.active(page: _chapter + 1);
     _refreshBookmark();
     if (_scroll.hasClients) _scroll.jumpTo(0);
     // Save immediately — a new chapter is worth more than a debounce.

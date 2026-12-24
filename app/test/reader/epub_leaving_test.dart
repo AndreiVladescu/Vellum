@@ -1,5 +1,6 @@
-// The EPUB reader keeps your place however you leave it: right after a scroll,
-// and in the middle of an auto-scrolled chapter. The real page, over a small
+// What the EPUB reader writes as you leave it: your place, right after a scroll
+// or in the middle of an auto-scrolled chapter, and the end of the sitting. The
+// real page, over a small
 // book (a chapter short enough that HtmlWidget builds it in place).
 import 'dart:io';
 
@@ -106,5 +107,35 @@ void main() {
     await open(tester);
     await leave(tester);
     expect(await saved(tester), 0);
+  });
+
+  testWidgets('the sitting ends with the app off the screen', (tester) async {
+    Future<int> sittingsOpen() async {
+      await settle(tester, 5);
+      late List<ReadingSession> all;
+      await tester.runAsync(() async =>
+          all = await repo.db.select(repo.db.readingSessions).get());
+      return all.where((s) => s.open).length;
+    }
+
+    void goes(List<AppLifecycleState> states) =>
+        states.forEach(tester.binding.handleAppLifecycleStateChanged);
+
+    await open(tester);
+    expect(await sittingsOpen(), 1);
+    goes([
+      AppLifecycleState.inactive,
+      AppLifecycleState.hidden,
+      AppLifecycleState.paused,
+    ]);
+    expect(await sittingsOpen(), 0);
+    goes([
+      AppLifecycleState.hidden,
+      AppLifecycleState.inactive,
+      AppLifecycleState.resumed,
+    ]);
+    expect(await sittingsOpen(), 1);
+    await leave(tester);
+    expect(await sittingsOpen(), 0);
   });
 }
