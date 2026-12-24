@@ -245,10 +245,10 @@ async fn user_from_basic(
     }
     // Fast path: skip Argon2 when this exact password was verified recently.
     // Otherwise run the full verify and, on success, prime the cache.
-    let ok = state.basic_cache.hit(&key, password) || {
+    let ok = state.basic_cache.hit(&key, password, &password_hash) || {
         let verified = verify_password(password, &password_hash);
         if verified {
-            state.basic_cache.store(&key, password);
+            state.basic_cache.store(&key, password, &password_hash);
         }
         verified
     };
@@ -279,7 +279,7 @@ async fn user_from_basic(
 }
 
 /// How long a successful Basic-auth verification is trusted before Argon2 runs
-/// again. Short enough that a (future) password change self-heals quickly.
+/// again. A changed password doesn't wait for it: see [`cache_fingerprint`].
 const BASIC_CACHE_TTL: std::time::Duration = std::time::Duration::from_secs(300);
 
 /// A random secret generated once per process, used to key the Basic-auth
@@ -292,13 +292,18 @@ static CACHE_KEY: std::sync::LazyLock<[u8; 32]> = std::sync::LazyLock::new(|| {
     key
 });
 
-/// A keyed fingerprint of `password` under [`CACHE_KEY`] — `sha256(key‖password)`.
+/// A keyed fingerprint of `password` under [`CACHE_KEY`], and of the stored hash
+/// it was verified against — `sha256(key‖hash‖password)`. The hash is what makes
+/// an entry stop counting the moment the password is changed or reset, without
+/// the code that changes it having to know about this cache.
+///
 /// Used only to recognise the *same* password within the process (not as a MAC),
 /// so length-extension is irrelevant; the point is that without the secret key
 /// the value is not precomputable, i.e. useless for offline cracking.
-fn cache_fingerprint(password: &str) -> String {
+fn cache_fingerprint(password: &str, stored_hash: &str) -> String {
     let mut hasher = Sha256::new();
     hasher.update(*CACHE_KEY);
+    hasher.update(stored_hash.as_bytes());
     hasher.update(password.as_bytes());
     hex::encode(hasher.finalize())
 }
@@ -315,13 +320,16 @@ pub struct BasicAuthCache {
 }
 
 impl BasicAuthCache {
-    /// True when `email` was verified within the TTL with this exact password.
+    /// True when `email` was verified within the TTL with this exact password
+    /// against the hash that is stored now.
     /// Drops the entry lazily when it has expired, so the map can't outgrow the
     /// user count.
-    fn hit(&self, email: &str, password: &str) -> bool {
+    fn hit(&self, email: &str, password: &str, stored_hash: &str) -> bool {
         let mut map = self.inner.lock().unwrap();
         match map.get(email) {
-            Some((fp, at)) if at.elapsed() < BASIC_CACHE_TTL => *fp == cache_fingerprint(password),
+            Some((fp, at)) if at.elapsed() < BASIC_CACHE_TTL => {
+                *fp == cache_fingerprint(password, stored_hash)
+            }
             Some(_) => {
                 map.remove(email);
                 false
@@ -330,10 +338,13 @@ impl BasicAuthCache {
         }
     }
 
-    fn store(&self, email: &str, password: &str) {
+    fn store(&self, email: &str, password: &str, stored_hash: &str) {
         self.inner.lock().unwrap().insert(
             email.to_string(),
-            (cache_fingerprint(password), std::time::Instant::now()),
+            (
+                cache_fingerprint(password, stored_hash),
+                std::time::Instant::now(),
+            ),
         );
     }
 

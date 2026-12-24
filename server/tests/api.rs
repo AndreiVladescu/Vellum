@@ -4893,6 +4893,41 @@ async fn basic_auth_cache_repeats_and_stays_password_specific() {
 }
 
 #[tokio::test]
+async fn a_reset_ends_the_old_password_for_basic_auth_too() {
+    // The cache used to keep accepting it for five more minutes: the reader app
+    // of whoever the password was changed against stayed in.
+    use base64::Engine;
+    let (app, db) = test_app_with_db().await;
+    register_master(&app).await; // master@lib.test / masterpass1
+    let opds = async |password: &str| {
+        let cred =
+            base64::engine::general_purpose::STANDARD.encode(format!("master@lib.test:{password}"));
+        let request = Request::builder()
+            .uri("/opds")
+            .header("authorization", format!("Basic {cred}"))
+            .body(Body::empty())
+            .unwrap();
+        app.clone().oneshot(request).await.unwrap().status()
+    };
+    assert_eq!(opds("masterpass1").await, StatusCode::OK, "and now cached");
+
+    let user = master_id(&db).await;
+    seed_reset_token(&db, &user, "tok", "datetime('now', '+1 hour')").await;
+    let (status, body) = call(
+        &app,
+        "POST",
+        "/api/auth/reset",
+        None,
+        Some(json!({ "token": "tok", "password": "brand-new-pass" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+
+    assert_eq!(opds("masterpass1").await, StatusCode::UNAUTHORIZED);
+    assert_eq!(opds("brand-new-pass").await, StatusCode::OK);
+}
+
+#[tokio::test]
 async fn opds_feed_needs_basic_auth_and_lists_books() {
     use base64::Engine;
 
