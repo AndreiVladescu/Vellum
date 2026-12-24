@@ -64,6 +64,27 @@ follow [semantic versioning](https://semver.org/).
   file's internal title is not drawn as the first line of a chapter.
 - Dragging an audiobook's slider back after the end no longer starts the sound
   while the player shows it as stopped.
+- **Removing a person from the server keeps their books.** Their books, tags,
+  shared shelves and rooms become yours; they used to be deleted.
+- **Server backups include photos of copies and profile photos**, and the
+  deployment guide says how to restore one.
+- **Sharing a tag shares only what is yours to share.** It could pass on
+  somebody else's books, with the right to edit them.
+- A book can no longer be pointed at another book's cover, and nobody can
+  change the caption of someone else's copy photo.
+- Newly shared books, and audio added to a book, reach your other devices at the
+  next sync instead of the next sign-in.
+- Marking a book returned in the console keeps its due date, contact and notes.
+- Console imports: more than 1,000 rows are all checked for duplicates, folders
+  can be imported over plain http, and Goodreads ISBNs are read correctly.
+- Reading apps on the catalogue (OPDS) can page through searches and open
+  authors and genres with a slash in the name.
+- The server reads the text of EPUBs with escaped file names or character codes,
+  so search and reading in the browser no longer miss chapters.
+- After a password reset the old password stops working everywhere at once, and
+  invitations and resets need eight characters, as signing up does.
+- Sending a book with a long title in, say, Japanese works, pressing *Load more*
+  twice lists books once, and approving a request twice lends one copy.
 
 ---
 

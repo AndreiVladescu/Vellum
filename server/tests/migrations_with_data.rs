@@ -637,3 +637,37 @@ async fn existing_tag_entries_are_stamped_with_the_upgrade() {
     assert_eq!(book, "2026-01-01 00:00:00", "the book's own clock stays");
     let _ = std::fs::remove_file(&path);
 }
+
+/// 0047 queues the EPUBs already indexed, whose text was read incompletely.
+#[tokio::test]
+async fn existing_epub_text_is_queued_again_and_pdf_text_is_not() {
+    let path = std::env::temp_dir().join(format!("vellum_popmig_{}.db", uuid::Uuid::new_v4()));
+    let path = path.to_str().unwrap().to_string();
+    {
+        let pool = migrate_partially(&path, 46).await;
+        for sql in [
+            "INSERT INTO book (id, title) VALUES ('b1', 'Dune')",
+            "INSERT INTO book_file (id, book_id, format, path, size_bytes, sha256) VALUES \
+             ('f1', 'b1', 'epub', 'f1.epub', 10, 'abc'), ('f2', 'b1', 'pdf', 'f2.pdf', 10, 'def')",
+            "INSERT INTO book_text (file_id, book_id, status) VALUES \
+             ('f1', 'b1', 'ok'), ('f2', 'b1', 'ok')",
+        ] {
+            sqlx::query(sql).execute(&pool).await.unwrap();
+        }
+        pool.close().await;
+    }
+
+    let db = connect_db(&path)
+        .await
+        .expect("a database with indexed text must migrate");
+    let statuses: Vec<(String, String)> =
+        sqlx::query_as("SELECT file_id, status FROM book_text ORDER BY file_id")
+            .fetch_all(&db)
+            .await
+            .unwrap();
+    assert_eq!(
+        statuses,
+        [("f1".into(), "pending".into()), ("f2".into(), "ok".into())]
+    );
+    let _ = std::fs::remove_file(&path);
+}
