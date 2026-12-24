@@ -37,8 +37,12 @@ class ChapterMarkup {
     // a marker rather than only listed in the panel. Night mode: the book's own
     // colours come out first, or a heading that asked for near-black stays
     // near-black on a near-black page.
+    //
+    // The title goes because `HtmlWidget` draws the whole document, head
+    // included, and a book's `<title>` came out as a first line of the page.
+    final source = chapter.html.replaceAll(htmlTitle, '');
     final html = withHighlights(
-      darkPage ? withoutBookColours(chapter.html) : chapter.html,
+      darkPage ? withoutBookColours(source) : source,
       annotations,
       index,
       ink: ink,

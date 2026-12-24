@@ -123,6 +123,16 @@ void main() {
       expect(stripHtml(html), 'Text');
     });
 
+    test('the document title is not text of the page', () {
+      expect(
+        stripHtml('<html><head><title>Chapter One</title></head>'
+            '<body><p>Text</p></body></html>'),
+        'Text',
+      );
+      expect(stripHtml('<head><title/></head><p>Text</p>'), 'Text',
+          reason: 'an empty one does not swallow the chapter');
+    });
+
     test('entities are decoded and whitespace collapsed', () {
       expect(stripHtml('<p>a&nbsp;&amp;&nbsp;b\n\n   c</p>'), 'a & b c');
     });

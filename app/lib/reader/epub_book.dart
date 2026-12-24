@@ -37,7 +37,16 @@ class EpubChapter {
   String get plainText => stripHtml(html);
 }
 
-/// Strips tags, drops `<script>`/`<style>` bodies, decodes entities
+/// A document's `<title>`, open and close, or the empty `<title/>`. The words
+/// are the document's name, not part of its page: they are neither shown nor
+/// counted as text.
+final htmlTitle = RegExp(
+  r'<title\b[^>]*/>|<title\b[^>]*>.*?</title\s*>',
+  caseSensitive: false,
+  dotAll: true,
+);
+
+/// Strips tags, drops `<script>`/`<style>` bodies and the `<title>`, decodes entities
 /// ([decodeHtmlEntities]) and collapses whitespace.
 ///
 /// Deliberately small and self-contained rather than a parse: it must produce
@@ -48,7 +57,7 @@ String stripHtml(String html) {
     RegExp(r'<(script|style)[^>]*>.*?</\1>',
         caseSensitive: false, dotAll: true),
     ' ',
-  );
+  ).replaceAll(htmlTitle, ' ');
   // Block-level ends become spaces so words don't run together.
   final spaced = withoutScripts
       .replaceAll(RegExp(r'<br\s*/?>', caseSensitive: false), ' ')

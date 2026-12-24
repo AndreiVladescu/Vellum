@@ -20,6 +20,7 @@ library;
 import 'package:material_ui/material_ui.dart';
 
 import '../../data/database.dart';
+import '../epub_book.dart' show htmlTitle;
 import '../html_entities.dart';
 import 'annotation_locator.dart';
 import 'highlight_palette.dart';
@@ -225,6 +226,10 @@ HtmlTextMap mapHtmlText(String html) {
   final blocks = <int, int>{
     for (final m in _blockSpace.allMatches(html)) m.start: m.end,
   };
+  // And every `<title>`, which contributes a gap and none of its words.
+  final titles = <int, int>{
+    for (final m in htmlTitle.allMatches(html)) m.start: m.end,
+  };
   final blockStarts = blocks.keys.toList()..sort();
 
   void emit(String ch, int from, int to, {bool canWrap = true}) {
@@ -264,6 +269,12 @@ HtmlTextMap mapHtmlText(String html) {
       if (block != null) {
         space(i, block, markup: true);
         i = block;
+        continue;
+      }
+      final title = titles[i];
+      if (title != null) {
+        space(i, title, markup: true);
+        i = title;
         continue;
       }
       final close = html.indexOf('>', i);

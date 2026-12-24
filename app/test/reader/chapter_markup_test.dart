@@ -1,6 +1,6 @@
-import 'dart:ui' show Color;
-
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_widget_from_html_core/flutter_widget_from_html_core.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:vellum/data/database.dart';
 import 'package:vellum/reader/annotations/annotation_locator.dart';
 import 'package:vellum/reader/annotations/epub_highlight_html.dart';
@@ -61,5 +61,27 @@ void main() {
     final light = show(markup, dark: false);
     expect(light, contains('color: #222'),
         reason: 'the book keeps its colours on a light page');
+  });
+
+  testWidgets('the document title is not drawn above the chapter',
+      (tester) async {
+    for (final title in ['<title>Loomings</title>', '<title/>']) {
+      final html = ChapterMarkup().of(
+        EpubChapter(
+            title: 'One',
+            html: '<html><head>$title</head>'
+                '<body><p>Call me Ishmael.</p></body></html>'),
+        index: 0,
+        darkPage: false,
+        ink: ink,
+        annotations: const [],
+      );
+      await tester.pumpWidget(MaterialApp(home: HtmlWidget(html)));
+      final drawn = [
+        for (final text in tester.widgetList<RichText>(find.byType(RichText)))
+          text.text.toPlainText(),
+      ];
+      expect(drawn, ['Call me Ishmael.'], reason: title);
+    }
   });
 }
