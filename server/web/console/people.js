@@ -138,12 +138,13 @@ export async function renamePerson(id, currentName){
 
 // Removing an account is the one action here that destroys something, so it
 // says exactly what goes: the cascade takes their highlights, sittings, notes
-// and shares, and leaves the books.
+// and shares, and what they gave the library is handed to whoever removes them.
 export async function removePerson(id, email){
   if (!await ask({
     title: 'Remove ' + email + '?',
-    body: 'Their highlights, notes, reading history and shares go with them. '
-      + 'Books they added stay in the library.',
+    body: 'Their highlights, notes, reading history, personal shelves and shares '
+      + 'go with them. Books, tags, shared shelves and rooms they added stay in '
+      + 'the library and become yours.',
     confirmLabel: 'Remove',
     danger: true,
   })) return;

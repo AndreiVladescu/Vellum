@@ -1039,6 +1039,205 @@ async fn removing_an_account_takes_its_personal_data_but_leaves_the_books() {
 }
 
 #[tokio::test]
+async fn removing_a_person_hands_what_they_added_to_the_owner() {
+    let (app, db) = test_app_with_db().await;
+    let master = register(&app, "master@lib.test").await;
+    let ana = add_member(&app, &master, "ana@lib.test").await;
+    let ben = add_member(&app, &master, "ben@lib.test").await;
+    let id_of = async |token: &str| {
+        let (_, me) = call(&app, "GET", "/api/auth/me", Some(token), None).await;
+        me["id"].as_str().unwrap().to_string()
+    };
+    let (master_id, ana_id) = (id_of(&master).await, id_of(&ana).await);
+    let ok = async |method: &str, uri: &str, token: &str, body: Value| {
+        let (status, body) = call(&app, method, uri, Some(token), Some(body)).await;
+        assert_eq!(status, StatusCode::OK, "{method} {uri}: {body}");
+        body
+    };
+
+    // What Ana gives the library: a book with a copy that is out on loan, a
+    // tag, a shelf everyone sees and a room.
+    let book = create_book(&app, &ana, "Added by Ana").await;
+    ok("PUT", "/api/copies/c1", &ana, json!({ "book_id": book })).await;
+    ok("PUT", "/api/copies/c2", &ana, json!({ "book_id": book })).await;
+    ok(
+        "PUT",
+        "/api/loans/l1",
+        &ana,
+        json!({ "copy_id": "c1", "borrower": "Bob", "loaned_at": "2026-01-01 10:00:00" }),
+    )
+    .await;
+    let group = ok("POST", "/api/groups", &ana, json!({ "name": "Travel" })).await;
+    let group = group["id"].as_str().unwrap().to_string();
+    ok(
+        "POST",
+        &format!("/api/groups/{group}/books"),
+        &ana,
+        json!({ "book_id": book }),
+    )
+    .await;
+    ok(
+        "PUT",
+        "/api/shelves/open",
+        &ana,
+        json!({ "name": "Maps", "book_ids": [book] }),
+    )
+    .await;
+    ok(
+        "PUT",
+        "/api/layouts/room",
+        &ana,
+        json!({ "name": "Study", "base_revision": 0, "doc": { "placements": [] } }),
+    )
+    .await;
+    // What is hers: a shelf she keeps to herself, a share, a highlight, a photo.
+    ok(
+        "PUT",
+        "/api/shelves/mine",
+        &ana,
+        json!({ "name": "To reread", "personal": true }),
+    )
+    .await;
+    ok(
+        "POST",
+        "/api/shares",
+        &ana,
+        json!({ "scope": "all", "grantee_email": "ben@lib.test" }),
+    )
+    .await;
+    ok(
+        "PUT",
+        "/api/annotations/a1",
+        &ana,
+        json!({ "book_id": book, "kind": "highlight" }),
+    )
+    .await;
+    // Ben is waiting for an answer about the book.
+    let request = ok(
+        "POST",
+        "/api/borrow-requests",
+        &ben,
+        json!({ "book_id": book }),
+    )
+    .await;
+
+    sqlx::query("UPDATE book SET updated_at = '2026-01-01 00:00:00'")
+        .execute(&db)
+        .await
+        .unwrap();
+    let (status, body) = call(
+        &app,
+        "DELETE",
+        &format!("/api/users/{ana_id}"),
+        Some(&master),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+
+    let get = async |uri: &str, token: &str| call(&app, "GET", uri, Some(token), None).await;
+    let (status, kept) = get(&format!("/api/books/{book}"), &master).await;
+    assert_eq!(status, StatusCode::OK, "{kept}");
+    assert_eq!(kept["owner_id"], json!(master_id));
+    assert_eq!(
+        kept["updated_at"], "2026-01-01 00:00:00",
+        "the sync clock is not touched"
+    );
+    let (_, loans) = get("/api/loans", &master).await;
+    assert_eq!(loans[0]["borrower"], "Bob", "{loans}");
+    let (_, groups) = get("/api/groups", &master).await;
+    assert_eq!(groups[0]["owner_id"], json!(master_id), "{groups}");
+    assert_eq!(groups[0]["book_count"], 1);
+    let (_, shelves) = get("/api/shelves", &master).await;
+    assert_eq!(shelves.as_array().unwrap().len(), 1, "{shelves}");
+    assert_eq!(shelves[0]["name"], "Maps");
+    assert_eq!(shelves[0]["owner_id"], json!(master_id));
+    assert_eq!(shelves[0]["book_ids"], json!([book]));
+    let (_, rooms) = get("/api/layouts", &master).await;
+    assert_eq!(rooms[0]["mine"], true, "{rooms}");
+
+    // The personal shelf goes, and devices that held it are told.
+    let (_, gone) = get("/api/deletions?kind=shelf", &master).await;
+    assert!(gone.to_string().contains("mine"), "{gone}");
+    assert!(!gone.to_string().contains("open"), "{gone}");
+    let left: i64 = sqlx::query_scalar(
+        "SELECT (SELECT COUNT(*) FROM annotation) + (SELECT COUNT(*) FROM share)",
+    )
+    .fetch_one(&db)
+    .await
+    .unwrap();
+    assert_eq!(left, 0, "highlights and shares go with the account");
+    let (status, _) = get(&format!("/api/books/{book}"), &ben).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "her share went with her");
+
+    // Ben's request is the new owner's to answer.
+    let uri = format!(
+        "/api/borrow-requests/{}/decide",
+        request["id"].as_str().unwrap()
+    );
+    let answered = ok("POST", &uri, &master, json!({ "status": "approved" })).await;
+    assert_eq!(answered["status"], "approved");
+}
+
+#[tokio::test]
+async fn a_handed_over_tag_does_not_start_passing_on_other_peoples_books() {
+    // Ana's tag holds Cara's book, which Ana could only see. An owner shares
+    // that tag with Ben. While it is Ana's it gives him nothing of Cara's;
+    // becoming an owner's tag must not change that by itself.
+    let (app, _db) = test_app_with_db().await;
+    let master = register(&app, "master@lib.test").await;
+    let ana = add_member(&app, &master, "ana@lib.test").await;
+    let ben = add_member(&app, &master, "ben@lib.test").await;
+    let cara = add_member(&app, &master, "cara@lib.test").await;
+    let hers = create_book(&app, &ana, "Ana's").await;
+    let caras = create_book(&app, &cara, "Cara's").await;
+    let ok = async |uri: &str, token: &str, body: Value| {
+        let (status, body) = call(&app, "POST", uri, Some(token), Some(body)).await;
+        assert_eq!(status, StatusCode::OK, "{uri}: {body}");
+        body
+    };
+    ok(
+        "/api/shares",
+        &cara,
+        json!({ "scope": "all", "grantee_email": "ana@lib.test" }),
+    )
+    .await;
+    let group = ok("/api/groups", &ana, json!({ "name": "Both" })).await;
+    let group = group["id"].as_str().unwrap().to_string();
+    for id in [&hers, &caras] {
+        ok(
+            &format!("/api/groups/{group}/books"),
+            &ana,
+            json!({ "book_id": id }),
+        )
+        .await;
+    }
+    ok(
+        "/api/shares",
+        &master,
+        json!({ "scope": "group", "scope_id": group, "grantee_email": "ben@lib.test" }),
+    )
+    .await;
+
+    let (_, me) = call(&app, "GET", "/api/auth/me", Some(&ana), None).await;
+    let uri = format!("/api/users/{}", me["id"].as_str().unwrap());
+    let (status, _) = call(&app, "DELETE", &uri, Some(&master), None).await;
+    assert_eq!(status, StatusCode::OK);
+
+    let (status, _) = call(&app, "GET", &format!("/api/books/{hers}"), Some(&ben), None).await;
+    assert_eq!(status, StatusCode::OK, "still shared through the tag");
+    let (status, _) = call(
+        &app,
+        "GET",
+        &format!("/api/books/{caras}"),
+        Some(&ben),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
 async fn you_cannot_remove_your_own_account() {
     let app = test_app().await;
     let master = register(&app, "master@lib.test").await;

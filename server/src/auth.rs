@@ -726,11 +726,14 @@ pub async fn set_user_role(
 
 /// Master-only: remove an account.
 ///
-/// Everything that account owns goes with it — `app_user`'s `ON DELETE CASCADE`
-/// reaches its sessions, shares, invites, annotations, sittings, notes and
-/// reading positions. The *books* stay: they belong to the library, and
-/// `book.owner_id` is nullable precisely so removing a person does not delete
-/// what they catalogued.
+/// `app_user`'s `ON DELETE CASCADE` reaches everything the account owns, and
+/// not all of that is personal. What belongs to the *library* is handed to the
+/// owner doing the removing first ([`hand_over`]): books with their files,
+/// copies and loans, tags, shared shelves, published rooms, and other people's
+/// borrow requests for those books. What is the person's own goes with the
+/// account: sessions, app passwords, two-factor, highlights, notes, sittings,
+/// positions, ratings, notifications, personal shelves, and the shares, links
+/// and invitations they made or were given.
 pub async fn delete_user(
     State(state): State<AppState>,
     caller: AuthUser,
@@ -752,10 +755,23 @@ pub async fn delete_user(
             .await?;
     let target = target.ok_or_else(|| AppError::NotFound("no such user".into()))?;
 
-    sqlx::query("DELETE FROM app_user WHERE id = ?")
-        .bind(&id)
-        .execute(&state.db)
-        .await?;
+    let mut tx = crate::write_tx(&state.db).await?;
+    let gone_shelves = hand_over(&mut tx, &target, &caller.id).await?;
+    let avatar: Option<String> =
+        sqlx::query_scalar("DELETE FROM app_user WHERE id = ? RETURNING avatar_path")
+            .bind(&id)
+            .fetch_optional(&mut *tx)
+            .await?
+            .flatten();
+    tx.commit().await?;
+
+    // After the commit, and best-effort like every other blob: a failed unlink
+    // leaks a file, it must not bring the account back.
+    if let Some(rel) = avatar
+        && let Ok(path) = crate::blobs::blob_file_path(&state, &rel)
+    {
+        let _ = tokio::fs::remove_file(path).await;
+    }
     crate::audit::record(
         &state,
         Some(&caller),
@@ -765,7 +781,85 @@ pub async fn delete_user(
         Some(&target.email),
     )
     .await;
+    for shelf in &gone_shelves {
+        crate::events::publish(&state, "shelf", shelf, "delete");
+    }
     Ok(Json(serde_json::json!({ "ok": true })))
+}
+
+/// Moves what `from` leaves to the library over to `to`, ahead of the account's
+/// deletion. Returns the ids of the personal shelves that go instead.
+///
+/// A new table that references `app_user` has to be weighed here: left out, its
+/// rows go with the account.
+async fn hand_over(
+    tx: &mut sqlx::SqliteConnection,
+    from: &AuthUser,
+    to: &str,
+) -> AppResult<Vec<String>> {
+    // A tag may hold books its owner could only see, which it does not pass on
+    // (`books::tag_passes_on_book`). Under a master it would, so where somebody
+    // else still shares the tag those entries go rather than quietly opening
+    // the books to whoever it is shared with.
+    if !from.is_master {
+        sqlx::query(
+            "DELETE FROM book_group_item \
+             WHERE group_id IN (SELECT g.id FROM book_group g \
+                    JOIN share s ON s.scope = 'group' AND s.scope_id = g.id \
+                    WHERE g.owner_id = ?1 AND s.owner_id <> ?1 AND s.grantee_id <> ?1) \
+               AND book_id IN (SELECT id FROM book WHERE owner_id IS NOT ?1)",
+        )
+        .bind(&from.id)
+        .execute(&mut *tx)
+        .await?;
+    }
+
+    // Books keep their `updated_at`. It is the last-write-wins clock: a bump
+    // would replace edits not yet sent from other devices, to refresh nothing
+    // but the "Added by" name.
+    for table in ["book", "book_group", "layout"] {
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "UPDATE {table} SET owner_id = ? WHERE owner_id = ?"
+        )))
+        .bind(to)
+        .bind(&from.id)
+        .execute(&mut *tx)
+        .await?;
+    }
+    // Shelves do get the bump: the app decides from the owner's id whether a
+    // shelf is yours, so the new owner's devices have to hear about it.
+    sqlx::query(
+        "UPDATE shelf SET owner_id = ?, updated_at = datetime('now') \
+         WHERE owner_id = ? AND personal = 0",
+    )
+    .bind(to)
+    .bind(&from.id)
+    .execute(&mut *tx)
+    .await?;
+    // Asking yourself for a book is not a thing, so the new owner's own
+    // requests are left to go.
+    sqlx::query(
+        "UPDATE borrow_request SET owner_id = ?1 WHERE owner_id = ?2 AND requester_id <> ?1",
+    )
+    .bind(to)
+    .bind(&from.id)
+    .execute(&mut *tx)
+    .await?;
+
+    // Masters' devices hold everybody's shelves, the personal ones included, so
+    // those need tombstones.
+    let personal: Vec<String> = sqlx::query_scalar("SELECT id FROM shelf WHERE owner_id = ?")
+        .bind(&from.id)
+        .fetch_all(&mut *tx)
+        .await?;
+    sqlx::query(
+        "INSERT OR REPLACE INTO deletion (entity_id, owner_id, kind) \
+         SELECT id, owner_id, 'shelf' FROM shelf WHERE owner_id = ?",
+    )
+    .bind(&from.id)
+    .execute(&mut *tx)
+    .await?;
+    Ok(personal)
 }
 
 #[derive(Deserialize)]
