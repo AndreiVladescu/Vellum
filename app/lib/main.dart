@@ -25,6 +25,7 @@ import 'data/library_queries.dart';
 import 'data/backup_schedule.dart';
 import 'data/library_repository.dart';
 import 'import/filename_metadata.dart';
+import 'import/csv_export_dialog.dart';
 import 'import/folder_import_page.dart';
 import 'import/folder_import_service.dart';
 import 'import/import_plan.dart';
@@ -976,6 +977,12 @@ class _LibraryPageState extends State<LibraryPage> {
           run: _openUpNext,
         ),
         LibraryCommand(
+          id: 'export-csv',
+          label: l10n.exportMenu,
+          icon: Icons.table_view_outlined,
+          run: _exportCsv,
+        ),
+        LibraryCommand(
           id: 'wish-add',
           label: l10n.cmdAddWish,
           icon: Icons.bookmark_add_outlined,
@@ -1054,6 +1061,13 @@ class _LibraryPageState extends State<LibraryPage> {
     return PageBar(
       trailing: [
         BarAction(
+          icon: Icons.table_view_outlined,
+          label: l10n.exportSelectionAction,
+          tooltip: l10n.exportMenu,
+          compact: compact,
+          onPressed: _exportCsv,
+        ),
+        BarAction(
           icon: Icons.playlist_add,
           label: l10n.putOnShelf,
           compact: compact,
@@ -1106,6 +1120,38 @@ class _LibraryPageState extends State<LibraryPage> {
       for (final b in all)
         if (_selection.contains(b.id)) b,
     ];
+  }
+
+  /// Offers the ticked books, or what the shelf is showing, beside the whole
+  /// library.
+  Future<void> _exportCsv() async {
+    Set<String>? selected, shown;
+    final shelf = await _openShelf();
+    if (_selection.isNotEmpty) {
+      selected = {..._selection};
+    } else if (_tab == 0 &&
+        (shelf != null ||
+            _query.trim().isNotEmpty ||
+            _genreFilter != null ||
+            _statusFilter != null ||
+            _audioOnly)) {
+      final view = await repository.queries
+          .watchLibrary(
+            shelfId: shelf?.id,
+            query: _query,
+            genre: _genreFilter,
+            status: _statusFilter?.name,
+            audioOnly: _audioOnly,
+          )
+          .first;
+      shown = {for (final e in view.entries) e.book.id};
+    }
+    if (!mounted) return;
+    await exportCsv(
+      context,
+      repository,
+      scope: CsvExportScope(selected: selected, shown: shown),
+    );
   }
 
   Future<void> _trashSelection() async {
@@ -1383,6 +1429,7 @@ class _LibraryPageState extends State<LibraryPage> {
         sync: _sync,
         onHide: docked ? () => widget.settings.setMenuShown(false) : null,
         onShelf: _tab == 0 ? null : () => _goToTab(0),
+        onExport: _exportCsv,
       );
 
   /// The shell: one bar along the top, the shelf filling the rest, and the menu

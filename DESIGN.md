@@ -1483,6 +1483,21 @@ Two things stay **on the device only** and are never synced to a server:
   edits can be rolled back to the source. Hand-made custom books have no
   snapshot, so they offer no revert.
 
+## CSV export
+
+The app writes the CSV its own importer reads (`import/csv_export.dart`), with
+the console export's column names where the console has them; extra columns the
+importer ignores come last. UTF-8 with a byte-order mark, for Excel. Trash and
+private notes are left out unless ticked.
+
+Two rules make export then import lossless, and the importer knows both:
+
+- a list cell holding a semicolon is split on semicolons only, so a name with a
+  comma ("King, Jr.;") stays one name;
+- a text cell starting with `=`, `+`, `-` or `@` gets a `'` in front, so a
+  spreadsheet does not run it, and the importer takes it off again. The
+  console's export does not do this.
+
 ## Build order & status
 
 1. ✅ Flutter desktop app: add a book (online search **or** a hand-made custom

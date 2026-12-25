@@ -11458,5 +11458,30 @@
   "@syncNoteUpNextPull": {"placeholders": {"error": {"type": "String"}}},
 
   "syncNoteUpNextPush": "A change to Up next could not be sent: {error}",
-  "@syncNoteUpNextPush": {"placeholders": {"error": {"type": "String"}}}
+  "@syncNoteUpNextPush": {"placeholders": {"error": {"type": "String"}}},
+
+  "exportMenu": "Export books as CSV",
+  "@exportMenu": {"description": "Menu entry and command that saves the library as a spreadsheet file."},
+  "exportSelectionAction": "Export",
+  "@exportSelectionAction": {"description": "Short button in the selection bar: save the ticked books as CSV."},
+  "exportTitle": "Export books",
+  "@exportTitle": {"description": "Title of the CSV export dialog."},
+  "exportBody": "A CSV file opens in any spreadsheet, and Vellum can import it again. Book files and covers are not in it.",
+  "@exportBody": {"description": "Explanation in the CSV export dialog."},
+  "exportAll": "The whole library",
+  "@exportAll": {"description": "Export choice: every book."},
+  "exportSelected": "{count, plural, =1{The selected book} other{The {count} selected books}}",
+  "@exportSelected": {"description": "Export choice: the ticked books.", "placeholders": {"count": {"type": "int"}}},
+  "exportShown": "{count, plural, =1{The book shown now} other{The {count} books shown now}}",
+  "@exportShown": {"description": "Export choice: the books the current shelf, search and filters show.", "placeholders": {"count": {"type": "int"}}},
+  "exportNotes": "Include my private notes",
+  "@exportNotes": {"description": "Checkbox in the export dialog."},
+  "exportTrash": "Include books in the trash",
+  "@exportTrash": {"description": "Checkbox in the export dialog."},
+  "exportAction": "Export",
+  "@exportAction": {"description": "Confirms the export."},
+  "exportSaved": "Saved to {path}",
+  "@exportSaved": {"description": "Snackbar after an export is saved.", "placeholders": {"path": {"type": "String"}}},
+  "exportFailed": "Could not export: {error}",
+  "@exportFailed": {"description": "Snackbar when an export fails.", "placeholders": {"error": {"type": "String"}}}
 }

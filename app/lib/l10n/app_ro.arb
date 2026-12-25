@@ -2040,5 +2040,18 @@
   "upNextMoved": "„{title}” este acum pe locul {position} din {total}",
   "mergeLogUpNext": "s-a păstrat locul duplicatului din „Urmează”",
   "syncNoteUpNextPull": "Lista „Urmează” nu a putut fi preluată: {error}",
-  "syncNoteUpNextPush": "O schimbare din „Urmează” nu a putut fi trimisă: {error}"
+  "syncNoteUpNextPush": "O schimbare din „Urmează” nu a putut fi trimisă: {error}",
+
+  "exportMenu": "Exportă cărțile ca CSV",
+  "exportSelectionAction": "Exportă",
+  "exportTitle": "Exportă cărțile",
+  "exportBody": "Un fișier CSV se deschide în orice program de calcul tabelar, iar Vellum îl poate importa la loc. Fișierele cărților și copertele nu sunt în el.",
+  "exportAll": "Toată biblioteca",
+  "exportSelected": "{count, plural, =1{Cartea selectată} few{Cele {count} cărți selectate} other{Cele {count} de cărți selectate}}",
+  "exportShown": "{count, plural, =1{Cartea afișată acum} few{Cele {count} cărți afișate acum} other{Cele {count} de cărți afișate acum}}",
+  "exportNotes": "Include notițele mele private",
+  "exportTrash": "Include cărțile din coș",
+  "exportAction": "Exportă",
+  "exportSaved": "Salvat în {path}",
+  "exportFailed": "Nu s-a putut exporta: {error}"
 }

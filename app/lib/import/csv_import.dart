@@ -96,7 +96,7 @@ class CsvImport {
       if (row.every((cell) => cell.trim().isEmpty)) continue;
       final map = <String, Object?>{};
       for (var i = 0; i < header.length && i < row.length; i++) {
-        map[header[i]] = row[i];
+        map[header[i]] = csvUnguard(row[i]);
       }
       final entry = _fromMap(map);
       if (entry != null) entries.add(entry);
@@ -135,7 +135,7 @@ class CsvImport {
   };
   static const _ratingKeys = {'my rating', 'star rating', 'rating'};
   static const _dateReadKeys = {'date read', 'last date read', 'date_read'};
-  static const _readCountKeys = {'read count', 'times read'};
+  static const _readCountKeys = {'read count', 'times read', 'read_count'};
   // Goodreads splits the public review from the private note; either is yours.
   static const _reviewKeys = {'my review', 'review', 'private notes'};
   // Goodreads' `Additional Authors`, StoryGraph's `Contributors`.
@@ -181,6 +181,9 @@ class CsvImport {
 
   /// Splits a joined list. The console writes authors as `A, B` and tags as
   /// `A; B`, and JSON gives a real list — all three land here.
+  ///
+  /// A semicolon, when there is one, is the only separator: that is how the
+  /// app's own export keeps a comma inside a name (`King, Jr.;`).
   static List<String> _list(Map<String, Object?> row, Set<String> keys) {
     final value = _raw(row, keys);
     if (value == null) return const [];
@@ -191,7 +194,8 @@ class CsvImport {
       ];
     }
     return [
-      for (final part in '$value'.split(RegExp(r'[;,]|\s+&\s+')))
+      for (final part in '$value'.split(
+          '$value'.contains(';') ? RegExp(';') : RegExp(r',|\s+&\s+')))
         if (part.trim().isNotEmpty) part.trim(),
     ];
   }
@@ -220,6 +224,18 @@ class CsvImport {
     return digits;
   }
 }
+
+/// What a spreadsheet would run as a formula, behind any number of `'`.
+final _formulaStart = RegExp("^'*[=+\\-@\t\r]");
+final _guardedStart = RegExp("^'+[=+\\-@\t\r]");
+
+/// Puts a `'` in front of a cell a spreadsheet would read as a formula.
+String csvGuard(String value) =>
+    _formulaStart.hasMatch(value) ? "'$value" : value;
+
+/// Takes [csvGuard]'s `'` off again, so export then import changes nothing.
+String csvUnguard(String cell) =>
+    _guardedStart.hasMatch(cell) ? cell.substring(1) : cell;
 
 /// A minimal RFC 4180 CSV reader: quoted fields, `""` escapes, and newlines
 /// inside quotes.

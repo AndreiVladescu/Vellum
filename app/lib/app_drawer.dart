@@ -35,6 +35,7 @@ class AppDrawer extends StatelessWidget {
     required this.sync,
     this.onHide,
     this.onShelf,
+    this.onExport,
   });
 
   final UserProfileStore profile;
@@ -48,6 +49,10 @@ class AppDrawer extends StatelessWidget {
 
   /// Goes to the shelf from another section. Null when that is where you are.
   final VoidCallback? onShelf;
+
+  /// Saves books as CSV. The library page owns it: it knows what is selected
+  /// and shown.
+  final VoidCallback? onExport;
 
   static const dockedWidth = 264.0;
 
@@ -285,6 +290,15 @@ class AppDrawer extends StatelessWidget {
             title: Text(L10n.of(context).importFolder),
             onTap: () => _openFolderImport(context),
           ),
+          if (onExport != null)
+            ListTile(
+              leading: const Icon(Icons.table_view_outlined),
+              title: Text(L10n.of(context).exportMenu),
+              onTap: () {
+                _leave(context);
+                onExport!();
+              },
+            ),
           StreamBuilder<int>(
             stream: repository.wishlist.watchCount(),
             builder: (context, snapshot) {
