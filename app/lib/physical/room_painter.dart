@@ -30,6 +30,25 @@ typedef WallPiece = ({
 /// metre grid, the floor line, and every segment drawn according to its kind
 /// (plan 5 #29) — a plank for a shelf, a thin upright for a panel or divider,
 /// bare text for a label.
+/// [ink], or black or white where [ink] can't be told from [ground].
+///
+/// The wall and the floor are colours someone picked for the room, and the rest
+/// comes from the theme, which knows nothing of them: a dark wall in a light
+/// theme has dark names on it. A null [ground] is the theme's own. [least] is
+/// the contrast to ask for, 3 being what large text and symbols need.
+Color inkOn(Color? ground, Color ink, {double least = 3}) {
+  if (ground == null) return ink;
+  final back = ground.computeLuminance();
+  double contrast(Color color) {
+    final front = Color.alphaBlend(color, ground).computeLuminance();
+    return (math.max(front, back) + 0.05) / (math.min(front, back) + 0.05);
+  }
+
+  if (contrast(ink) >= least) return ink;
+  final light = Colors.white.withValues(alpha: 0.87);
+  return contrast(light) > contrast(Colors.black87) ? light : Colors.black87;
+}
+
 class RoomPainter extends CustomPainter {
   RoomPainter({
     required this.shelves,
@@ -187,13 +206,15 @@ class RoomPainter extends CustomPainter {
         _w2s(Offset(piece.x, piece.y + piece.h)) &
             Size(piece.w * scale, piece.h * scale),
         piece.kind,
-        room: pieceColor ?? plank,
+        room: pieceColor ?? this.plank,
         chosen: piece.chosen,
       );
     }
     if (surfaces) _paintShelfShadows(canvas);
 
     // Segments, drawn by kind (the one being dragged is shifted live).
+    final label = inkOn(wallColor, this.label);
+    final plank = inkOn(wallColor, this.plank, least: 1.5);
     final plankPaint = Paint()..color = plank.withValues(alpha: 0.85);
     final structurePaint = Paint()..color = plank.withValues(alpha: 0.45);
     for (final s in shelves) {
@@ -264,12 +285,17 @@ class RoomPainter extends CustomPainter {
     final paint = Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = 2
-      ..color = label;
+      ..color = inkOn(wallColor, label);
+    final lifted = unlockedBoxes([
+      for (final s in shelves)
+        if (draggingIds.contains(s.id)) s,
+    ]);
     for (final box in outlines) {
+      final d = lifted.contains(box) ? shelfDelta.value : Offset.zero;
       // World box -> screen. World Y is up, so the screen's top-left corner
       // comes from the world's *top*.
-      final topLeft = _w2s(Offset(box.left, box.top));
-      final bottomRight = _w2s(Offset(box.right, box.bottom));
+      final topLeft = _w2s(Offset(box.left, box.top) + d);
+      final bottomRight = _w2s(Offset(box.right, box.bottom) + d);
       canvas.drawRRect(
         RRect.fromRectAndRadius(
           Rect.fromPoints(topLeft, bottomRight).inflate(6),
@@ -375,7 +401,7 @@ class RoomPainter extends CustomPainter {
     final from = measureFrom;
     final to = measureTo;
     if (from == null || to == null) return;
-    final colour = measureColor ?? plank;
+    final colour = inkOn(wallColor, measureColor ?? plank);
     final a = _w2s(from);
     final b = _w2s(to);
     final paint = Paint()
@@ -408,6 +434,10 @@ class RoomPainter extends CustomPainter {
       old.locale != locale ||
       old.wallColor != wallColor ||
       old.floorColor != floorColor ||
+      old.line != line ||
+      old.plank != plank ||
+      old.label != label ||
+      old.measureColor != measureColor ||
       old.surfaces != surfaces ||
       !setEquals(old.highlightIds, highlightIds) ||
       !listEquals(old.outlines, outlines) ||

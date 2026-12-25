@@ -47,6 +47,8 @@ import 'shelf_dialogs.dart';
 /// A book's footprint (width × height) in metres, after rotation.
 typedef _Foot = ({double w, double h});
 
+Color? _colorOrNull(int? argb) => argb == null ? null : Color(argb);
+
 /// A book on a shelf with everything lying on it, and how far that reaches.
 typedef _Stack = ({
   String id,
@@ -2701,12 +2703,8 @@ class _EnvironmentEditorPageState extends State<EnvironmentEditorPage>
                   measureColor: theme.colorScheme.tertiary,
                   // The room's own look (next features #10). Null falls back to
                   // the theme, which is what a room made before this had.
-                  wallColor: _environment?.wallColor == null
-                      ? null
-                      : Color(_environment!.wallColor!),
-                  floorColor: _environment?.floorColor == null
-                      ? null
-                      : Color(_environment!.floorColor!),
+                  wallColor: _colorOrNull(_environment?.wallColor),
+                  floorColor: _colorOrNull(_environment?.floorColor),
                   surfaces: _environment?.roomSurfaces ?? true,
                   // Ticks are only for picking the parts of a new group. A
                   // *selected* bookcase gets one box round the whole thing.
@@ -2792,7 +2790,10 @@ class _EnvironmentEditorPageState extends State<EnvironmentEditorPage>
             child: ExcludeSemantics(child: Text(
               l10n.roomEmptyHint,
               textAlign: TextAlign.center,
-              style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
+              style: TextStyle(
+                color: inkOn(_colorOrNull(_environment?.wallColor),
+                    theme.colorScheme.onSurfaceVariant),
+              ),
             )),
           ),
         // Persistent tip on how to edit — a small box top-right, under the
@@ -2819,7 +2820,15 @@ class _EnvironmentEditorPageState extends State<EnvironmentEditorPage>
         Positioned(
           left: 12,
           bottom: 12,
-          child: ExcludeSemantics(child: ScaleBar(scale: _scale)),
+          child: ExcludeSemantics(child: ValueListenableBuilder<Offset?>(
+            valueListenable: _originVN,
+            builder: (context, origin, _) => ScaleBar(
+              scale: _scale,
+              on: _colorOrNull((origin?.dy ?? 0) < _canvasHeight - 24
+                  ? _environment?.floorColor
+                  : _environment?.wallColor),
+            ),
+          )),
         ),
         if (_grouping != null)
           Positioned(

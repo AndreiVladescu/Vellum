@@ -1,3 +1,6 @@
+import 'dart:math' as math;
+
+import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../data/database.dart';
@@ -89,6 +92,13 @@ class _SharedRoomPageState extends State<SharedRoomPage> {
   /// Frames the whole room on first paint, so opening a shared room shows the
   /// room rather than a corner of it.
   void _fitTo(Size size, ParsedLayout room) {
+    // A room can have been built to the left of its corner too.
+    final minX = [
+      0.0,
+      for (final s in room.shelves) ...[s.x1, s.x2],
+      for (final p in room.placements) p.x,
+      for (final p in room.props) p.x,
+    ].reduce(math.min);
     var maxX = 1.0;
     var maxY = 1.0;
     for (final s in room.shelves) {
@@ -105,11 +115,18 @@ class _SharedRoomPageState extends State<SharedRoomPage> {
     }
     const margin = 0.4;
     final fit = [
-      size.width / (maxX + margin),
+      size.width / (maxX - minX + margin),
       size.height / (maxY + margin),
     ].reduce((a, b) => a < b ? a : b);
     _scale = fit.clamp(20.0, 600.0);
-    _origin = Offset(20, size.height - 20);
+    _origin = Offset(20 - minX * _scale, size.height - 20);
+  }
+
+  /// What is under [at] stays under it.
+  void _zoomTo(double scale, Offset at) {
+    final to = scale.clamp(20.0, 1600.0);
+    _origin = at + (_origin! - at) * (to / _scale);
+    _scale = to;
   }
 
   Offset _worldToScreen(Offset w) =>
@@ -182,11 +199,21 @@ class _SharedRoomPageState extends State<SharedRoomPage> {
           _fitTo(constraints.biggest, room);
           return _origin;
         }();
-        return GestureDetector(
+        return Listener(
+          onPointerSignal: (event) {
+            if (event is! PointerScrollEvent || event.scrollDelta.dy == 0) {
+              return;
+            }
+            setState(() => _zoomTo(
+                  _scale * (event.scrollDelta.dy < 0 ? 1.1 : 0.9),
+                  event.localPosition,
+                ));
+          },
+          child: GestureDetector(
           onScaleStart: (d) => _startScale = _scale,
           onScaleUpdate: (d) => setState(() {
-            _scale = (_startScale * d.scale).clamp(20.0, 1600.0);
             _origin = _origin! + d.focalPointDelta;
+            _zoomTo(_startScale * d.scale, d.localFocalPoint);
           }),
           child: ClipRect(
             child: Stack(
@@ -238,7 +265,7 @@ class _SharedRoomPageState extends State<SharedRoomPage> {
               ],
             ),
           ),
-        );
+        ));
       },
     );
   }

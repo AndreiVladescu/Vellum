@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../l10n/gen/app_localizations.dart';
+import 'room_painter.dart' show inkOn;
 
 /// The bottom toolbar shown while a placed book is selected: open, rotate,
 /// resize, remove, deselect.
@@ -79,12 +80,17 @@ class SelectionBar extends StatelessWidget {
 /// A metric scale readout for the canvas corner: a bar sized to a round
 /// number of centimetres at the current zoom.
 class ScaleBar extends StatelessWidget {
-  const ScaleBar({super.key, required this.scale});
+  const ScaleBar({super.key, required this.scale, this.on});
   final double scale;
+
+  /// The colour it lies on, when that isn't the theme's.
+  final Color? on;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final ink =
+        inkOn(on, theme.colorScheme.onSurface.withValues(alpha: 0.7));
     // Pick a round number of centimetres that fits ~a finger-width.
     final metres = (80 / scale);
     final cm = metres * 100;
@@ -104,7 +110,7 @@ class ScaleBar extends StatelessWidget {
           width: width,
           height: 4,
           decoration: BoxDecoration(
-            color: theme.colorScheme.onSurface.withValues(alpha: 0.7),
+            color: ink,
             borderRadius: BorderRadius.circular(2),
           ),
         ),
@@ -113,7 +119,7 @@ class ScaleBar extends StatelessWidget {
           nice >= 100 ? '1 m' : '${nice.toStringAsFixed(0)} cm',
           style: TextStyle(
             fontSize: 11,
-            color: theme.colorScheme.onSurface.withValues(alpha: 0.7),
+            color: ink,
           ),
         ),
       ],

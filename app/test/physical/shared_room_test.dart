@@ -11,6 +11,7 @@
 // anonymously rather than left as a hole.
 import 'dart:convert';
 
+import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vellum/l10n/delegates.dart';
@@ -178,5 +179,56 @@ void main() {
       reason: 'a mirror is useless offline, and should say so',
     );
     expect(find.text('Try again'), findsOneWidget);
+  });
+
+  RoomPainter painter(WidgetTester tester) => tester
+      .widgetList<CustomPaint>(find.byType(CustomPaint))
+      .map((w) => w.painter)
+      .whereType<RoomPainter>()
+      .single;
+
+  testWidgets('a wheel or a pinch zooms where it is pointed', (tester) async {
+    await pump(tester, client(doc: _doc(), titles: null));
+    final canvas = tester.getTopLeft(find.byWidgetPredicate(
+        (w) => w is CustomPaint && w.painter is RoomPainter));
+    const at = Offset(600, 300);
+    Offset world() {
+      final p = painter(tester);
+      return (at - canvas - p.origin) / p.scale;
+    }
+
+    final before = world();
+    final scale = painter(tester).scale;
+    final mouse = TestPointer(1, PointerDeviceKind.mouse);
+    await tester.sendEventToBinding(mouse.hover(at));
+    await tester.sendEventToBinding(mouse.scroll(const Offset(0, 100)));
+    await tester.pump();
+    final wheeled = painter(tester).scale;
+    expect(wheeled, lessThan(scale));
+    expect((world() - before).distance, lessThan(0.001));
+
+    final a = await tester.startGesture(at - const Offset(50, 0), pointer: 7);
+    final b = await tester.startGesture(at + const Offset(50, 0), pointer: 8);
+    final start = world();
+    for (var i = 0; i < 10; i++) {
+      await a.moveBy(const Offset(5, 0));
+      await b.moveBy(const Offset(-5, 0));
+      await tester.pump();
+    }
+    await a.up();
+    await b.up();
+    expect(painter(tester).scale, lessThan(wheeled));
+    // Within what the first few pixels, before it is a pinch, let slip.
+    expect((world() - start).distance, lessThan(0.05));
+  });
+
+  testWidgets('a room built to the left of its corner is seen whole',
+      (tester) async {
+    final doc = _doc();
+    (doc['shelves'] as List).first['x1'] = -3.0;
+    await pump(tester, client(doc: doc, titles: null));
+    final p = painter(tester);
+    expect(p.origin.dx + -3 * p.scale, greaterThanOrEqualTo(0));
+    expect(p.origin.dx + 0.9 * p.scale, lessThanOrEqualTo(800));
   });
 }
