@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../data/database.dart';
@@ -35,6 +37,21 @@ class RoomPublisher {
       shelves: shelves,
       placed: placed,
       props: props,
+    );
+  }
+
+  /// Sending [doc] takes a while, a conflict as long as someone thinks about
+  /// it, and the room can be worked on meanwhile.
+  Future<void> _markPublished(
+    PhysicalEnvironment environment,
+    Map<String, dynamic> doc,
+    int revision,
+  ) async {
+    final now = await _docFor(environment);
+    await repository.layout.markPublished(
+      environment.id,
+      revision,
+      changedSince: jsonEncode(now) != jsonEncode(doc),
     );
   }
 
@@ -99,7 +116,7 @@ class RoomPublisher {
         baseRevision: environment.serverRevision ?? 0,
         doc: doc,
       );
-      await repository.layout.markPublished(environment.id, result.revision);
+      await _markPublished(environment, doc, result.revision);
       return '${l10n.publishRoomPublished(environment.name, result.revision)}'
           '$suffix';
     } on ServerException catch (e) {
@@ -120,7 +137,7 @@ class RoomPublisher {
         baseRevision: current.revision,
         doc: doc,
       );
-      await repository.layout.markPublished(environment.id, forced.revision);
+      await _markPublished(environment, doc, forced.revision);
       return '${l10n.publishRoomReplaced(forced.revision)}$suffix';
     }
   }

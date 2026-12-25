@@ -74,6 +74,9 @@ Map<String, dynamic> buildLayoutDoc({
             // device — where the row already exists — so only the *other*
             // device would ever see it go wrong.
             'kind': s.kind,
+            // Which bookcase it is part of. Null for none, and written even so:
+            // a document without the key is one from before it.
+            'group_id': s.groupId,
           },
       ],
       'placements': [
@@ -199,6 +202,8 @@ class ParsedShelf {
     required this.y2,
     this.label,
     this.kind = 'shelf',
+    this.groupId,
+    this.saysGroup = false,
   });
 
   final String id;
@@ -208,6 +213,11 @@ class ParsedShelf {
   /// Absent in documents written before plan 5 #29, which read as a plain
   /// shelf — the behaviour those documents were published with.
   final String kind;
+
+  /// The bookcase it belongs to, and whether the document says so at all: one
+  /// written before groups travelled leaves this device's as they are.
+  final String? groupId;
+  final bool saysGroup;
 }
 
 class ParsedPlacement {
@@ -277,6 +287,8 @@ ParsedLayout parseLayoutDoc(Map<String, dynamic> doc) {
             y2: _num(raw['y2']),
             label: raw['label']?.toString(),
             kind: raw['kind']?.toString() ?? 'shelf',
+            groupId: raw['group_id']?.toString(),
+            saysGroup: raw.containsKey('group_id'),
           ),
     ],
     placements: [
@@ -332,6 +344,9 @@ int? _colorOf(Object? raw) {
   return 0xFF000000 | int.parse(raw.substring(1), radix: 16);
 }
 
+double? _unless(double size, double computed) =>
+    (size - computed).abs() < 1e-6 ? null : size;
+
 double _num(Object? value) => (value as num?)?.toDouble() ?? 0;
 
 /// Applies a fetched document over the local database, in one transaction.
@@ -378,6 +393,8 @@ Future<int> applyLayoutDoc(
               y2: shelf.y2,
               label: Value(shelf.label),
               kind: Value(shelf.kind),
+              groupId:
+                  shelf.saysGroup ? Value(shelf.groupId) : const Value.absent(),
             ),
           );
     }
@@ -421,12 +438,13 @@ Future<int> applyLayoutDoc(
         .go();
 
     final knownBooks = {
-      for (final row in await db.select(db.books).get()) row.id,
+      for (final row in await db.select(db.books).get()) row.id: row,
     };
 
     final applied = <String>{};
     for (final placement in layout.placements) {
-      if (!knownBooks.contains(placement.bookId)) {
+      final book = knownBooks[placement.bookId];
+      if (book == null) {
         skipped++;
         continue;
       }
@@ -442,11 +460,20 @@ Future<int> applyLayoutDoc(
       // The insert itself sets `needsPush: false` because a *new* placeholder
       // did come from the server; pushing it straight back is the trap #17's
       // series pull hit.
+      //
+      // Unless it was deleted here and that has not been sent yet: taking the
+      // room back takes that back too, or the next sync would delete the copy
+      // everywhere, and with it the book just put on this shelf.
+      final undeleted = await (db.delete(db.localDeletions)
+            ..where((d) =>
+                d.bookId.equals(placement.copyId) & d.kind.equals('copy')))
+          .go();
+      final format = BookFormat.byKey(placement.format);
       await db.into(db.physicalCopies).insert(
             PhysicalCopiesCompanion.insert(
               id: placement.copyId,
               bookId: placement.bookId,
-              needsPush: const Value(false),
+              needsPush: Value(undeleted > 0),
             ),
             onConflict: DoNothing(),
           );
@@ -458,8 +485,16 @@ Future<int> applyLayoutDoc(
               x: placement.x,
               y: placement.y,
               rotation: Value(placement.rotation),
-              widthOverride: Value(placement.widthM),
-              heightOverride: Value(placement.heightM),
+              // The document gives every size. One this device works out the
+              // same is not an override, and goes on following the book.
+              widthOverride: Value(_unless(
+                placement.widthM,
+                PhysicalMetrics.thickness(book, format: format),
+              )),
+              heightOverride: Value(_unless(
+                placement.heightM,
+                PhysicalMetrics.height(book, format: format),
+              )),
               format: Value(placement.format),
             ),
           );

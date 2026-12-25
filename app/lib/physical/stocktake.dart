@@ -1,5 +1,6 @@
 import '../data/database.dart';
 import 'layout_repository.dart';
+import 'physical_metrics.dart';
 
 /// Reconciling the room's *map* against the actual shelf (plan 5 #30).
 ///
@@ -127,6 +128,7 @@ List<PlacedBook> onShelf({
       for (final entry in placed)
         if (LayoutRepository.nearestShelf(
               placement: entry.placement,
+              width: footprintOf(entry.placement, entry.book).w,
               shelves: shelves,
             )?.id ==
             shelfId)

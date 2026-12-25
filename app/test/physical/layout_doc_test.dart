@@ -10,11 +10,27 @@ import 'dart:io';
 import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:vellum/data/database.dart';
 import 'package:vellum/data/library_repository.dart';
+import 'package:vellum/l10n/delegates.dart';
+import 'package:vellum/l10n/gen/app_localizations.dart';
+import 'package:vellum/physical/bookcase_template.dart';
 import 'package:vellum/physical/layout_doc.dart';
+import 'package:vellum/physical/publish_room.dart';
 import 'package:vellum/physical/room_measure.dart';
 import 'package:vellum/physical/room_prop.dart';
+import 'package:vellum/server/connection_store.dart';
+import 'package:vellum/server/server_client.dart';
+
+class _Connection extends Fake implements ServerConnection {
+  _Connection(this.client);
+
+  @override
+  final VellumServerClient client;
+}
 
 void main() {
   late Directory dir;
@@ -336,6 +352,117 @@ void main() {
     expect(copy.needsPush, isFalse);
   });
 
+  test('a bookcase arrives as one', () async {
+    final envId = await seedRoom(books: 0);
+    await repo.layout.addBookcase(
+        envId, bookcaseSegments(style: BookcaseStyle.low, x: 3, y: 0));
+    final groups = {
+      for (final s in await repo.layout.watchShelves(envId).first)
+        s.id: s.groupId,
+    };
+    expect(groups.values.nonNulls, hasLength(5));
+
+    final other = await LibraryRepository.forTesting(
+        VellumDatabase(NativeDatabase.memory()), dir);
+    addTearDown(other.db.close);
+    // Through JSON, as it travels.
+    final doc =
+        jsonDecode(jsonEncode(await docFor(envId))) as Map<String, dynamic>;
+    await applyLayoutDoc(other.db, parseLayoutDoc(doc), revision: 1);
+    expect({
+      for (final s in await other.layout.watchShelves(envId).first)
+        s.id: s.groupId,
+    }, groups);
+
+    // A room published before that says nothing about it, which is no
+    // reason to take this device's bookcase apart.
+    for (final shelf in doc['shelves'] as List) {
+      (shelf as Map).remove('group_id');
+    }
+    await applyLayoutDoc(repo.db, parseLayoutDoc(doc), revision: 1);
+    expect({
+      for (final s in await repo.layout.watchShelves(envId).first)
+        s.id: s.groupId,
+    }, groups);
+  });
+
+  test('a fetched book still follows its page count', () async {
+    final envId = await seedRoom(books: 2);
+    final placed = await repo.layout.watchPlacedBooks(envId).first;
+    // One was measured by hand.
+    await repo.layout.updatePlacement(placed.last.placement.id,
+        widthOverride: const Value(0.05));
+    await applyLayoutDoc(repo.db, parseLayoutDoc(await docFor(envId)),
+        revision: 1);
+    final after = {
+      for (final pb in await repo.layout.watchPlacedBooks(envId).first)
+        pb.placement.id: pb.placement,
+    };
+    expect(after[placed.first.placement.id]!.widthOverride, isNull);
+    expect(after[placed.first.placement.id]!.heightOverride, isNull);
+    expect(after[placed.last.placement.id]!.widthOverride, 0.05);
+  });
+
+  test('taking theirs brings back a copy removed here, for good', () async {
+    final envId = await seedRoom(books: 1);
+    final doc = await docFor(envId);
+    final placed = (await repo.layout.watchPlacedBooks(envId).first).single;
+    final copyId = placed.placement.copyId;
+    await repo.layout.removePlacement(placed.placement);
+    await applyLayoutDoc(repo.db, parseLayoutDoc(doc), revision: 2);
+
+    expect(await repo.db.select(repo.db.localDeletions).get(), isEmpty,
+        reason: 'the next sync would delete it on the server, and then here');
+    final copy = await (repo.db.select(repo.db.physicalCopies)
+          ..where((c) => c.id.equals(copyId)))
+        .getSingle();
+    expect(copy.needsPush, isTrue);
+  });
+
+  testWidgets('a change made while the room is being sent is not forgotten',
+      (tester) async {
+    late BuildContext context;
+    await tester.pumpWidget(MaterialApp(
+      localizationsDelegates: appLocalizationsDelegates,
+      supportedLocales: L10n.supportedLocales,
+      home: Builder(builder: (c) {
+        context = c;
+        return const SizedBox();
+      }),
+    ));
+    await tester.runAsync(() async {
+      final envId = await seedRoom(books: 1);
+      Future<void> Function() during = () async {};
+      final publisher = RoomPublisher(
+        repository: repo,
+        connection: _Connection(VellumServerClient(
+          baseUrl: 'http://server',
+          httpClient: MockClient((request) async {
+            await during();
+            return http.Response(
+                jsonEncode({'id': envId, 'name': 'Living room', 'revision': 4}),
+                200,
+                headers: {'content-type': 'application/json'});
+          }),
+        )),
+      );
+      Future<bool> dirtyAfterPublishing() async {
+        // ignore: use_build_context_synchronously
+        await publisher.publish(
+            context, (await repo.layout.environment(envId))!);
+        final env = (await repo.layout.environment(envId))!;
+        expect(env.serverRevision, 4);
+        return env.needsPublish;
+      }
+
+      expect(await dirtyAfterPublishing(), isFalse);
+      final placed = await repo.layout.watchPlacedBooks(envId).first;
+      during = () =>
+          repo.layout.updatePlacement(placed.single.placement.id, x: 0.7);
+      expect(await dirtyAfterPublishing(), isTrue);
+    });
+  });
+
   group('parsing', () {
     test('refuses a document from a newer app', () {
       expect(
@@ -388,6 +515,33 @@ void main() {
       final shelf = (await repo.layout.watchShelves(envId).first).single;
       await repo.layout.updateShelf(shelf.id, y1: 1.4, y2: 1.4);
       expect((await repo.layout.environment(envId))!.needsPublish, isTrue);
+    });
+
+    test('and the list of rooms hears of it', () async {
+      final envId = await seedRoom(books: 1);
+      final prop = await repo.layout
+          .addProp(envId, kind: PropKind.plant, x: 1, y: 1);
+      final book = (await repo.layout.watchPlacedBooks(envId).first).single;
+      final shelf = (await repo.layout.watchShelves(envId).first).single;
+      final heard = <bool>[];
+      final sub = repo.layout
+          .watchEnvironments()
+          .listen((all) => heard.add(all.single.needsPublish));
+      addTearDown(sub.cancel);
+      Future<void> settle() =>
+          Future<void>.delayed(const Duration(milliseconds: 30));
+      for (final (name, change) in [
+        ('book', () => repo.layout.updatePlacement(book.placement.id, x: 0.5)),
+        ('shelf', () => repo.layout.updateShelf(shelf.id, x2: 1.9)),
+        ('ornament', () => repo.layout.moveProp(prop, x: 1.2, y: 1)),
+      ]) {
+        await repo.layout.markPublished(envId, 1);
+        await settle();
+        expect(heard.last, isFalse);
+        await change();
+        await settle();
+        expect(heard.last, isTrue, reason: name);
+      }
     });
 
     test('a never-published room does not start life dirty', () async {

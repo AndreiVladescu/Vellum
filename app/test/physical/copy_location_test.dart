@@ -3,6 +3,7 @@
 // the first rearrangement the detail page confidently showed the wrong shelf.
 import 'dart:io';
 
+import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vellum/data/database.dart';
@@ -65,21 +66,53 @@ void main() {
 
     test('ignores shelves above the book', () {
       final label = LayoutRepository.nearestShelfLabel(
-        placement: _placement(x: 1, y: 2.0),
-        shelves: [_shelf(id: 's1', y: 1.0, label: 'Shelf above')],
+        placement: _placement(x: 1, y: 1.0),
+        shelves: [_shelf(id: 's1', y: 1.4, label: 'Shelf above')],
       );
       expect(label, isNull);
     });
 
-    test('the nearest shelf below wins', () {
+    test('a book on a stack belongs to the shelf under it, not over it', () {
+      final label = LayoutRepository.nearestShelfLabel(
+        placement: _placement(x: 1, y: 1.08),
+        shelves: [
+          _shelf(id: 's0', y: 0.7, label: 'Further down'),
+          _shelf(id: 's1', y: 1.0, label: 'Under it'),
+          _shelf(id: 's2', y: 1.3, label: 'Over it'),
+        ],
+      );
+      expect(label, 'Under it');
+    });
+
+    test('a book on the floor is on no shelf', () {
+      final label = LayoutRepository.nearestShelfLabel(
+        placement: _placement(x: 1, y: 0),
+        shelves: [_shelf(id: 's1', y: 0.4, label: 'Lowest')],
+      );
+      expect(label, isNull);
+    });
+
+    test('a side panel or divider beside the book is not its shelf', () {
       final label = LayoutRepository.nearestShelfLabel(
         placement: _placement(x: 1, y: 1.0),
         shelves: [
-          _shelf(id: 's1', y: 3.0, label: 'Far below'),
-          _shelf(id: 's2', y: 1.4, label: 'Just below'),
+          PhysicalShelf(
+              id: 'd', environmentId: 'e1', x1: 1, y1: 1, x2: 1, y2: 1.02,
+              label: 'Divider', kind: 'divider', anchored: true,
+              createdAt: DateTime(2026)),
+          _shelf(id: 's1', y: 1.0, label: 'Shelf 2'),
         ],
       );
-      expect(label, 'Just below');
+      expect(label, 'Shelf 2');
+    });
+
+    test('a book hanging over the left end is still on the shelf', () {
+      final label = LayoutRepository.nearestShelfLabel(
+        placement: _placement(x: 0.99, y: 1.0),
+        shelves: [_shelf(id: 's1', y: 1.0, x1: 1, label: 'Shelf 2')],
+        width: 0.03,
+      );
+      expect(label, 'Shelf 2');
     });
 
     test('an unlabelled shelf yields no label, not an empty one', () {
@@ -144,6 +177,26 @@ void main() {
           .watchLocationOf(copyId)
           .firstWhere((l) => l?.environmentName == 'Attic');
       expect(moved!.display, 'Attic');
+    });
+
+    test('a renamed shelf is followed', () async {
+      final repo = await _repo(dir);
+      final db = repo.db;
+      await db.into(db.books).insert(BooksCompanion.insert(id: 'b1', title: 'Dune'));
+      final study = await repo.layout.createEnvironment('Study');
+      await repo.layout.addShelf(study, x1: 0, y1: 1, x2: 2, y2: 1);
+      await repo.layout.placeBook(study, 'b1', x: 1, y: 1);
+      final copyId = (await db.select(db.physicalCopies).get()).single.id;
+      final seen = <String?>[];
+      final sub = repo.layout
+          .watchLocationOf(copyId)
+          .listen((l) => seen.add(l?.display));
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      final shelf = (await db.select(db.physicalShelves).get()).single;
+      await repo.layout.updateShelf(shelf.id, label: const Value('Poetry'));
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      await sub.cancel();
+      expect(seen.last, 'Study · Poetry');
     });
 
     test('the room and the shelf label combine when both are known', () async {

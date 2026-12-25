@@ -125,24 +125,37 @@ class LayoutRepository {
 
   /// Records a successful publish/fetch: this device is now level with the
   /// server at [revision].
-  Future<void> markPublished(String environmentId, int revision) =>
+  /// [changedSince] when the room was worked on while it was being sent: then
+  /// there is still something to publish.
+  Future<void> markPublished(
+    String environmentId,
+    int revision, {
+    bool changedSince = false,
+  }) =>
       (db.update(db.physicalEnvironments)
             ..where((e) => e.id.equals(environmentId)))
           .write(PhysicalEnvironmentsCompanion(
         serverRevision: Value(revision),
-        needsPublish: const Value(false),
+        needsPublish: Value(changedSince),
       ));
 
-  Future<void> _dirtyByPlacement(String placementId) => db.customStatement(
-        'UPDATE physical_environments SET needs_publish = 1 WHERE id = '
-        '(SELECT environment_id FROM book_placements WHERE id = ?)',
-        [placementId],
-      );
+  Future<void> _dirtyByPlacement(String placementId) =>
+      _dirtyBy(db.bookPlacements, placementId);
 
-  Future<void> _dirtyByShelf(String shelfId) => db.customStatement(
+  Future<void> _dirtyByShelf(String shelfId) =>
+      _dirtyBy(db.physicalShelves, shelfId);
+
+  Future<void> _dirtyByProp(String propId) => _dirtyBy(db.roomProps, propId);
+
+  /// `customUpdate`, not `customStatement`: that one tells no stream, and the
+  /// list of rooms would go on saying there is nothing to publish.
+  Future<void> _dirtyBy(TableInfo<Table, Object?> table, String id) =>
+      db.customUpdate(
         'UPDATE physical_environments SET needs_publish = 1 WHERE id = '
-        '(SELECT environment_id FROM physical_shelves WHERE id = ?)',
-        [shelfId],
+        '(SELECT environment_id FROM ${table.actualTableName} WHERE id = ?)',
+        variables: [Variable.withString(id)],
+        updates: {db.physicalEnvironments},
+        updateKind: UpdateKind.update,
       );
 
   /// The room's backdrop photo and how it is placed (plan 5 #29). Any argument
@@ -298,25 +311,41 @@ class LayoutRepository {
   /// Returns null when the copy has no placement, in which case the free-text
   /// note is all there is.
   Stream<CopyLocation?> watchLocationOf(String copyId) {
+    // The room's shelves are joined in rather than fetched for each event, so
+    // that renaming one is an event too.
     final query = db.select(db.bookPlacements).join([
       innerJoin(
         db.physicalEnvironments,
         db.physicalEnvironments.id.equalsExp(db.bookPlacements.environmentId),
       ),
+      innerJoin(
+        db.physicalCopies,
+        db.physicalCopies.id.equalsExp(db.bookPlacements.copyId),
+      ),
+      innerJoin(db.books, db.books.id.equalsExp(db.physicalCopies.bookId)),
+      leftOuterJoin(
+        db.physicalShelves,
+        db.physicalShelves.environmentId
+            .equalsExp(db.bookPlacements.environmentId),
+      ),
     ])
-      ..where(db.bookPlacements.copyId.equals(copyId))
-      ..limit(1);
-    return query.watch().asyncMap((rows) async {
+      ..where(db.bookPlacements.copyId.equals(copyId));
+    return query.watch().map((rows) {
       if (rows.isEmpty) return null;
       final placement = rows.first.readTable(db.bookPlacements);
       final environment = rows.first.readTable(db.physicalEnvironments);
-      final shelves = await (db.select(db.physicalShelves)
-            ..where((s) => s.environmentId.equals(placement.environmentId)))
-          .get();
       return CopyLocation(
         environmentId: environment.id,
         environmentName: environment.name,
-        shelfLabel: nearestShelfLabel(placement: placement, shelves: shelves),
+        shelfLabel: nearestShelfLabel(
+          placement: placement,
+          width: footprintOf(placement, rows.first.readTable(db.books)).w,
+          shelves: [
+            for (final row in rows)
+              if (row.readTable(db.bookPlacements).id == placement.id)
+                ?row.readTableOrNull(db.physicalShelves),
+          ],
+        ),
       );
     });
   }
@@ -329,8 +358,10 @@ class LayoutRepository {
   static String? nearestShelfLabel({
     required BookPlacement placement,
     required List<PhysicalShelf> shelves,
+    double width = 0,
   }) {
-    final shelf = nearestShelf(placement: placement, shelves: shelves);
+    final shelf =
+        nearestShelf(placement: placement, shelves: shelves, width: width);
     final label = shelf?.label?.trim();
     return (label == null || label.isEmpty) ? null : label;
   }
@@ -339,19 +370,24 @@ class LayoutRepository {
   /// for what "standing on" means. Exposed separately from the label because
   /// grouping a room's books by shelf (the accessible room summary, plan 5
   /// #42) needs the shelf itself, and an unlabelled shelf is still a shelf.
+  ///
+  /// A book lying on others is on the shelf they are on, so it may be some way
+  /// up; more than a metre is no stack. [width] is how wide the book is there:
+  /// without it only its left edge is looked at.
   static PhysicalShelf? nearestShelf({
     required BookPlacement placement,
     required List<PhysicalShelf> shelves,
+    double width = 0,
   }) {
     PhysicalShelf? best;
-    var bestDistance = double.infinity;
+    var bestDistance = 1.0;
     for (final shelf in shelves) {
-      final left = shelf.x1 < shelf.x2 ? shelf.x1 : shelf.x2;
-      final right = shelf.x1 < shelf.x2 ? shelf.x2 : shelf.x1;
-      if (placement.x < left || placement.x > right) continue;
-      // Shelf tops are y; a book sits with its base at (or just above) one.
-      final surface = (shelf.y1 + shelf.y2) / 2;
-      final distance = surface - placement.y;
+      if (!ShelfKind.parse(shelf.kind).holdsBooks) continue;
+      final left = math.min(shelf.x1, shelf.x2);
+      final right = math.max(shelf.x1, shelf.x2);
+      if (placement.x + width < left || placement.x > right) continue;
+      // Y grows upwards: a shelf the book is on is at its base or below.
+      final distance = placement.y - (shelf.y1 + shelf.y2) / 2;
       if (distance < -0.02) continue; // the shelf is above the book
       if (distance < bestDistance) {
         bestDistance = distance;
@@ -374,6 +410,7 @@ class LayoutRepository {
         db.physicalCopies,
         db.physicalCopies.id.equalsExp(db.bookPlacements.copyId),
       ),
+      innerJoin(db.books, db.books.id.equalsExp(db.physicalCopies.bookId)),
       innerJoin(
         db.physicalEnvironments,
         db.physicalEnvironments.id.equalsExp(db.bookPlacements.environmentId),
@@ -401,7 +438,11 @@ class LayoutRepository {
         environmentName: environment.name,
         x: placement.x,
         y: placement.y,
-        shelfLabel: nearestShelfLabel(placement: placement, shelves: shelves),
+        shelfLabel: nearestShelfLabel(
+          placement: placement,
+          width: footprintOf(placement, row.readTable(db.books)).w,
+          shelves: shelves,
+        ),
       ));
     }
     sightings.sort((a, b) {
@@ -708,40 +749,24 @@ class LayoutRepository {
         color: Value(color),
       ),
     );
-    await db.customStatement(
-      'UPDATE physical_environments SET needs_publish = 1 WHERE id = '
-      '(SELECT environment_id FROM room_props WHERE id = ?)',
-      [id],
-    );
+    await _dirtyByProp(id);
   }
 
   Future<void> moveProp(String id, {required double x, required double y}) async {
     await (db.update(db.roomProps)..where((p) => p.id.equals(id)))
         .write(RoomPropsCompanion(x: Value(x), y: Value(y)));
-    await db.customStatement(
-      'UPDATE physical_environments SET needs_publish = 1 WHERE id = '
-      '(SELECT environment_id FROM room_props WHERE id = ?)',
-      [id],
-    );
+    await _dirtyByProp(id);
   }
 
   /// Moves a prop in front of the books, or back behind them.
   Future<void> setPropInFront(String id, bool inFront) async {
     await (db.update(db.roomProps)..where((p) => p.id.equals(id)))
         .write(RoomPropsCompanion(inFront: Value(inFront)));
-    await db.customStatement(
-      'UPDATE physical_environments SET needs_publish = 1 WHERE id = '
-      '(SELECT environment_id FROM room_props WHERE id = ?)',
-      [id],
-    );
+    await _dirtyByProp(id);
   }
 
   Future<void> deleteProp(String id) async {
-    await db.customStatement(
-      'UPDATE physical_environments SET needs_publish = 1 WHERE id = '
-      '(SELECT environment_id FROM room_props WHERE id = ?)',
-      [id],
-    );
+    await _dirtyByProp(id);
     await (db.delete(db.roomProps)..where((p) => p.id.equals(id))).go();
   }
 

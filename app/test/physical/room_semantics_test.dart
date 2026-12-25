@@ -106,6 +106,24 @@ void main() {
     expect([for (final s in summary) s.name], ['Cookbooks', 'Shelf 2']);
   });
 
+  test('panels, dividers and labels are not read out as shelves', () {
+    PhysicalShelf part(String id, String kind) => PhysicalShelf(
+          id: id, environmentId: 'env', x1: 0, y1: 0.4, x2: 0, y2: 2.4,
+          kind: kind, anchored: true, createdAt: DateTime(2026),
+        );
+    final summary = summarizeRoom(
+      L10nEn(),
+      shelves: [
+        part('p', 'panel'),
+        part('d', 'divider'),
+        part('l', 'label'),
+        shelf('s', y: 0.5),
+      ],
+      placed: const [],
+    );
+    expect([for (final s in summary) s.name], ['Shelf 1']);
+  });
+
   test('a book on no shelf is reported, not dropped', () {
     // Floating well above the only shelf — the canvas draws it, so the summary
     // has to mention it or the two disagree.

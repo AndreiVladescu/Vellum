@@ -2,6 +2,7 @@ import '../data/database.dart';
 import '../l10n/gen/app_localizations.dart';
 import '../l10n/labels.dart';
 import 'layout_repository.dart';
+import 'physical_metrics.dart';
 import 'room_measure.dart' show ShelfKind;
 import 'room_prop.dart';
 
@@ -86,7 +87,11 @@ List<ShelfSummary> summarizeRoom(
   required List<PlacedBook> placed,
   List<RoomProp> props = const [],
 }) {
-  final ordered = [...shelves]..sort((a, b) {
+  final ordered = [
+    // Panels, dividers and labels hold nothing, so there is nothing to read.
+    for (final s in shelves)
+      if (ShelfKind.parse(s.kind).holdsBooks) s,
+  ]..sort((a, b) {
       final byHeight = _top(b).compareTo(_top(a)); // higher first
       if (byHeight != 0) return byHeight;
       return _left(a).compareTo(_left(b));
@@ -106,6 +111,7 @@ List<ShelfSummary> summarizeRoom(
   for (final book in placed) {
     final shelf = LayoutRepository.nearestShelf(
       placement: book.placement,
+      width: footprintOf(book.placement, book.book).w,
       shelves: shelves,
     );
     if (shelf == null) {

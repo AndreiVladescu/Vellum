@@ -49,7 +49,8 @@ allowed to read.
       "x1": 0.10, "y1": 1.20,  // metres, world coordinates, Y up
       "x2": 1.90, "y2": 1.20,
       "label": "Shelf 2",      // optional
-      "kind": "shelf"          // shelf | panel | divider | label (#29)
+      "kind": "shelf",         // shelf | panel | divider | label (#29)
+      "group_id": "77e0…"      // the bookcase it is part of, or null
     }
   ],
   "placements": [
@@ -109,6 +110,8 @@ allowed to read.
   floor pieces it has; `"decor": []` means there are none. Likewise a prop
   without `color` or `in_front` leaves what the reader has, and `"color": null`
   takes the colour off. A `color` that isn't `#rrggbb` reads as null.
+- **`group_id`** is additive too. The app always writes it, null for a segment
+  that is part of no bookcase; where it is absent, a reader keeps what it has.
 - **The server does not interpret the doc.** It stores the JSON, checks it
   parses and is under the size cap, and hands it back. Any validation beyond
   that would be a second implementation of the format to keep in step.

@@ -574,7 +574,6 @@ class _EnvironmentEditorPageState extends State<EnvironmentEditorPage>
       return;
     }
     // Topmost book under the finger, if any.
-    final dragPropId = _dragPropId;
     _dragId = null;
     _dragShelfId = null;
     _dragPropId = null;
@@ -582,34 +581,6 @@ class _EnvironmentEditorPageState extends State<EnvironmentEditorPage>
     _ridingIds = const {};
     _ridingPropIds = const {};
 
-    // A released prop settles like a book: onto the highest surface beneath it,
-    // nudged clear of whatever is already there. Dropped in mid-air it goes
-    // back where it came from rather than floating, because unlike a book there
-    // is no "not on a shelf any more" state for it to fall into.
-    if (dragPropId != null) {
-      final prop = _props.where((p) => p.id == dragPropId).firstOrNull;
-      if (prop != null && _moved) {
-        final y = math.max(0.0, _propDragPos.dy);
-        final settled = _settle(
-          draggedId: prop.id,
-          x: _propDragPos.dx,
-          y: y,
-          w: prop.widthM,
-          h: prop.heightM,
-          // Put down on the floor, not let go high above it.
-          withFloor: y < 0.1,
-        );
-        if (settled.onSurface) {
-          _step(() => repo.layout.moveProp(
-                prop.id,
-                x: settled.pos.dx,
-                y: settled.pos.dy,
-              ));
-        }
-      }
-      setState(() {});
-      return;
-    }
     _camStartScale = _scale;
     _camWorldFocal = _screenToWorld(d.localFocalPoint);
     if (cameraOnly) return;
@@ -2233,12 +2204,16 @@ class _EnvironmentEditorPageState extends State<EnvironmentEditorPage>
   /// Generates the printable label sheet and hands it to the system.
   Future<void> _printLabels() async {
     final l10n = L10n.of(context);
-    if (_shelves.isEmpty) {
+    final shelves = [
+      for (final s in _shelves)
+        if (ShelfKind.parse(s.kind).holdsBooks) s,
+    ];
+    if (shelves.isEmpty) {
       _say(l10n.roomLabelsNone);
       return;
     }
     final labels = [
-      for (final s in _shelves)
+      for (final s in shelves)
         ShelfLabel(
           shelfId: s.id,
           environmentName: widget.environmentName,
