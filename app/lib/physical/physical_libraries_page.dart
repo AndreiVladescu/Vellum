@@ -8,6 +8,7 @@ import '../snack_bars.dart';
 import '../settings/app_settings.dart';
 import 'environment_editor_page.dart';
 import 'publish_room.dart';
+import 'photo/shelf_photo_page.dart';
 import '../server/server_client.dart';
 import 'shared_room_page.dart';
 import 'shelf_scan_page.dart';
@@ -175,6 +176,12 @@ class PhysicalLibrariesTab extends StatelessWidget {
                 ),
               ),
             ),
+            ListTile(
+              leading: const Icon(Icons.photo_camera_back_outlined),
+              title: Text(l10n.shelfPhotoEntryTitle),
+              subtitle: Text(l10n.shelfPhotoEntryNote),
+              onTap: () => openShelfPhoto(context, repository, settings),
+            ),
             for (final env in envs) ...[
               const Divider(height: 1),
               _roomTile(context, env),
@@ -218,6 +225,12 @@ class PhysicalLibrariesTab extends StatelessWidget {
                       promptCreateLibrary(context, repository, settings),
                   icon: const Icon(Icons.add),
                   label: Text(l10n.physicalLibsCreateRoom),
+                ),
+                const SizedBox(height: 8),
+                TextButton.icon(
+                  onPressed: () => openShelfPhoto(context, repository, settings),
+                  icon: const Icon(Icons.photo_camera_back_outlined),
+                  label: Text(l10n.shelfPhotoEntryTitle),
                 ),
               ],
             ),

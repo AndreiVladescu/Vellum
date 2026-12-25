@@ -30,6 +30,7 @@ import 'history_buttons.dart';
 import 'labels.dart';
 import 'locate.dart';
 import 'make_room.dart';
+import 'photo/shelf_photo_page.dart';
 import 'physical_metrics.dart';
 import 'placement_toolbar.dart';
 import 'prop_sheets.dart';
@@ -1782,6 +1783,9 @@ class _EnvironmentEditorPageState extends State<EnvironmentEditorPage>
         PopupMenuItem(value: 'edit', child: Text(l10n.roomMenuEditSegment)),
         if (ShelfKind.parse(s.kind).holdsBooks)
           PopupMenuItem(value: 'tidy', child: Text(l10n.roomMenuTidy)),
+        if (ShelfKind.parse(s.kind).holdsBooks)
+          PopupMenuItem(
+              value: 'photo', child: Text(l10n.shelfPhotoMenuCheck)),
         PopupMenuItem(
             value: 'delete', child: Text(l10n.roomMenuDeleteSegment)),
       ],
@@ -1790,6 +1794,13 @@ class _EnvironmentEditorPageState extends State<EnvironmentEditorPage>
     switch (choice) {
       case 'fill':
         await _addBooks(shelf: s);
+      case 'photo':
+        await openShelfPhoto(
+          context, repo, widget.settings, //
+          environmentId: widget.environmentId,
+          environmentName: widget.environmentName,
+          shelf: s,
+        );
       case 'anchor':
         final parts = _groupOf(s);
         await _step(() => repo.layout.setAnchored(
@@ -2462,6 +2473,14 @@ class _EnvironmentEditorPageState extends State<EnvironmentEditorPage>
                         await _saveSnapshot();
                       case 'stocktake':
                         await _startStocktake();
+                      case 'photo-check' || 'photo-arrange':
+                        final rebuilt = await openShelfPhoto(
+                          context, repo, widget.settings, //
+                          environmentId: widget.environmentId,
+                          environmentName: widget.environmentName,
+                          arrange: choice == 'photo-arrange',
+                        );
+                        if (rebuilt) await _loadEnvironment();
                       case 'backdrop':
                         await _chooseBackdrop();
                       case 'calibrate':
@@ -2535,6 +2554,14 @@ class _EnvironmentEditorPageState extends State<EnvironmentEditorPage>
                     PopupMenuItem(
                       value: 'stocktake',
                       child: Text(l10n.roomMenuStocktake),
+                    ),
+                    PopupMenuItem(
+                      value: 'photo-check',
+                      child: Text(l10n.shelfPhotoMenuCheck),
+                    ),
+                    PopupMenuItem(
+                      value: 'photo-arrange',
+                      child: Text(l10n.shelfPhotoMenuArrange),
                     ),
                     PopupMenuItem(value: 'help', child: Text(l10n.roomMenuHelp)),
                   ],

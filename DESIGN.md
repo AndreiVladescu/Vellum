@@ -1378,6 +1378,33 @@ The backdrop is **never published**: #47's layout document is geometry only, and
 a photo of someone's home is exactly what must not ride a share link. It rides
 backups instead, like condition photos.
 
+**A shelf from a photo** (`lib/physical/photo/`) checks a shelf against the
+library, or makes a room of it. Both work on a `SeenPhoto`: shelves in the
+photo's own coordinates, each with its books from left to right. Two things make
+one: the text recogniser on the device (`shelf_reader.dart`), and, if somebody
+has named a model for the reader's *Ask* and presses the button, a model that can
+see (`shelf_model.dart`).
+
+- **A match is only settled when it is safe.** Spines are badly read and look
+  alike, and nobody checks what looks settled. `spine_match.dart` therefore asks
+  whenever a title is short with other words beside it, is somebody's name, or
+  fits a second book nearly as well; the question shows the piece of the photo.
+  Most of the misses are print the recogniser could not read, not matching, so
+  loosening the matcher buys wrong books, not more books.
+- **"Not seen in the photo" is never "missing".** Less than half of the spines
+  are read on an ordinary photo.
+- **The model gets the photo and a fixed question, nothing about the library.**
+  The copy sent is upright, at most 2048 px, and without EXIF; redirects are not
+  followed. The answer is data from a stranger: shapes checked, numbers clamped,
+  counts and lengths capped. Matching happens on the device either way.
+- **Metres come from the books**: the distance between neighbours whose page
+  counts are known. Typing the bookcase's width wins over that. A book nobody
+  recognised leaves its place empty.
+- **Applying a plan uses the copies there are** (`copiesFor`): one that stands
+  nowhere, then one in the room being replaced, then one in another room, and
+  only then a new one. `placeBook` always adds a copy, which would double a
+  library here. A lent copy is never used. Replacing a room keeps the copies.
+
 **Localization scaffolding** (app, plan 5 #38) is `flutter_localizations` +
 `gen_l10n`, an `l10n.yaml`, and `lib/l10n/app_en.arb`. **English is the only
 locale, and the scaffolding is the deliverable** — the point is that every string

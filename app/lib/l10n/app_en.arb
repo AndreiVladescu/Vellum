@@ -9337,6 +9337,410 @@
     }
   },
 
+  "shelfPhotoMenuCheck": "Check with a photo…",
+  "@shelfPhotoMenuCheck": {
+    "description": "Menu entry of a room or shelf: compare a photo of it with the library."
+  },
+
+  "shelfPhotoMenuArrange": "Arrange from a photo…",
+  "@shelfPhotoMenuArrange": {
+    "description": "Menu entry of a room: rebuild it from a photo of the bookcase."
+  },
+
+  "shelfPhotoEntryTitle": "Photograph a shelf",
+  "@shelfPhotoEntryTitle": {
+    "description": "Entry in the list of rooms that opens the shelf photo page."
+  },
+
+  "shelfPhotoEntryNote": "See which of its books are in your library, or make a room from it.",
+  "@shelfPhotoEntryNote": {
+    "description": "Under shelfPhotoEntryTitle."
+  },
+
+  "shelfPhotoTitle": "Shelf photo",
+  "@shelfPhotoTitle": {
+    "description": "Title of the page that reads a photo of a bookcase."
+  },
+
+  "shelfPhotoTitleFor": "Shelf photo · {scope}",
+  "@shelfPhotoTitleFor": {
+    "description": "The same title when one room or shelf is being checked.",
+    "placeholders": {
+      "scope": {"type": "String"}
+    }
+  },
+
+  "shelfPhotoIntro": "Stand straight in front of the shelves and fill the picture with them. Titles you can read in the photo yourself are the ones that can be found.",
+  "@shelfPhotoIntro": {
+    "description": "Advice before taking the photo."
+  },
+
+  "shelfPhotoChoose": "Choose a photo",
+  "@shelfPhotoChoose": {
+    "description": "Button that opens the picture chooser."
+  },
+
+  "shelfPhotoAnother": "Another photo",
+  "@shelfPhotoAnother": {
+    "description": "Button that starts again with a different photo."
+  },
+
+  "shelfPhotoReadHere": "Read it on this device",
+  "@shelfPhotoReadHere": {
+    "description": "Button: read the photo with the on-device text recognition."
+  },
+
+  "shelfPhotoReadHereNote": "The photo stays here. Expect some of the titles, not all of them. It can take half a minute.",
+  "@shelfPhotoReadHereNote": {
+    "description": "Under shelfPhotoReadHere."
+  },
+
+  "shelfPhotoNoReader": "Nothing on this device can read text in pictures. On a computer, installing the program tesseract adds that.",
+  "@shelfPhotoNoReader": {
+    "description": "Instead of shelfPhotoReadHere when there is no text recognition."
+  },
+
+  "shelfPhotoAskModel": "Ask a model",
+  "@shelfPhotoAskModel": {
+    "description": "Button: send the photo to the configured AI model."
+  },
+
+  "shelfPhotoGoesLocal": "The photo goes to {model} on this machine. It can take a few minutes.",
+  "@shelfPhotoGoesLocal": {
+    "description": "Says where the photo goes when the model runs on this machine.",
+    "placeholders": {
+      "model": {"type": "String"}
+    }
+  },
+
+  "shelfPhotoWillBeSent": "The photo will be sent to {host}, without the place and date saved in it. Nothing about your library is sent.",
+  "@shelfPhotoWillBeSent": {
+    "description": "Warns that the photo leaves the device.",
+    "placeholders": {
+      "host": {"type": "String"}
+    }
+  },
+
+  "shelfPhotoModelNote": "A model that can look at pictures can read the shelf too. The photo is sent only when you press the button.",
+  "@shelfPhotoModelNote": {
+    "description": "Shown while no model is set up."
+  },
+
+  "shelfPhotoReading": "Reading the titles…",
+  "@shelfPhotoReading": {
+    "description": "While the photo is read on the device."
+  },
+
+  "shelfPhotoAsking": "Waiting for {model}…",
+  "@shelfPhotoAsking": {
+    "description": "While the model is working.",
+    "placeholders": {
+      "model": {"type": "String"}
+    }
+  },
+
+  "shelfPhotoNotPicture": "This file can’t be opened as a picture.",
+  "@shelfPhotoNotPicture": {
+    "description": "The chosen file is not a readable image."
+  },
+
+  "shelfPhotoNothing": "No books could be read in this photo. A closer or sharper one may help.",
+  "@shelfPhotoNothing": {
+    "description": "Nothing was found."
+  },
+
+  "shelfPhotoFailed": "That didn’t work: {error}",
+  "@shelfPhotoFailed": {
+    "description": "Unexpected failure while picking or reading the photo.",
+    "placeholders": {
+      "error": {"type": "String"}
+    }
+  },
+
+  "shelfPhotoByDevice": "Read on this device.",
+  "@shelfPhotoByDevice": {
+    "description": "Result line: how the photo was read."
+  },
+
+  "shelfPhotoByModel": "Read by {model}.",
+  "@shelfPhotoByModel": {
+    "description": "Result line: which model read the photo.",
+    "placeholders": {
+      "model": {"type": "String"}
+    }
+  },
+
+  "shelfPhotoFoundCount": "{count, plural, =0{None of your books were recognised.} =1{1 of your books recognised.} other{{count} of your books recognised.}}",
+  "@shelfPhotoFoundCount": {
+    "description": "Result line: books matched to the library.",
+    "placeholders": {
+      "count": {"type": "int", "format": "decimalPattern"}
+    }
+  },
+
+  "shelfPhotoUnread": "{count, plural, =1{1 more spine could not be read.} other{{count} more spines could not be read.}}",
+  "@shelfPhotoUnread": {
+    "description": "Result line: spines seen without usable text.",
+    "placeholders": {
+      "count": {"type": "int", "format": "decimalPattern"}
+    }
+  },
+
+  "shelfPhotoUnsureTitle": "Which book is this? ({count})",
+  "@shelfPhotoUnsureTitle": {
+    "description": "Heading of the spines that need the person to decide.",
+    "placeholders": {
+      "count": {"type": "int", "format": "decimalPattern"}
+    }
+  },
+
+  "shelfPhotoUnsureNote": "Compare the piece of the photo with the titles and pick one.",
+  "@shelfPhotoUnsureNote": {
+    "description": "Under shelfPhotoUnsureTitle."
+  },
+
+  "shelfPhotoNone": "None of these",
+  "@shelfPhotoNone": {
+    "description": "Choice: the spine is none of the suggested books."
+  },
+
+  "shelfPhotoOther": "Another book…",
+  "@shelfPhotoOther": {
+    "description": "Choice: pick the book from the whole library."
+  },
+
+  "shelfPhotoReads": "Reads “{text}”",
+  "@shelfPhotoReads": {
+    "description": "What was read on a spine.",
+    "placeholders": {
+      "text": {"type": "String"}
+    }
+  },
+
+  "shelfPhotoCrop": "Piece of the photo: {text}",
+  "@shelfPhotoCrop": {
+    "description": "Screen reader label of a cut-out of the photo.",
+    "placeholders": {
+      "text": {"type": "String"}
+    }
+  },
+
+  "shelfPhotoNotSeenTitle": "Not seen in the photo ({count})",
+  "@shelfPhotoNotSeenTitle": {
+    "description": "Heading: books the room has here that were not recognised.",
+    "placeholders": {
+      "count": {"type": "int", "format": "decimalPattern"}
+    }
+  },
+
+  "shelfPhotoNotSeenNote": "The room has them here. They may well still be there: many titles can’t be read in a photo.",
+  "@shelfPhotoNotSeenNote": {
+    "description": "Under shelfPhotoNotSeenTitle."
+  },
+
+  "shelfPhotoFoundTitle": "On the shelf ({count})",
+  "@shelfPhotoFoundTitle": {
+    "description": "Heading: books recognised in the photo.",
+    "placeholders": {
+      "count": {"type": "int", "format": "decimalPattern"}
+    }
+  },
+
+  "shelfPhotoUnknownTitle": "Not in your library ({count})",
+  "@shelfPhotoUnknownTitle": {
+    "description": "Heading: spines that match no book in the library.",
+    "placeholders": {
+      "count": {"type": "int", "format": "decimalPattern"}
+    }
+  },
+
+  "shelfPhotoUnknownNote": "As read off the spines, so some words may be wrong. Some may be books of yours that could not be recognised.",
+  "@shelfPhotoUnknownNote": {
+    "description": "Under shelfPhotoUnknownTitle."
+  },
+
+  "shelfPhotoAdd": "Add…",
+  "@shelfPhotoAdd": {
+    "description": "Button: search for this book and add it to the library."
+  },
+
+  "shelfPhotoChange": "Not this book?",
+  "@shelfPhotoChange": {
+    "description": "Tooltip of the button that changes what a spine was taken for."
+  },
+
+  "shelfPhotoMine": "It is in my library…",
+  "@shelfPhotoMine": {
+    "description": "Choice: pick which library book this spine is."
+  },
+
+  "shelfPhotoMakeRoom": "Make a room from this",
+  "@shelfPhotoMakeRoom": {
+    "description": "Button: go on to arranging a room from the photo."
+  },
+
+  "shelfPhotoPickTitle": "Which book is it?",
+  "@shelfPhotoPickTitle": {
+    "description": "Title of the sheet that picks one book."
+  },
+
+  "shelfPhotoSearch": "Title or author",
+  "@shelfPhotoSearch": {
+    "description": "Hint of the search field in the sheet that picks one book."
+  },
+
+  "photoRoomTitle": "Room from a photo",
+  "@photoRoomTitle": {
+    "description": "Title of the preview page."
+  },
+
+  "photoRoomPhoto": "The photo",
+  "@photoRoomPhoto": {
+    "description": "Label above the photo in the preview."
+  },
+
+  "photoRoomPreview": "The room",
+  "@photoRoomPreview": {
+    "description": "Label above the drawn room in the preview."
+  },
+
+  "photoRoomSummary": "{books, plural, =1{1 book} other{{books} books}} on {shelves, plural, =1{1 shelf} other{{shelves} shelves}}",
+  "@photoRoomSummary": {
+    "description": "What the planned room holds.",
+    "placeholders": {
+      "books": {"type": "int", "format": "decimalPattern"},
+      "shelves": {"type": "int", "format": "decimalPattern"}
+    }
+  },
+
+  "photoRoomWidth": "Width of the bookcase (cm)",
+  "@photoRoomWidth": {
+    "description": "Field for the measured width."
+  },
+
+  "photoRoomWidthBooks": "Worked out from the size of your books. Measure it for a better fit.",
+  "@photoRoomWidthBooks": {
+    "description": "Under the width when it was derived from books."
+  },
+
+  "photoRoomWidthAssumed": "Only a guess. Measure the bookcase and type it here.",
+  "@photoRoomWidthAssumed": {
+    "description": "Under the width when nothing gave a scale."
+  },
+
+  "photoRoomWidthBad": "From 20 to 600",
+  "@photoRoomWidthBad": {
+    "description": "The typed width is out of range."
+  },
+
+  "photoRoomUnknown": "{count, plural, =1{1 book in the photo is not recognised. Its place stays empty.} other{{count} books in the photo are not recognised. Their places stay empty.}}",
+  "@photoRoomUnknown": {
+    "description": "Seen books that will not be placed.",
+    "placeholders": {
+      "count": {"type": "int", "format": "decimalPattern"}
+    }
+  },
+
+  "photoRoomLeftOut": "No space at this width for: {titles}",
+  "@photoRoomLeftOut": {
+    "description": "Books that do not fit on their shelf.",
+    "placeholders": {
+      "titles": {"type": "String"}
+    }
+  },
+
+  "photoRoomTap": "Tap a book to change it or leave it out.",
+  "@photoRoomTap": {
+    "description": "Hint under the preview."
+  },
+
+  "photoRoomMove": "{count, plural, =1{Move 1 book here from another room} other{Move {count} books here from other rooms}}",
+  "@photoRoomMove": {
+    "description": "Switch: books that already stand in another room.",
+    "placeholders": {
+      "count": {"type": "int", "format": "decimalPattern"}
+    }
+  },
+
+  "photoRoomMoveOff": "They stay where they are and are left out here.",
+  "@photoRoomMoveOff": {
+    "description": "Under the switch when it is off."
+  },
+
+  "photoRoomBackdrop": "Show the photo behind the room",
+  "@photoRoomBackdrop": {
+    "description": "Switch: use the photo as the room's backdrop."
+  },
+
+  "photoRoomBackdropNote": "It is kept on this device only.",
+  "@photoRoomBackdropNote": {
+    "description": "Under photoRoomBackdrop."
+  },
+
+  "photoRoomCreate": "Create as a new room",
+  "@photoRoomCreate": {
+    "description": "Main button of the preview."
+  },
+
+  "photoRoomReplace": "Replace what is in {room}",
+  "@photoRoomReplace": {
+    "description": "Second button of the preview.",
+    "placeholders": {
+      "room": {"type": "String"}
+    }
+  },
+
+  "photoRoomReplaceTitle": "Replace what is in {room}?",
+  "@photoRoomReplaceTitle": {
+    "description": "Title of the confirmation.",
+    "placeholders": {
+      "room": {"type": "String"}
+    }
+  },
+
+  "photoRoomReplaceBody": "Its shelves, books and ornaments are taken out, and the ones from the photo are put in. All books stay in your library.",
+  "@photoRoomReplaceBody": {
+    "description": "Body of the confirmation."
+  },
+
+  "photoRoomReplaceGo": "Replace",
+  "@photoRoomReplaceGo": {
+    "description": "Confirms replacing the room."
+  },
+
+  "photoRoomName": "Name of the room",
+  "@photoRoomName": {
+    "description": "Field in the dialog that names the new room."
+  },
+
+  "photoRoomNameDefault": "Bookcase",
+  "@photoRoomNameDefault": {
+    "description": "Suggested name of the new room."
+  },
+
+  "photoRoomLeaveOut": "Leave it out",
+  "@photoRoomLeaveOut": {
+    "description": "Choice for a book in the preview."
+  },
+
+  "photoRoomChange": "Choose another book…",
+  "@photoRoomChange": {
+    "description": "Choice for a book in the preview."
+  },
+
+  "photoRoomEmpty": "None of the books in the photo are recognised yet, so there is nothing to put in a room.",
+  "@photoRoomEmpty": {
+    "description": "Instead of the preview when no book is known."
+  },
+
+  "photoRoomPreviewLabel": "Preview of the room: {summary}",
+  "@photoRoomPreviewLabel": {
+    "description": "Screen reader label of the drawn room.",
+    "placeholders": {
+      "summary": {"type": "String"}
+    }
+  },
+
   "shelfModelTooSlow": "{minutes, plural, =1{No answer in 1 minute.} other{No answer in {minutes} minutes.}} The model may be too slow for a photo.",
   "@shelfModelTooSlow": {
     "description": "The model did not answer in time.",

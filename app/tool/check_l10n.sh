@@ -141,6 +141,18 @@ MIGRATED=(
   lib/physical/layout_repository.dart
   lib/physical/locate.dart
   lib/physical/make_room.dart
+  lib/physical/photo/edge_finder.dart
+  lib/physical/photo/line_finder.dart
+  lib/physical/photo/photo_parts.dart
+  lib/physical/photo/photo_room.dart
+  lib/physical/photo/photo_room_page.dart
+  lib/physical/photo/seen_shelf.dart
+  lib/physical/photo/shelf_check.dart
+  lib/physical/photo/shelf_model.dart
+  lib/physical/photo/shelf_photo_page.dart
+  lib/physical/photo/shelf_reader.dart
+  lib/physical/photo/spine_layout.dart
+  lib/physical/photo/spine_match.dart
   lib/physical/physical_libraries_page.dart
   lib/physical/physical_metrics.dart
   lib/physical/placement_toolbar.dart

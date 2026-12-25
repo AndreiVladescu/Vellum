@@ -63,30 +63,47 @@ Future<String?> addRoomBackdrop(
   if (shot == null) return null;
 
   final ext = p.extension(shot.path).replaceFirst('.', '').toLowerCase();
-  final relative = p.join(
-    backdropDirName,
-    '${_uuid.v4()}.${ext.isEmpty ? 'jpg' : ext}',
-  );
-  final dest = File(p.join(repository.dataDir.path, relative));
-  await dest.parent.create(recursive: true);
-  // `.part` then rename, like every other blob write: a row must never point at
-  // a half-copied file, and the startup sweep already clears strays.
-  final part = File('${dest.path}.part');
   try {
-    await File(shot.path).copy(part.path);
-    await part.rename(dest.path);
+    return await storeRoomBackdrop(
+      repository,
+      environmentId,
+      await shot.readAsBytes(),
+      extension: ext.isEmpty ? 'jpg' : ext,
+    );
   } catch (e) {
-    try {
-      if (await part.exists()) await part.delete();
-    } catch (_) {
-      // Best-effort; the sweep will get it.
-    }
     if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(L10n.of(context).backdropSaveFailed('$e'))),
       );
     }
     return null;
+  }
+}
+
+/// Keeps [picture] as [environmentId]'s backdrop, in place of the one it had.
+/// Returns the stored relative path; throws when it cannot be written.
+Future<String> storeRoomBackdrop(
+  LibraryRepository repository,
+  String environmentId,
+  Uint8List picture, {
+  String extension = 'jpg',
+}) async {
+  final relative = p.join(backdropDirName, '${_uuid.v4()}.$extension');
+  final dest = File(p.join(repository.dataDir.path, relative));
+  await dest.parent.create(recursive: true);
+  // `.part` then rename, like every other blob write: a row must never point at
+  // a half-copied file, and the startup sweep already clears strays.
+  final part = File('${dest.path}.part');
+  try {
+    await part.writeAsBytes(picture);
+    await part.rename(dest.path);
+  } catch (_) {
+    try {
+      if (await part.exists()) await part.delete();
+    } catch (_) {
+      // Best-effort; the sweep will get it.
+    }
+    rethrow;
   }
 
   // The previous photo, so replacing one doesn't leak the old file.
