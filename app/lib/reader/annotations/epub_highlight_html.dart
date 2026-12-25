@@ -170,6 +170,13 @@ class HtmlTextMap {
   /// a `<mark>` around it would nest tags illegally. Runs break there instead.
   final List<bool> _wrappable;
 
+  /// Where in [text] the markup at [source] comes to: the first character
+  /// written there or after. Null past the last one.
+  int? offsetOfSource(int source) {
+    final at = _start.indexWhere((start) => start >= source);
+    return at < 0 ? null : at;
+  }
+
   /// The source spans covering `text[from..to)`, split wherever the source is
   /// not contiguous — i.e. at every intervening tag.
   ///
@@ -205,6 +212,17 @@ final _blockSpace = RegExp(
   r'<br\s*/?>|</(p|div|h[1-6]|li|tr|blockquote)>',
   caseSensitive: false,
 );
+
+/// Where in the chapter's text the element called [id] begins: what a link to
+/// `#id` points at. Null when nothing is called that.
+int? anchorOffset(String html, String id) {
+  final element = RegExp(
+    '<[^>]*\\s(?:id|name)\\s*=\\s*(["\'])${RegExp.escape(id)}\\1[^>]*>',
+  ).firstMatch(html);
+  return element == null
+      ? null
+      : mapHtmlText(html).offsetOfSource(element.start);
+}
 
 /// Walks [html] once, producing its visible text and the source span of every
 /// character in it.

@@ -1528,7 +1528,7 @@ Two rules make export then import lossless, and the importer knows both:
   comma ("King, Jr.;") stays one name;
 - a text cell starting with `=`, `+`, `-` or `@` gets a `'` in front, so a
   spreadsheet does not run it, and the importer takes it off again. The
-  console's export does not do this.
+  console's export and import do the same.
 
 ## All highlights and notes
 
@@ -1550,6 +1550,14 @@ fonts are refused.
 They are device-local and never synced. Backups include them, as they do other
 app-local files (room photos, the profile photo). A restore of an archive with
 no fonts folder keeps the ones on the device, since older archives never had it.
+
+## Places in an EPUB
+
+A reading position and a bookmark are scroll fractions. A search match, a
+highlight, a `#id` link and the sentence being read aloud are places in the
+chapter's *text*, and a share of the text is not a share of the page's height.
+Those are looked up in the laid-out chapter (`textTop` in
+`reader/epub_selection.dart`), in both layouts.
 
 ## Build order & status
 

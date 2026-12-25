@@ -8,6 +8,8 @@
 /// counted and compared here.
 library;
 
+import 'dart:ui' show BoxHeightStyle;
+
 import 'package:flutter/rendering.dart';
 
 /// A passage of a chapter's plain text: `text.substring(start, end)`, as
@@ -61,10 +63,103 @@ LocatedText? locateSelection({
 /// How many characters of [text] are not whitespace.
 int lettersIn(String text) => text.replaceAll(_spaces, '').length;
 
-/// The selectable text drawn under [root], in reading order: what the offsets
-/// of a selection there count.
-String selectableText(RenderObject root) {
-  final out = StringBuffer();
+/// How far down [column] the character at [offset] of [plain] is drawn: the
+/// middle of its line. Null when the page does not have those words.
+///
+/// The reverse of [locateSelection], and needed for the same reason: a place in
+/// the text is not a place on the page. A third of the way through the letters
+/// is not a third of the way down, with headings, pictures and short paragraphs
+/// about, so a jump has to look the words up in the laid-out chapter.
+double? textTop(RenderObject column, String plain, int offset) {
+  if (offset < 0 || offset >= plain.length) return null;
+  final page = _PageLetters.of(column);
+  final before = lettersIn(plain.substring(0, offset));
+  // The words from there on, so that a common word is not mistaken for one of
+  // its neighbours; fewer of them if the page draws something in between.
+  var length = 40;
+  var rest = plain
+      .substring(offset, (offset + 200).clamp(offset, plain.length))
+      .replaceAll(_spaces, '');
+  for (; length >= 4; length ~/= 2) {
+    final wanted = rest.length > length ? rest.substring(0, length) : rest;
+    if (wanted.isEmpty) return null;
+    var best = -1;
+    for (var at = page.letters.indexOf(wanted);
+        at >= 0;
+        at = page.letters.indexOf(wanted, at + 1)) {
+      if (best >= 0 && (at - before).abs() >= (best - before).abs()) break;
+      best = at;
+    }
+    if (best >= 0) return page.lineMiddle(best, column);
+  }
+  return null;
+}
+
+/// Where in [plain] the first line of [column] at or below [y] begins. Null
+/// when there is no text there.
+int? textOffsetAt(RenderObject column, String plain, double y) {
+  final page = _PageLetters.of(column);
+  // Lines go down the page, so the letters' heights can be searched by halves.
+  var lo = 0, hi = page.letters.length;
+  while (lo < hi) {
+    final mid = (lo + hi) >> 1;
+    final middle = page.lineMiddle(mid, column);
+    if (middle != null && middle < y) {
+      lo = mid + 1;
+    } else {
+      hi = mid;
+    }
+  }
+  if (lo >= page.letters.length) return null;
+  var seen = 0;
+  for (var i = 0; i < plain.length; i++) {
+    if (_space.hasMatch(plain[i])) continue;
+    if (seen++ == lo) return i;
+  }
+  return null;
+}
+
+/// The letters drawn under a chapter column, whitespace left out, and where
+/// each one is.
+class _PageLetters {
+  _PageLetters._(this.letters, this._places);
+
+  factory _PageLetters.of(RenderObject root) {
+    final letters = StringBuffer();
+    final places = <({RenderParagraph paragraph, int at})>[];
+    _visitText(root, (paragraph, at, piece) {
+      for (var i = 0; i < piece.length; i++) {
+        if (_space.hasMatch(piece[i])) continue;
+        letters.write(piece[i]);
+        places.add((paragraph: paragraph, at: at + i));
+      }
+    });
+    return _PageLetters._(letters.toString(), places);
+  }
+
+  final String letters;
+  final List<({RenderParagraph paragraph, int at})> _places;
+
+  double? lineMiddle(int letter, RenderObject column) {
+    final (:paragraph, :at) = _places[letter];
+    final boxes = paragraph.getBoxesForSelection(
+      TextSelection(baseOffset: at, extentOffset: at + 1),
+      boxHeightStyle: BoxHeightStyle.max,
+    );
+    if (boxes.isEmpty) return null;
+    return MatrixUtils.transformRect(
+      paragraph.getTransformTo(column),
+      boxes.first.toRect(),
+    ).center.dy;
+  }
+}
+
+/// Calls [piece] with each run of selectable text drawn under [root], in
+/// reading order, and where in its paragraph the run starts.
+void _visitText(
+  RenderObject root,
+  void Function(RenderParagraph paragraph, int at, String text) piece,
+) {
   void visit(RenderObject node) {
     if (node is! RenderParagraph) {
       node.visitChildren(visit);
@@ -75,12 +170,24 @@ String selectableText(RenderObject root) {
         .split(_placeholder);
     final inline = <RenderObject>[];
     node.visitChildren(inline.add);
+    var at = 0;
     for (var i = 0; i < pieces.length; i++) {
-      if (node.registrar != null) out.write(pieces[i]);
+      if (node.registrar != null) piece(node, at, pieces[i]);
+      at += pieces[i].length + _placeholder.length;
       if (i < inline.length) visit(inline[i]);
+    }
+    for (var i = pieces.length; i < inline.length; i++) {
+      visit(inline[i]);
     }
   }
 
   visit(root);
+}
+
+/// The selectable text drawn under [root], in reading order: what the offsets
+/// of a selection there count.
+String selectableText(RenderObject root) {
+  final out = StringBuffer();
+  _visitText(root, (_, _, text) => out.write(text));
   return out.toString();
 }

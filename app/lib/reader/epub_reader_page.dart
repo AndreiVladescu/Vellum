@@ -5,7 +5,8 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/gestures.dart'
     show HitTestResult, PointerDeviceKind, kLongPressTimeout, kTouchSlop;
-import 'package:flutter/rendering.dart' show SelectedContent;
+import 'package:flutter/rendering.dart'
+    show RenderAbstractViewport, SelectedContent;
 import 'package:flutter/scheduler.dart';
 import 'package:flutter_widget_from_html_core/flutter_widget_from_html_core.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
@@ -45,6 +46,7 @@ import 'translate/translate_sheet.dart';
 import 'tts/read_aloud.dart';
 import 'tts/read_aloud_widgets.dart';
 import 'tts/tts_controller.dart';
+import 'tts/tts_engine.dart';
 import 'tts/tts_text.dart';
 import 'reader_settings_sheet.dart';
 import '../l10n/gen/app_localizations.dart';
@@ -91,6 +93,7 @@ class EpubReaderPage extends StatefulWidget {
     this.bookFile,
     required this.repository,
     this.openAt,
+    this.ttsEngine,
   });
 
   /// The book to read, carrying the place to open at (`lastReadPage` and
@@ -107,6 +110,9 @@ class EpubReaderPage extends StatefulWidget {
   /// As with [ReaderPage.initialPage], the saved place is left alone until the
   /// reader moves on from there.
   final AnnotationLocator? openAt;
+
+  /// The voice that reads aloud; the platform's own unless a test names one.
+  final TtsEngine? ttsEngine;
 
   @override
   State<EpubReaderPage> createState() => _EpubReaderPageState();
@@ -151,6 +157,11 @@ class _EpubReaderPageState extends State<EpubReaderPage>
   bool get _layoutStuck =>
       DateTime.now().difference(_notReadySince) > _layoutPatience;
 
+  /// The place in the chapter's text last jumped to, while the reader has not
+  /// moved from it: looked up again after each new layout (a picture that
+  /// finished loading, a new text size), so the words stay on the page.
+  int? _heldText;
+
   /// The layout last built, to notice the preference changing under us.
   EpubLayout? _layout;
 
@@ -167,7 +178,11 @@ class _EpubReaderPageState extends State<EpubReaderPage>
 
   /// Read aloud (roadmap v1.4.3). Created with the page so that closing it
   /// silences it.
-  late final ReadAloud _readAloud = ReadAloud(source: _EpubSpeech(this));
+  late final ReadAloud _readAloud = ReadAloud(
+    source: _EpubSpeech(this),
+    engine: widget.ttsEngine,
+    useDeviceAudio: widget.ttsEngine == null,
+  );
   bool _speaking = false;
 
   void _onSpeechChanged() {
@@ -476,6 +491,7 @@ class _EpubReaderPageState extends State<EpubReaderPage>
   /// the same scroll fraction, which is also what is saved.
   void _switchLayout(EpubLayout? layout) {
     _layout = layout;
+    _heldText = null;
     if (layout == EpubLayout.paged) {
       if (_autoScrolling) _stopAutoScroll();
       if (_scroll.hasClients) _anchor = AtScrollFraction(_scrollFraction);
@@ -512,6 +528,85 @@ class _EpubReaderPageState extends State<EpubReaderPage>
     if (!mounted) return;
     if (pages.ready) _notReadySince = DateTime.now();
     setState(() => _pages = pages);
+    _showHeldText();
+  }
+
+  /// One chapter's text, kept because taking it from the markup is work and
+  /// read aloud asks for it at every sentence.
+  ({EpubChapter chapter, String text})? _plain;
+  String _plainOf(EpubChapter chapter) {
+    final last = _plain;
+    if (last != null && identical(last.chapter, chapter)) return last.text;
+    final text = chapter.plainText;
+    _plain = (chapter: chapter, text: text);
+    return text;
+  }
+
+  /// The chapter as laid out, in either layout.
+  RenderBox? get _column {
+    final box = _selectionArea.currentContext?.findRenderObject();
+    return box is RenderBox && box.hasSize ? box : null;
+  }
+
+  /// How far down the laid-out chapter the character at [offset] is.
+  double? _textTop(int offset) {
+    final column = _column;
+    final epub = _loaded;
+    if (column == null || epub == null) return null;
+    return textTop(column, _plainOf(epub.chapters[_chapter]), offset);
+  }
+
+  /// Scrolled mode: where the chapter starts in the scroll view.
+  double? get _columnStart {
+    final column = _column;
+    if (column == null) return null;
+    return RenderAbstractViewport.maybeOf(column)
+        ?.getOffsetToReveal(column, 0)
+        .offset;
+  }
+
+  /// Shows the text at [offset] of the current chapter's plain text: a search
+  /// match, a highlight, a link's target.
+  ///
+  /// [fallback], the offset's share of the text, is where to be until the
+  /// chapter is laid out, and if the words can't be found in it.
+  void _jumpToText(int offset, {required double fallback}) {
+    if (_paged) {
+      _jumpInChapter(fallback);
+      _heldText = offset;
+      // At once in the chapter already showing; [_onPaginated] otherwise.
+      _showHeldText();
+      return;
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_scroll.hasClients) return;
+      _scroll.jumpTo(_scrollTargetOf(offset, fallback: fallback));
+    });
+  }
+
+  /// How far to scroll for the text at [offset] to stand a little below the
+  /// top, or [fallback] of the way when it can't be found.
+  double _scrollTargetOf(int offset, {required double fallback}) {
+    final position = _scroll.position;
+    final top = _textTop(offset);
+    final start = _columnStart;
+    final target = top == null || start == null
+        ? fallback.clamp(0.0, 1.0) * position.maxScrollExtent
+        : start + top - position.viewportDimension * 0.25;
+    return target.clamp(0.0, position.maxScrollExtent);
+  }
+
+  /// Turns to the page [_heldText] is on, once there are pages to turn to.
+  void _showHeldText() {
+    final held = _heldText;
+    final pages = _pages;
+    if (held == null || !_paged || pages == null || !pages.ready) return;
+    final top = _textTop(held);
+    if (top == null) return;
+    final anchor = AtContentFraction(top / pages.contentHeight);
+    if (anchor == _anchor) return;
+    setState(() => _anchor = anchor);
+    _savePositionSoon();
   }
 
   /// A few lines' worth of scrolling — the arrow keys in scrolled mode.
@@ -983,7 +1078,7 @@ class _EpubReaderPageState extends State<EpubReaderPage>
     if (epub == null || index < 0 || index >= _hits.length) return;
     final hit = _hits[index];
     _goTo(hit.chapter, epub.chapters.length);
-    _jumpInChapter(hit.fraction);
+    _jumpToText(hit.start, fallback: hit.fraction);
   }
 
   /// Moves to [fraction] of the current chapter, in either layout — after the
@@ -1002,6 +1097,17 @@ class _EpubReaderPageState extends State<EpubReaderPage>
       final max = _scroll.position.maxScrollExtent;
       if (max > 0) _scroll.jumpTo(f * max);
     });
+  }
+
+  /// Turns to what a `#id` link in [chapter] points at. False for any other
+  /// link.
+  bool _followLink(EpubChapter chapter, String url) {
+    if (!url.startsWith('#')) return false;
+    final offset = anchorOffset(chapter.html, url.substring(1));
+    if (offset == null) return false;
+    _jumpToText(offset,
+        fallback: offset / math.max(1, _plainOf(chapter).length));
+    return true;
   }
 
   /// Go to chapter N. Chapters are what this reader turns, and what the saved
@@ -1058,9 +1164,8 @@ class _EpubReaderPageState extends State<EpubReaderPage>
       return;
     }
     _readAloud.bookLanguage = epub.language;
-    final length = epub.chapters[_chapter].plainText.length;
     final offset = _locateSelection(epub)?.start ??
-        (_topOfViewFraction() * length).floor();
+        _topOfViewOffset(_plainOf(epub.chapters[_chapter]));
     await _readAloud.start(_chapter, offset: offset);
     if (mounted && _readAloud.controller.current == null &&
         !_readAloud.controller.active) {
@@ -1068,89 +1173,88 @@ class _EpubReaderPageState extends State<EpubReaderPage>
     }
   }
 
-  /// How far down the chapter's text the top of the page is, as a proportion
-  /// of the whole — the same measure [_followSpeech] moves by.
-  double _topOfViewFraction() {
+  /// Where in the chapter's text the top of the page is.
+  int _topOfViewOffset(String plain) {
     final pages = _pages;
-    if (_paged && pages != null && pages.ready) {
-      return pages.contentFractionOf(pages.pageFor(_anchor));
+    final column = _column;
+    if (column != null) {
+      double? top;
+      if (_paged && pages != null && pages.ready) {
+        top = pages.starts[pages.pageFor(_anchor)];
+      } else if (!_paged && _scroll.hasClients) {
+        final start = _columnStart;
+        if (start != null) top = _scroll.offset - start;
+      }
+      if (top != null) {
+        final offset = textOffsetAt(column, plain, top);
+        if (offset != null) return offset;
+      }
     }
-    if (!_paged && _scroll.hasClients) {
-      final extent = _scroll.position.maxScrollExtent +
-          _scroll.position.viewportDimension;
-      return extent <= 0 ? 0 : (_scroll.offset / extent).clamp(0.0, 1.0);
-    }
-    return switch (_anchor) {
-      AtScrollFraction(:final fraction) => fraction,
-      AtContentFraction(:final fraction) => fraction,
-    };
+    return (_positionFraction * plain.length).floor();
   }
 
   /// Brings the sentence being spoken into view: the chapter it is in, then —
-  /// paged — the page it is on, or — scrolled — a scroll that keeps it in the
-  /// upper part of the screen.
-  ///
-  /// **Approximate by design.** The place is the sentence's share of the
-  /// chapter's text, mapped onto the share of its laid-out height; a chapter
-  /// that is mostly pictures puts the two out by a little. It errs by a
-  /// sentence or a page at most, and the voice, not the view, is what keeps
-  /// the place.
-  void _followSpeech(int chapter, TtsChunk chunk, int textLength) {
+  /// paged — the page it starts on, or — scrolled — a scroll that keeps it in
+  /// the upper part of the screen.
+  void _followSpeech(int chapter, TtsChunk chunk) {
     if (!mounted) return;
     _sitting.active();
     if (chapter != _chapter) _goTo(chapter, _count);
-    final fraction = textLength <= 0 ? 0.0 : chunk.start / textLength;
+    // The voice leads now, not the last jump.
+    _heldText = null;
+    final y = _textTop(chunk.start);
+    if (y == null) return;
     if (_paged) {
       final pages = _pages;
-      if (pages == null || !pages.ready || chapter != _chapter) return;
-      final target = pages.pageAt(fraction * pages.contentHeight);
+      if (pages == null || !pages.ready) return;
+      final target = pages.pageAt(y);
       if (target != pages.pageFor(_anchor)) _turnTo(pages, target);
       return;
     }
-    if (!_scroll.hasClients) return;
+    final start = _columnStart;
+    if (!_scroll.hasClients || start == null) return;
     final position = _scroll.position;
-    final extent = position.maxScrollExtent + position.viewportDimension;
-    final y = fraction * extent;
+    final at = start + y;
     final top = position.pixels;
     final view = position.viewportDimension;
-    if (y < top + view * 0.05 || y > top + view * 0.7) {
+    if (at < top + view * 0.05 || at > top + view * 0.7) {
       _scroll.animateTo(
-        (y - view * 0.25).clamp(0.0, position.maxScrollExtent),
+        (at - view * 0.25).clamp(0.0, position.maxScrollExtent),
         duration: const Duration(milliseconds: 300),
         curve: Curves.easeOut,
       );
     }
   }
 
-  /// The chapter and height a locator points at, or null for a PDF one.
-  ({int chapter, double fraction})? _placeOf(
-          AnnotationLocator locator, EpubBook epub) =>
-      switch (locator) {
-        EpubScrollLocator(:final chapter, :final fraction) =>
-          (chapter: chapter, fraction: fraction),
-        EpubTextLocator(:final chapter, :final start)
-            when chapter < epub.chapters.length =>
-          (
-            chapter: chapter,
-            // Approximate: scroll to where that character sits in the
-            // chapter's text. Good enough to land on the passage.
-            fraction: epub.chapters[chapter].plainText.isEmpty
-                ? 0.0
-                : start / epub.chapters[chapter].plainText.length,
-          ),
-        _ => null,
-      };
-
-  /// Opens at [EpubReaderPage.openAt] without writing anything down.
-  void _lookAt(({int chapter, double fraction}) place, int count) {
-    _chapter = place.chapter.clamp(0, count - 1);
-    final fraction = place.fraction.clamp(0.0, 1.0).toDouble();
-    _anchor = AtScrollFraction(fraction);
+  /// Opens at [EpubReaderPage.openAt] without writing anything down. False when
+  /// it is not a place in this book.
+  bool _lookAt(AnnotationLocator? locator, EpubBook epub) {
+    final (int chapter, double fraction, int? text) = switch (locator) {
+      EpubScrollLocator(:final chapter, :final fraction) =>
+        (chapter, fraction, null),
+      EpubTextLocator(:final chapter, :final start)
+          when chapter < epub.chapters.length =>
+        (
+          chapter,
+          start / math.max(1, _plainOf(epub.chapters[chapter]).length),
+          start,
+        ),
+      _ => (-1, 0, null),
+    };
+    if (chapter < 0) return false;
+    _chapter = chapter.clamp(0, epub.chapters.length - 1);
+    final fallback = fraction.clamp(0.0, 1.0).toDouble();
+    // Paged: a place in the text is looked up once the pages are cut.
+    _anchor = AtScrollFraction(fallback);
+    _heldText = text;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !_scroll.hasClients) return;
-      _scroll.jumpTo(fraction * _scroll.position.maxScrollExtent);
+      _scroll.jumpTo(text == null
+          ? fallback * _scroll.position.maxScrollExtent
+          : _scrollTargetOf(text, fallback: fallback));
       _lookedAt = _scroll.offset;
     });
+    return true;
   }
 
   void _openPanel(EpubBook epub) {
@@ -1164,11 +1268,18 @@ class _EpubReaderPageState extends State<EpubReaderPage>
           book: widget.book,
           store: _annotations,
           onJump: (locator) {
-            final target = _placeOf(locator, epub);
             Navigator.of(context).pop();
-            if (target == null) return;
-            _goTo(target.chapter, epub.chapters.length);
-            _jumpInChapter(target.fraction);
+            switch (locator) {
+              case EpubScrollLocator(:final chapter, :final fraction):
+                _goTo(chapter, epub.chapters.length);
+                _jumpInChapter(fraction);
+              case EpubTextLocator(:final chapter, :final start):
+                _goTo(chapter, epub.chapters.length);
+                final length = _plainOf(epub.chapters[_chapter]).length;
+                _jumpToText(start,
+                    fallback: length == 0 ? 0 : start / length);
+              default:
+            }
           },
         ),
       ),
@@ -1323,6 +1434,7 @@ class _EpubReaderPageState extends State<EpubReaderPage>
     // A page turned by hand gives the next timed turn a fresh interval.
     if (_autoPageTimer?.isActive ?? false) _scheduleAutoPage();
     _looking = false;
+    _heldText = null;
     setState(() => _anchor = AtContentFraction(pages.contentFractionOf(page)));
     _sitting.active();
     _savePositionSoon();
@@ -1334,6 +1446,7 @@ class _EpubReaderPageState extends State<EpubReaderPage>
     final target = index.clamp(0, count - 1);
     final changed = target != _chapter;
     _looking = false;
+    _heldText = null;
     setState(() {
       _chapter = target;
       _anchor = AtScrollFraction(fraction);
@@ -1429,11 +1542,7 @@ class _EpubReaderPageState extends State<EpubReaderPage>
         if (!_restored) {
           // Saved position is 1-based (like PDF pages); clamp for safety.
           _restored = true;
-          final openAt = widget.openAt;
-          final place = openAt == null ? null : _placeOf(openAt, epub);
-          if (place != null) {
-            _lookAt(place, count);
-          } else {
+          if (!_lookAt(widget.openAt, epub)) {
             _looking = false;
             _chapter = epubPositionFrom(
               progress: widget.book.readingProgress,
@@ -1716,6 +1825,9 @@ class _EpubReaderPageState extends State<EpubReaderPage>
                       : null,
                   factoryBuilder:
                       dark ? NightModeFactory.new : ReaderHtmlFactory.new,
+                  // Paged mode has no scroll view for a link within the
+                  // chapter to move, so it is turned to here.
+                  onTapUrl: (url) => _paged && _followLink(chapter, url),
                 ),
               ),
             );
@@ -1964,26 +2076,26 @@ class _EpubSpeech implements TtsSource {
   _EpubSpeech(this._state);
 
   final _EpubReaderPageState _state;
-  final _cache = <int, ({List<TtsChunk> chunks, int length})>{};
+  final _cache = <int, List<TtsChunk>>{};
 
   @override
   int get sectionCount => _state._count;
 
-  ({List<TtsChunk> chunks, int length}) _of(int section) {
+  List<TtsChunk> _of(int section) {
     final hit = _cache[section];
     if (hit != null) return hit;
     final text = _state._loaded!.chapters[section].plainText;
     // A chapter either side of the one being read is all that is revisited.
     if (_cache.length > 3) _cache.remove(_cache.keys.first);
-    return _cache[section] = (chunks: speechChunks(text), length: text.length);
+    return _cache[section] = speechChunks(text);
   }
 
   @override
-  Future<List<TtsChunk>> chunksOf(int section) async => _of(section).chunks;
+  Future<List<TtsChunk>> chunksOf(int section) async => _of(section);
 
   @override
   void onSpeaking(int section, int index, TtsChunk chunk) =>
-      _state._followSpeech(section, chunk, _of(section).length);
+      _state._followSpeech(section, chunk);
 
   @override
   void onSectionSkipped(int section) {}
