@@ -19,6 +19,7 @@ import 'package:http/http.dart' as http;
 import 'package:xml/xml.dart';
 
 import '../add_book/isbn.dart';
+import '../reader/html_entities.dart';
 import 'metadata.dart';
 
 /// One place to look a book up.
@@ -138,7 +139,11 @@ class GoogleBooksClient extends BookCatalogue {
       isbn: preferredIsbn(dc.isbns),
       coverUrl: id == null || !hasCover ? null : googleCover(id),
       // The feed shortens it to a sentence or two; better than nothing.
-      description: dc.first('description'),
+      // Escaped once more than the XML asks for ("Muad&#39;Dib").
+      description: switch (dc.first('description')) {
+        final text? => decodeHtmlEntities(text),
+        null => null,
+      },
       subjects: dc.all('subject'),
       publisher: dc.first('publisher'),
       pageCount: pagesIn(dc.all('format')),
@@ -791,7 +796,7 @@ String? cleanPublisher(List<String> values) {
       : withPlace.split(' : ').elementAt(1).split(' ; ').first;
   text = text
       .replaceFirst(RegExp(r'\s*\([^)]*\)\s*$'), '')
-      .replaceFirst(RegExp(r',?\s*(?:cop\.?|c|©|p)?\s*\[?\d{4}\]?\.?$'), '');
+      .replaceFirst(RegExp(r'(?:,\s*|\s+)(?:cop\.?|c|©|p)?\s*\[?\d{4}\]?\.?$'), '');
   text = trimIsbd(text);
   return text.isEmpty ? null : text;
 }

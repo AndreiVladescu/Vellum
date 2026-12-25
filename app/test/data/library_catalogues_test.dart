@@ -25,7 +25,7 @@ void main() {
 <entry><title type="text">Solenoid</title>
 <link rel="http://schemas.google.com/books/2008/thumbnail" href="http://books.google.com/x"/>
 <dc:creator>Mircea Cărtărescu</dc:creator><dc:date>2019-09-23</dc:date>
-<dc:description>Genial.</dc:description><dc:format>1275 pages</dc:format>
+<dc:description>Muad&amp;#39;Dib.</dc:description><dc:format>1275 pages</dc:format>
 <dc:format>book</dc:format><dc:identifier>ga2WDwAAQBAJ</dc:identifier>
 <dc:identifier>ISBN:9783552059634</dc:identifier>
 <dc:identifier>ISBN:3552059636</dc:identifier>
@@ -40,6 +40,7 @@ void main() {
     expect(book.firstPublishYear, 2019);
     expect(book.pageCount, 1275);
     expect(book.publisher, 'Paul Zsolnay Verlag');
+    expect(book.description, "Muad'Dib.");
     expect(book.isbns, ['9783552059634'], reason: 'one book, two spellings');
     expect('${book.coverUrl}', contains('ga2WDwAAQBAJ'));
   });
@@ -266,6 +267,11 @@ void main() {
         reason: 'a record number that happens to pass the check');
     expect(isbnsIn(['0141439513']), ['9780141439518']);
     expect(isbnsIn(['1272076092', '(OCoLC)434639662']), isEmpty);
+  });
+
+  test('publishers', () {
+    expect(cleanPublisher(['Penguin Group 2015']), 'Penguin Group');
+    expect(cleanPublisher(['Torino : Einaudi, c2015']), 'Einaudi');
   });
 
   test('years and pages', () {

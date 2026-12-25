@@ -115,9 +115,8 @@ proxy.
   stocktake of a room, and print shelf labels.
 
 **Getting your library in**
-- Search Open Library, Google Books and ten national and regional library
-  catalogues, and the cover, author and description
-  fill themselves in.
+- Search Open Library, Google Books and ten library catalogues, and the cover,
+  author and description fill themselves in.
 - Import a folder of files, a Calibre library, a Goodreads or StoryGraph export
   (with your ratings, shelves and reviews), or an OPDS catalogue. Every import
   shows you what it found before it writes anything.
@@ -291,7 +290,8 @@ Then you'll be looking at an empty shelf with an **Add book** button.
 
 **Add a book you own the file for.** Press *Add book*, search by title or
 author, pick the right result, and attach your PDF or EPUB. Vellum fills in the
-cover, author, publisher and description from the online catalogues, so you usually only type a few words.
+cover, author, publisher and description from the online catalogues, so you
+usually only type a few words.
 
 **Don't have the file?** Add it anyway. A book with no file is a record of a
 physical copy — where it is on your shelves, and who you lent it to.
