@@ -1,7 +1,7 @@
 // The book detail dialog.
 
 import { S } from './state.js';
-import { esc, toast } from './dom.js';
+import { esc, matchCover, toast } from './dom.js';
 import { api, downloadFile, hydrateImages } from './api.js';
 import { ask, closeModal } from './dialogs.js';
 import { loadAll } from './books.js';
@@ -167,9 +167,7 @@ export async function enrichFromDetail(id){
     (DETAIL.results.length > 1 ? 'es' : '') + ' — click one to fill the form. ' +
     'Nothing is saved until you press Save.';
   box.innerHTML = DETAIL.results.map((r,i) => {
-    const cover = r.cover_id
-      ? 'https://covers.openlibrary.org/b/id/'+r.cover_id+'-S.jpg'
-      : (r.cover_url || '');
+    const cover = matchCover(r);
     const meta = [(r.authors||[]).join(', '), r.first_publish_year||'', r.publisher||'']
       .filter(Boolean).join(', ');
     return '<div class="ab-item" data-act="pickdetail" data-i="'+i+'">'+

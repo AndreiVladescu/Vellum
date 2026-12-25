@@ -25,3 +25,13 @@ export function plural(n, one, many){ return n + ' ' + (n === 1 ? one : many || 
 export function key(g,b){ return g+'|'+b; }
 export function authorStr(b){ return (b.authors||[]).join(', '); }
 export function bookTags(b){ return S.groups.filter(g=>S.members.has(key(g.id,b.id))); }
+
+/// The small cover beside an online search result, or ''. The addresses in a
+/// result are of full-size covers; both sites have a small one next to it.
+export function matchCover(r){
+  if (r.cover_id) return 'https://covers.openlibrary.org/b/id/'+r.cover_id+'-S.jpg';
+  const url = r.cover_url || (r.other_covers||[])[0] || '';
+  return url
+    .replace(/^(https:\/\/covers\.openlibrary\.org\/.+)-L\.jpg$/, '$1-S.jpg')
+    .replace('fife=w800-h1200', 'fife=w80-h120');
+}

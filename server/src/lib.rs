@@ -633,18 +633,34 @@ pub fn router(state: AppState) -> Router {
 /// object URL, so the token never rides the URL), and the pages' inline
 /// `<style>`/`<script>` (no external/CDN assets) are permitted. `object-src` and
 /// framing are denied outright.
+///
+/// The console alone gets [`CONSOLE_CSP`]: a book opened in the reader must not
+/// be able to load a picture from outside.
 const CSP: &str = "default-src 'self'; img-src 'self' data: blob:; \
+    style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; \
+    object-src 'none'; base-uri 'none'; frame-ancestors 'none'";
+
+/// [`CSP`], and the covers beside online search results. Open Library sends most
+/// of its own on to the Internet Archive.
+const CONSOLE_CSP: &str = "default-src 'self'; img-src 'self' data: blob: \
+    https://covers.openlibrary.org https://books.google.com https://cover.openbd.jp \
+    https://archive.org https://*.us.archive.org; \
     style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; \
     object-src 'none'; base-uri 'none'; frame-ancestors 'none'";
 
 /// Adds baseline hardening headers to every response: block MIME-sniffing,
 /// forbid framing (clickjacking), and apply the CSP above.
 async fn security_headers(req: Request, next: Next) -> Response {
+    let csp = if req.uri().path() == "/" {
+        CONSOLE_CSP
+    } else {
+        CSP
+    };
     let mut res = next.run(req).await;
     let h = res.headers_mut();
     h.insert(X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
     h.insert(X_FRAME_OPTIONS, HeaderValue::from_static("DENY"));
-    h.insert(CONTENT_SECURITY_POLICY, HeaderValue::from_static(CSP));
+    h.insert(CONTENT_SECURITY_POLICY, HeaderValue::from_static(csp));
     res
 }
 

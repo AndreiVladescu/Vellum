@@ -1,7 +1,7 @@
 // The Add-book dialog.
 
 import { S } from './state.js';
-import { esc, toast } from './dom.js';
+import { esc, matchCover, toast } from './dom.js';
 import { api } from './api.js';
 import { closeModal } from './dialogs.js';
 import { loadAll } from './books.js';
@@ -115,7 +115,7 @@ export async function runLookup(){
     if (!list.length){ status.textContent = 'No online matches — you can still create the book from what you’ve entered.'; return; }
     status.textContent = list.length+' match'+(list.length>1?'es':'')+' — click one to fill the form.';
     box.innerHTML = list.map((r,i)=>{
-      const cover = r.cover_id ? 'https://covers.openlibrary.org/b/id/'+r.cover_id+'-S.jpg' : (r.cover_url||'');
+      const cover = matchCover(r);
       const meta = [ (r.authors||[]).join(', '), r.first_publish_year||'' ].filter(Boolean).join(', ');
       return '<div class="ab-item" onclick="pickCandidate('+i+')">'+
         (cover ? '<img src="'+esc(cover)+'" alt="" onerror="this.remove()">' : '<div class="ab-noimg"></div>')+

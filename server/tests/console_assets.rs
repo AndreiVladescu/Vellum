@@ -89,6 +89,16 @@ async fn the_page_loads_the_entry_module_and_the_csp_allows_it() {
         .unwrap()
         .to_string();
     assert!(csp.contains("script-src 'self'"), "{csp}");
+    // The covers beside online search results come from the catalogues.
+    for host in ["covers.openlibrary.org", "books.google.com"] {
+        assert!(csp.contains(&format!("https://{host}")), "{csp}");
+    }
+    // A book open in the reader must not reach outside.
+    let other = get(&app, "/health").await;
+    let csp = other.headers()[header::CONTENT_SECURITY_POLICY]
+        .to_str()
+        .unwrap();
+    assert!(csp.contains("img-src 'self' data: blob:;"), "{csp}");
     let body = axum::body::to_bytes(res.into_body(), usize::MAX)
         .await
         .unwrap();

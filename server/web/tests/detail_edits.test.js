@@ -194,6 +194,22 @@ async function main() {
     assert.strictEqual(s.pendingDetailEdits(), null, 'and leaves nothing to save');
   });
 
+  await checkAsync('each match shows a small cover, whichever catalogue it is from', async () => {
+    const s = load(panel(), [
+      { title: 'A', cover_id: 7 },
+      { title: 'B', cover_url: 'https://books.google.com/books/x/abc?fife=w800-h1200' },
+      { title: 'C', cover_url: null, other_covers: ['https://covers.openlibrary.org/b/id/9-L.jpg'] },
+      { title: 'D' },
+    ]);
+    await s.enrichFromDetail('b1');
+    const html = s.document.getElementById('d-results').innerHTML;
+    assert.deepEqual([...html.matchAll(/<img src="([^"]+)"/g)].map((m) => m[1]), [
+      'https://covers.openlibrary.org/b/id/7-S.jpg',
+      'https://books.google.com/books/x/abc?fife=w80-h120',
+      'https://covers.openlibrary.org/b/id/9-S.jpg',
+    ]);
+  });
+
   await checkAsync('a fresh panel is not dirty, so Cancel asks nothing', async () => {
     const s = load(panel(), []);
     assert.strictEqual(s.detailIsDirty(), false);
