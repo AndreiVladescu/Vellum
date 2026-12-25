@@ -44,7 +44,7 @@ const sandbox = {
 vm.createContext(sandbox);
 vm.runInContext(source, sandbox);
 
-const { parseCatalogue, fromFilename, splitAuthors, parseCSV } = sandbox;
+const { parseCatalogue, fromFilename, splitAuthors, parseCSV, csvCell } = sandbox;
 
 let failures = 0;
 function check(name, fn) {
@@ -73,6 +73,16 @@ check('reads a plain catalogue', () => {
   assert.strictEqual(items[0].title, 'Dune');
   assert.deepEqual(items[0].authors, ['Frank Herbert']);
   assert.strictEqual(items[0].published_year, 1965);
+});
+
+check('a title that looks like a formula is guarded, and comes back as it was', () => {
+  for (const title of ['=HYPERLINK("x")', '+1', '-30-', '@home', "'=quoted", "'Salem's Lot"]) {
+    const cell = csvCell(title);
+    assert.doesNotMatch(cell, /^"?[=+@-]/);
+    const { items } = parseCatalogue('title,authors\n' + cell + ',A');
+    assert.strictEqual(items[0].title, title);
+  }
+  assert.strictEqual(csvCell(-5), '-5', 'a number stays a number');
 });
 
 check('understands the aliases a real export uses', () => {

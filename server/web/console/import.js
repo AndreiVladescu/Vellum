@@ -159,7 +159,9 @@ export function parseCatalogue(text){
     return items.length ? { items } : { error:'No rows with a title.' };
   }
 
-  const rows = parseCSV(trimmed);
+  // Our own exports put a ' before a cell a spreadsheet would run (export.js).
+  const rows = parseCSV(trimmed)
+    .map(r=>r.map(c=>/^'+[=+\-@\t\r]/.test(c) ? c.slice(1) : c));
   if (!rows.length) return { error:'Nothing to parse.' };
   const header = rows[0].map(h=>h.trim().toLowerCase());
   const idx = names=>{ for(const n of names){ const i=header.indexOf(n); if(i>=0) return i; } return -1; };

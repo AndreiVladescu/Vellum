@@ -10,10 +10,13 @@ export function download(name, text, mime){
   const a = document.createElement('a'); a.href=url; a.download=name; a.click();
   setTimeout(()=>URL.revokeObjectURL(url), 1000);
 }
+// A title starting with = + - @ would run as a formula in a spreadsheet, so it
+// gets a ' in front; importing the file takes it off again.
 export function csvCell(v){
   if (v==null) v='';
+  if (typeof v==='string' && /^'*[=+\-@\t\r]/.test(v)) v = "'"+v;
   v = String(v);
-  return /[",\n]/.test(v) ? '"'+v.replace(/"/g,'""')+'"' : v;
+  return /[",\r\n]/.test(v) ? '"'+v.replace(/"/g,'""')+'"' : v;
 }
 // Exports only cover what's loaded into S.books (§3's paged /api/books), so
 // a library with more pages remaining needs "Load more" clicked first or the
