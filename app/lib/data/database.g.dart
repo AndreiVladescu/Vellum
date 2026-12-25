@@ -12765,6 +12765,381 @@ class AudioChaptersCompanion extends UpdateCompanion<AudioChapter> {
   }
 }
 
+class $UpNextTable extends UpNext with TableInfo<$UpNextTable, UpNextEntry> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $UpNextTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _bookIdMeta = const VerificationMeta('bookId');
+  @override
+  late final GeneratedColumn<String> bookId = GeneratedColumn<String>(
+    'book_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'REFERENCES books (id)',
+    ),
+  );
+  static const VerificationMeta _positionMeta = const VerificationMeta(
+    'position',
+  );
+  @override
+  late final GeneratedColumn<String> position = GeneratedColumn<String>(
+    'position',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _removedMeta = const VerificationMeta(
+    'removed',
+  );
+  @override
+  late final GeneratedColumn<bool> removed = GeneratedColumn<bool>(
+    'removed',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("removed" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
+  static const VerificationMeta _updatedAtMeta = const VerificationMeta(
+    'updatedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> updatedAt = GeneratedColumn<DateTime>(
+    'updated_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+    defaultValue: currentDateAndTime,
+  );
+  static const VerificationMeta _needsPushMeta = const VerificationMeta(
+    'needsPush',
+  );
+  @override
+  late final GeneratedColumn<bool> needsPush = GeneratedColumn<bool>(
+    'needs_push',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("needs_push" IN (0, 1))',
+    ),
+    defaultValue: const Constant(true),
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    bookId,
+    position,
+    removed,
+    updatedAt,
+    needsPush,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'up_next';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<UpNextEntry> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('book_id')) {
+      context.handle(
+        _bookIdMeta,
+        bookId.isAcceptableOrUnknown(data['book_id']!, _bookIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_bookIdMeta);
+    }
+    if (data.containsKey('position')) {
+      context.handle(
+        _positionMeta,
+        position.isAcceptableOrUnknown(data['position']!, _positionMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_positionMeta);
+    }
+    if (data.containsKey('removed')) {
+      context.handle(
+        _removedMeta,
+        removed.isAcceptableOrUnknown(data['removed']!, _removedMeta),
+      );
+    }
+    if (data.containsKey('updated_at')) {
+      context.handle(
+        _updatedAtMeta,
+        updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta),
+      );
+    }
+    if (data.containsKey('needs_push')) {
+      context.handle(
+        _needsPushMeta,
+        needsPush.isAcceptableOrUnknown(data['needs_push']!, _needsPushMeta),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {bookId};
+  @override
+  UpNextEntry map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return UpNextEntry(
+      bookId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}book_id'],
+      )!,
+      position: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}position'],
+      )!,
+      removed: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}removed'],
+      )!,
+      updatedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}updated_at'],
+      )!,
+      needsPush: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}needs_push'],
+      )!,
+    );
+  }
+
+  @override
+  $UpNextTable createAlias(String alias) {
+    return $UpNextTable(attachedDatabase, alias);
+  }
+}
+
+class UpNextEntry extends DataClass implements Insertable<UpNextEntry> {
+  final String bookId;
+
+  /// Where the book stands: a sort key (`sort_key.dart`), not a number, so that
+  /// moving one book writes one row and two devices reordering offline don't
+  /// undo each other. Equal keys go by [bookId].
+  final String position;
+
+  /// Taken off the list. The row stays so the removal reaches the other
+  /// devices, and so it can lose to a later change like any other edit.
+  final bool removed;
+  final DateTime updatedAt;
+  final bool needsPush;
+  const UpNextEntry({
+    required this.bookId,
+    required this.position,
+    required this.removed,
+    required this.updatedAt,
+    required this.needsPush,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['book_id'] = Variable<String>(bookId);
+    map['position'] = Variable<String>(position);
+    map['removed'] = Variable<bool>(removed);
+    map['updated_at'] = Variable<DateTime>(updatedAt);
+    map['needs_push'] = Variable<bool>(needsPush);
+    return map;
+  }
+
+  UpNextCompanion toCompanion(bool nullToAbsent) {
+    return UpNextCompanion(
+      bookId: Value(bookId),
+      position: Value(position),
+      removed: Value(removed),
+      updatedAt: Value(updatedAt),
+      needsPush: Value(needsPush),
+    );
+  }
+
+  factory UpNextEntry.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return UpNextEntry(
+      bookId: serializer.fromJson<String>(json['bookId']),
+      position: serializer.fromJson<String>(json['position']),
+      removed: serializer.fromJson<bool>(json['removed']),
+      updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
+      needsPush: serializer.fromJson<bool>(json['needsPush']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'bookId': serializer.toJson<String>(bookId),
+      'position': serializer.toJson<String>(position),
+      'removed': serializer.toJson<bool>(removed),
+      'updatedAt': serializer.toJson<DateTime>(updatedAt),
+      'needsPush': serializer.toJson<bool>(needsPush),
+    };
+  }
+
+  UpNextEntry copyWith({
+    String? bookId,
+    String? position,
+    bool? removed,
+    DateTime? updatedAt,
+    bool? needsPush,
+  }) => UpNextEntry(
+    bookId: bookId ?? this.bookId,
+    position: position ?? this.position,
+    removed: removed ?? this.removed,
+    updatedAt: updatedAt ?? this.updatedAt,
+    needsPush: needsPush ?? this.needsPush,
+  );
+  UpNextEntry copyWithCompanion(UpNextCompanion data) {
+    return UpNextEntry(
+      bookId: data.bookId.present ? data.bookId.value : this.bookId,
+      position: data.position.present ? data.position.value : this.position,
+      removed: data.removed.present ? data.removed.value : this.removed,
+      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
+      needsPush: data.needsPush.present ? data.needsPush.value : this.needsPush,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('UpNextEntry(')
+          ..write('bookId: $bookId, ')
+          ..write('position: $position, ')
+          ..write('removed: $removed, ')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('needsPush: $needsPush')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode =>
+      Object.hash(bookId, position, removed, updatedAt, needsPush);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is UpNextEntry &&
+          other.bookId == this.bookId &&
+          other.position == this.position &&
+          other.removed == this.removed &&
+          other.updatedAt == this.updatedAt &&
+          other.needsPush == this.needsPush);
+}
+
+class UpNextCompanion extends UpdateCompanion<UpNextEntry> {
+  final Value<String> bookId;
+  final Value<String> position;
+  final Value<bool> removed;
+  final Value<DateTime> updatedAt;
+  final Value<bool> needsPush;
+  final Value<int> rowid;
+  const UpNextCompanion({
+    this.bookId = const Value.absent(),
+    this.position = const Value.absent(),
+    this.removed = const Value.absent(),
+    this.updatedAt = const Value.absent(),
+    this.needsPush = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  UpNextCompanion.insert({
+    required String bookId,
+    required String position,
+    this.removed = const Value.absent(),
+    this.updatedAt = const Value.absent(),
+    this.needsPush = const Value.absent(),
+    this.rowid = const Value.absent(),
+  }) : bookId = Value(bookId),
+       position = Value(position);
+  static Insertable<UpNextEntry> custom({
+    Expression<String>? bookId,
+    Expression<String>? position,
+    Expression<bool>? removed,
+    Expression<DateTime>? updatedAt,
+    Expression<bool>? needsPush,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (bookId != null) 'book_id': bookId,
+      if (position != null) 'position': position,
+      if (removed != null) 'removed': removed,
+      if (updatedAt != null) 'updated_at': updatedAt,
+      if (needsPush != null) 'needs_push': needsPush,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  UpNextCompanion copyWith({
+    Value<String>? bookId,
+    Value<String>? position,
+    Value<bool>? removed,
+    Value<DateTime>? updatedAt,
+    Value<bool>? needsPush,
+    Value<int>? rowid,
+  }) {
+    return UpNextCompanion(
+      bookId: bookId ?? this.bookId,
+      position: position ?? this.position,
+      removed: removed ?? this.removed,
+      updatedAt: updatedAt ?? this.updatedAt,
+      needsPush: needsPush ?? this.needsPush,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (bookId.present) {
+      map['book_id'] = Variable<String>(bookId.value);
+    }
+    if (position.present) {
+      map['position'] = Variable<String>(position.value);
+    }
+    if (removed.present) {
+      map['removed'] = Variable<bool>(removed.value);
+    }
+    if (updatedAt.present) {
+      map['updated_at'] = Variable<DateTime>(updatedAt.value);
+    }
+    if (needsPush.present) {
+      map['needs_push'] = Variable<bool>(needsPush.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('UpNextCompanion(')
+          ..write('bookId: $bookId, ')
+          ..write('position: $position, ')
+          ..write('removed: $removed, ')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('needsPush: $needsPush, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$VellumDatabase extends GeneratedDatabase {
   _$VellumDatabase(QueryExecutor e) : super(e);
   $VellumDatabaseManager get managers => $VellumDatabaseManager(this);
@@ -12797,6 +13172,7 @@ abstract class _$VellumDatabase extends GeneratedDatabase {
   );
   late final $BookTextsTable bookTexts = $BookTextsTable(this);
   late final $AudioChaptersTable audioChapters = $AudioChaptersTable(this);
+  late final $UpNextTable upNext = $UpNextTable(this);
   late final Index idxBooksSeries = Index(
     'idx_books_series',
     'CREATE INDEX idx_books_series ON books (series_id)',
@@ -12889,6 +13265,7 @@ abstract class _$VellumDatabase extends GeneratedDatabase {
     readingSessions,
     bookTexts,
     audioChapters,
+    upNext,
     idxBooksSeries,
     idxBookAuthorsAuthor,
     idxBookGenresGenre,
@@ -13420,6 +13797,25 @@ final class $$BooksTableReferences
       manager.$state.copyWith(prefetchedData: cache),
     );
   }
+
+  static MultiTypedResultKey<$UpNextTable, List<UpNextEntry>> _upNextRefsTable(
+    _$VellumDatabase db,
+  ) => MultiTypedResultKey.fromTable(
+    db.upNext,
+    aliasName: 'books__id__up_next__book_id',
+  );
+
+  $$UpNextTableProcessedTableManager get upNextRefs {
+    final manager = $$UpNextTableTableManager(
+      $_db,
+      $_db.upNext,
+    ).filter((f) => f.bookId.id.sqlEquals($_itemColumn<String>('id')!));
+
+    final cache = $_typedResult.readTableOrNull(_upNextRefsTable($_db));
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: cache),
+    );
+  }
 }
 
 class $$BooksTableFilterComposer
@@ -13860,6 +14256,31 @@ class $$BooksTableFilterComposer
           }) => $$BookTextsTableFilterComposer(
             $db: $db,
             $table: $db.bookTexts,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
+
+  Expression<bool> upNextRefs(
+    Expression<bool> Function($$UpNextTableFilterComposer f) f,
+  ) {
+    final $$UpNextTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.upNext,
+      getReferencedColumn: (t) => t.bookId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$UpNextTableFilterComposer(
+            $db: $db,
+            $table: $db.upNext,
             $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
             joinBuilder: joinBuilder,
             $removeJoinBuilderFromRootComposer:
@@ -14503,6 +14924,31 @@ class $$BooksTableAnnotationComposer
     );
     return f(composer);
   }
+
+  Expression<T> upNextRefs<T extends Object>(
+    Expression<T> Function($$UpNextTableAnnotationComposer a) f,
+  ) {
+    final $$UpNextTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.upNext,
+      getReferencedColumn: (t) => t.bookId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$UpNextTableAnnotationComposer(
+            $db: $db,
+            $table: $db.upNext,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
 }
 
 class $$BooksTableTableManager
@@ -14529,6 +14975,7 @@ class $$BooksTableTableManager
             bool annotationsRefs,
             bool readingSessionsRefs,
             bool bookTextsRefs,
+            bool upNextRefs,
           })
         > {
   $$BooksTableTableManager(_$VellumDatabase db, $BooksTable table)
@@ -14730,6 +15177,7 @@ class $$BooksTableTableManager
                 annotationsRefs = false,
                 readingSessionsRefs = false,
                 bookTextsRefs = false,
+                upNextRefs = false,
               }) {
                 return PrefetchHooks(
                   db: db,
@@ -14743,6 +15191,7 @@ class $$BooksTableTableManager
                     if (annotationsRefs) db.annotations,
                     if (readingSessionsRefs) db.readingSessions,
                     if (bookTextsRefs) db.bookTexts,
+                    if (upNextRefs) db.upNext,
                   ],
                   addJoins:
                       <
@@ -14956,6 +15405,22 @@ class $$BooksTableTableManager
                           referencedColumn: 'book_id',
                           typedResults: items,
                         ),
+                      if (upNextRefs)
+                        await $_getPrefetchedDataByColumns<
+                          Book,
+                          $BooksTable,
+                          UpNextEntry,
+                          $UpNextTable
+                        >(
+                          currentTable: table,
+                          referencedTable: $$BooksTableReferences
+                              ._upNextRefsTable(db),
+                          managerFromTypedResult: (p0) =>
+                              $$BooksTableReferences(db, table, p0).upNextRefs,
+                          currentColumn: 'id',
+                          referencedColumn: 'book_id',
+                          typedResults: items,
+                        ),
                     ];
                   },
                 );
@@ -14987,6 +15452,7 @@ typedef $$BooksTableProcessedTableManager =
         bool annotationsRefs,
         bool readingSessionsRefs,
         bool bookTextsRefs,
+        bool upNextRefs,
       })
     >;
 typedef $$AuthorsTableCreateCompanionBuilder = AuthorsCompanion Function({
@@ -23695,6 +24161,320 @@ typedef $$AudioChaptersTableProcessedTableManager =
       AudioChapter,
       PrefetchHooks Function({bool fileId})
     >;
+typedef $$UpNextTableCreateCompanionBuilder = UpNextCompanion Function({
+  required String bookId,
+  required String position,
+  Value<bool> removed,
+  Value<DateTime> updatedAt,
+  Value<bool> needsPush,
+  Value<int> rowid,
+});
+typedef $$UpNextTableUpdateCompanionBuilder = UpNextCompanion Function({
+  Value<String> bookId,
+  Value<String> position,
+  Value<bool> removed,
+  Value<DateTime> updatedAt,
+  Value<bool> needsPush,
+  Value<int> rowid,
+});
+
+final class $$UpNextTableReferences
+    extends BaseReferences<_$VellumDatabase, $UpNextTable, UpNextEntry> {
+  $$UpNextTableReferences(super.$_db, super.$_table, super.$_typedResult);
+
+  static $BooksTable _bookIdTable(_$VellumDatabase db) =>
+      db.books.createAlias('up_next__book_id__books__id');
+
+  $$BooksTableProcessedTableManager get bookId {
+    final $_column = $_itemColumn<String>('book_id')!;
+
+    final manager = $$BooksTableTableManager(
+      $_db,
+      $_db.books,
+    ).filter((f) => f.id.sqlEquals($_column));
+    final item = $_typedResult.readTableOrNull(_bookIdTable($_db));
+    if (item == null) return manager;
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: [item]),
+    );
+  }
+}
+
+class $$UpNextTableFilterComposer
+    extends Composer<_$VellumDatabase, $UpNextTable> {
+  $$UpNextTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get position => $composableBuilder(
+    column: $table.position,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get removed => $composableBuilder(
+    column: $table.removed,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get needsPush => $composableBuilder(
+    column: $table.needsPush,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  $$BooksTableFilterComposer get bookId {
+    final $$BooksTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.bookId,
+      referencedTable: $db.books,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$BooksTableFilterComposer(
+            $db: $db,
+            $table: $db.books,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$UpNextTableOrderingComposer
+    extends Composer<_$VellumDatabase, $UpNextTable> {
+  $$UpNextTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get position => $composableBuilder(
+    column: $table.position,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get removed => $composableBuilder(
+    column: $table.removed,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get needsPush => $composableBuilder(
+    column: $table.needsPush,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  $$BooksTableOrderingComposer get bookId {
+    final $$BooksTableOrderingComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.bookId,
+      referencedTable: $db.books,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$BooksTableOrderingComposer(
+            $db: $db,
+            $table: $db.books,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$UpNextTableAnnotationComposer
+    extends Composer<_$VellumDatabase, $UpNextTable> {
+  $$UpNextTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get position =>
+      $composableBuilder(column: $table.position, builder: (column) => column);
+
+  GeneratedColumn<bool> get removed =>
+      $composableBuilder(column: $table.removed, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get updatedAt =>
+      $composableBuilder(column: $table.updatedAt, builder: (column) => column);
+
+  GeneratedColumn<bool> get needsPush =>
+      $composableBuilder(column: $table.needsPush, builder: (column) => column);
+
+  $$BooksTableAnnotationComposer get bookId {
+    final $$BooksTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.bookId,
+      referencedTable: $db.books,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$BooksTableAnnotationComposer(
+            $db: $db,
+            $table: $db.books,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$UpNextTableTableManager
+    extends
+        RootTableManager<
+          _$VellumDatabase,
+          $UpNextTable,
+          UpNextEntry,
+          $$UpNextTableFilterComposer,
+          $$UpNextTableOrderingComposer,
+          $$UpNextTableAnnotationComposer,
+          $$UpNextTableCreateCompanionBuilder,
+          $$UpNextTableUpdateCompanionBuilder,
+          (UpNextEntry, $$UpNextTableReferences),
+          UpNextEntry,
+          PrefetchHooks Function({bool bookId})
+        > {
+  $$UpNextTableTableManager(_$VellumDatabase db, $UpNextTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$UpNextTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$UpNextTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$UpNextTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> bookId = const Value.absent(),
+                Value<String> position = const Value.absent(),
+                Value<bool> removed = const Value.absent(),
+                Value<DateTime> updatedAt = const Value.absent(),
+                Value<bool> needsPush = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => UpNextCompanion(
+                bookId: bookId,
+                position: position,
+                removed: removed,
+                updatedAt: updatedAt,
+                needsPush: needsPush,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String bookId,
+                required String position,
+                Value<bool> removed = const Value.absent(),
+                Value<DateTime> updatedAt = const Value.absent(),
+                Value<bool> needsPush = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => UpNextCompanion.insert(
+                bookId: bookId,
+                position: position,
+                removed: removed,
+                updatedAt: updatedAt,
+                needsPush: needsPush,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$UpNextTable, UpNextEntry>(table),
+                  $$UpNextTableReferences(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: ({bookId = false}) {
+            return PrefetchHooks(
+              db: db,
+              explicitlyWatchedTables: [],
+              addJoins:
+                  <
+                    T extends TableManagerState<
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic
+                    >
+                  >(state) {
+                    if (bookId) {
+                      state = state.withJoin(
+                        currentTable: table,
+                        currentColumn: table.bookId,
+                        referencedTable: $$UpNextTableReferences._bookIdTable(
+                          db,
+                        ),
+                        referencedColumn: $$UpNextTableReferences
+                            ._bookIdTable(db)
+                            .id,
+                      ) as T;
+                    }
+
+                    return state;
+                  },
+              getPrefetchedDataCallback: (items) async {
+                return [];
+              },
+            );
+          },
+        ),
+      );
+}
+
+typedef $$UpNextTableProcessedTableManager =
+    ProcessedTableManager<
+      _$VellumDatabase,
+      $UpNextTable,
+      UpNextEntry,
+      $$UpNextTableFilterComposer,
+      $$UpNextTableOrderingComposer,
+      $$UpNextTableAnnotationComposer,
+      $$UpNextTableCreateCompanionBuilder,
+      $$UpNextTableUpdateCompanionBuilder,
+      (UpNextEntry, $$UpNextTableReferences),
+      UpNextEntry,
+      PrefetchHooks Function({bool bookId})
+    >;
 
 class $VellumDatabaseManager {
   final _$VellumDatabase _db;
@@ -23748,4 +24528,6 @@ class $VellumDatabaseManager {
       $$BookTextsTableTableManager(_db, _db.bookTexts);
   $$AudioChaptersTableTableManager get audioChapters =>
       $$AudioChaptersTableTableManager(_db, _db.audioChapters);
+  $$UpNextTableTableManager get upNext =>
+      $$UpNextTableTableManager(_db, _db.upNext);
 }

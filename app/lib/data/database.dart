@@ -803,6 +803,32 @@ class ReadingSessions extends Table {
   Set<Column> get primaryKey => {id};
 }
 
+/// One book's place in "Up next", the list of what to read in your own order
+/// (server migration 0048).
+///
+/// A table of its own, not columns on the book, because it is personal: it
+/// travels on the per-user channel like the reading status, so people sharing a
+/// library each keep their own list. See `UpNextService`.
+@DataClassName('UpNextEntry')
+class UpNext extends Table {
+  TextColumn get bookId => text().references(Books, #id)();
+
+  /// Where the book stands: a sort key (`sort_key.dart`), not a number, so that
+  /// moving one book writes one row and two devices reordering offline don't
+  /// undo each other. Equal keys go by [bookId].
+  TextColumn get position => text()();
+
+  /// Taken off the list. The row stays so the removal reaches the other
+  /// devices, and so it can lose to a later change like any other edit.
+  BoolColumn get removed => boolean().withDefault(const Constant(false))();
+
+  DateTimeColumn get updatedAt => dateTime().withDefault(currentDateAndTime)();
+  BoolColumn get needsPush => boolean().withDefault(const Constant(true))();
+
+  @override
+  Set<Column> get primaryKey => {bookId};
+}
+
 /// Extraction state for one book file's text, for the local content index.
 ///
 /// **App-local by design, like `sourceMetadata` and `deletedAt`** — do *not*
@@ -864,13 +890,14 @@ class BookTexts extends Table {
   ReadingSessions,
   BookTexts,
   AudioChapters,
+  UpNext,
 ])
 class VellumDatabase extends _$VellumDatabase {
   VellumDatabase([QueryExecutor? executor])
       : super(executor ?? _openConnection());
 
   @override
-  int get schemaVersion => 43;
+  int get schemaVersion => 44;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -1433,6 +1460,13 @@ class VellumDatabase extends _$VellumDatabase {
             // which is true of every book already in the trash.
             if (!(await columnsOf('books')).contains('cleared_at')) {
               await m.addColumn(books, books.clearedAt);
+            }
+          }
+          if (from < 44) {
+            // "Up next" (server migration 0048). Starts empty: there is
+            // nothing older to fill it from.
+            if (!(await tableNames()).contains('up_next')) {
+              await m.createTable(upNext);
             }
           }
         },

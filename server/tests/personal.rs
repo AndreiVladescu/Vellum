@@ -2866,3 +2866,274 @@ async fn an_unknown_sitting_kind_is_refused() {
     .await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
 }
+
+// ---- up next (migration 0048) ---------------------------------------------
+
+async fn put_up_next(
+    app: &axum::Router,
+    token: &str,
+    book: &str,
+    body: Value,
+) -> (StatusCode, Value) {
+    call(
+        app,
+        "PUT",
+        &format!("/api/up-next/{book}"),
+        Some(token),
+        Some(body),
+    )
+    .await
+}
+
+/// The caller's list as they would see it: book ids in order, removals left out.
+async fn my_up_next(app: &axum::Router, token: &str) -> Vec<String> {
+    let (status, body) = call(app, "GET", "/api/up-next?cursor=", Some(token), None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    entries(&body)
+        .iter()
+        .filter(|e| e["removed"] == false)
+        .map(|e| e["book_id"].as_str().unwrap().to_string())
+        .collect()
+}
+
+#[tokio::test]
+async fn up_next_comes_back_in_its_own_order() {
+    let app = test_app().await;
+    let token = register(&app, "reader@lib.test").await;
+    let dune = create_book(&app, &token, "Dune").await;
+    let emma = create_book(&app, &token, "Emma").await;
+    let ulysses = create_book(&app, &token, "Ulysses").await;
+    // Capitals sort before small letters: bytes, not a dictionary.
+    for (book, position) in [(&dune, "k"), (&emma, "V"), (&ulysses, "Vk")] {
+        let (status, body) = put_up_next(
+            &app,
+            &token,
+            book,
+            json!({"position": position, "updated_at": "2026-12-01 10:00:00"}),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["removed"], false, "{body}");
+    }
+    assert_eq!(my_up_next(&app, &token).await, vec![emma, ulysses, dune]);
+}
+
+#[tokio::test]
+async fn two_devices_moving_different_books_both_get_their_way() {
+    let app = test_app().await;
+    let token = register(&app, "reader@lib.test").await;
+    let a = create_book(&app, &token, "A").await;
+    let b = create_book(&app, &token, "B").await;
+    let c = create_book(&app, &token, "C").await;
+    for (book, position) in [(&a, "V"), (&b, "W"), (&c, "X")] {
+        put_up_next(
+            &app,
+            &token,
+            book,
+            json!({"position": position, "updated_at": "2026-12-01 10:00:00"}),
+        )
+        .await;
+    }
+    // One device puts C first; the other, offline since, puts A last and only
+    // syncs days later.
+    put_up_next(
+        &app,
+        &token,
+        &c,
+        json!({"position": "G", "updated_at": "2026-12-05 10:00:00"}),
+    )
+    .await;
+    put_up_next(
+        &app,
+        &token,
+        &a,
+        json!({"position": "Y", "updated_at": "2026-12-02 10:00:00"}),
+    )
+    .await;
+    assert_eq!(my_up_next(&app, &token).await, vec![c, b, a]);
+}
+
+#[tokio::test]
+async fn a_removal_and_a_move_of_one_book_go_to_the_later_one() {
+    let app = test_app().await;
+    let token = register(&app, "reader@lib.test").await;
+    let book = create_book(&app, &token, "Dune").await;
+    let push = |position: &'static str, removed: bool, at: &'static str| {
+        let (app, token, book) = (app.clone(), token.clone(), book.clone());
+        async move {
+            let (status, body) = put_up_next(
+                &app,
+                &token,
+                &book,
+                json!({"position": position, "removed": removed, "updated_at": at}),
+            )
+            .await;
+            assert_eq!(status, StatusCode::OK, "{body}");
+            body
+        }
+    };
+    push("V", false, "2026-12-01 10:00:00").await;
+    push("V", true, "2026-12-03 10:00:00").await;
+    // A move made before the removal, arriving after it.
+    let answer = push("G", false, "2026-12-02 10:00:00").await;
+    assert_eq!(
+        answer["removed"], true,
+        "the answer is what stands: {answer}"
+    );
+    assert_eq!(answer["updated_at"], "2026-12-03 10:00:00");
+    assert!(my_up_next(&app, &token).await.is_empty());
+    // One made after it puts the book back.
+    push("G", false, "2026-12-04 10:00:00").await;
+    assert_eq!(my_up_next(&app, &token).await, vec![book.clone()]);
+}
+
+#[tokio::test]
+async fn a_removal_pushed_late_still_reaches_the_other_device() {
+    let (app, db) = test_app_with_db().await;
+    let token = register(&app, "reader@lib.test").await;
+    let book = create_book(&app, &token, "Dune").await;
+    put_up_next(
+        &app,
+        &token,
+        &book,
+        json!({"position": "V", "updated_at": "2026-01-01 10:00:00"}),
+    )
+    .await;
+    // The other device has synced long since; its cursor is from last week.
+    sqlx::query("UPDATE up_next SET synced_at = datetime('now', '-30 days')")
+        .execute(&db)
+        .await
+        .unwrap();
+    let cursor: String = sqlx::query_scalar("SELECT datetime('now', '-7 days')")
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    let since = format!("/api/up-next?cursor={}", encode(&cursor));
+    let (_, body) = call(&app, "GET", &since, Some(&token), None).await;
+    assert!(entries(&body).is_empty(), "nothing new yet: {body}");
+
+    // Taken off weeks ago on a device that was offline until now.
+    let removal = json!({"position": "V", "removed": true, "updated_at": "2026-01-02 10:00:00"});
+    put_up_next(&app, &token, &book, removal.clone()).await;
+    let (_, body) = call(&app, "GET", &since, Some(&token), None).await;
+    assert_eq!(entries(&body).len(), 1, "{body}");
+    assert_eq!(entries(&body)[0]["removed"], true);
+
+    // Sent again it changes nothing, and is not handed out again.
+    sqlx::query("UPDATE up_next SET synced_at = datetime('now', '-30 days')")
+        .execute(&db)
+        .await
+        .unwrap();
+    put_up_next(&app, &token, &book, removal).await;
+    let (_, body) = call(&app, "GET", &since, Some(&token), None).await;
+    assert!(entries(&body).is_empty(), "a repeat is not news: {body}");
+}
+
+#[tokio::test]
+async fn two_people_sharing_a_library_each_have_their_own_list() {
+    let app = test_app().await;
+    let master = register(&app, "owner@lib.test").await;
+    let friend = add_member(&app, &master, "friend@lib.test").await;
+    let dune = create_book(&app, &master, "Dune").await;
+    let emma = create_book(&app, &master, "Emma").await;
+    let share = share_book(&app, &master, &dune, "friend@lib.test").await;
+    share_book(&app, &master, &emma, "friend@lib.test").await;
+    let place = |position: &str| json!({"position": position, "updated_at": "2026-12-01 10:00:00"});
+
+    put_up_next(&app, &master, &dune, place("V")).await;
+    put_up_next(&app, &master, &emma, place("W")).await;
+    assert!(
+        my_up_next(&app, &friend).await.is_empty(),
+        "what you read next is not shared with the books"
+    );
+    put_up_next(&app, &friend, &emma, place("V")).await;
+    put_up_next(&app, &friend, &dune, place("W")).await;
+    assert_eq!(
+        my_up_next(&app, &master).await,
+        vec![dune.clone(), emma.clone()]
+    );
+    assert_eq!(
+        my_up_next(&app, &friend).await,
+        vec![emma.clone(), dune.clone()]
+    );
+
+    // A book no longer shared drops off, and can't be put back on.
+    let (status, _) = call(
+        &app,
+        "DELETE",
+        &format!("/api/shares/{share}"),
+        Some(&master),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(my_up_next(&app, &friend).await, vec![emma]);
+    let (status, _) = put_up_next(&app, &friend, &dune, place("X")).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn deleting_the_book_or_the_account_takes_the_up_next_rows_with_it() {
+    let (app, db) = test_app_with_db().await;
+    let master = register(&app, "owner@lib.test").await;
+    let friend = add_member(&app, &master, "friend@lib.test").await;
+    let kept = create_book(&app, &master, "Kept").await;
+    let doomed = create_book(&app, &master, "Doomed").await;
+    share_book(&app, &master, &kept, "friend@lib.test").await;
+    for (token, book) in [(&master, &kept), (&master, &doomed), (&friend, &kept)] {
+        let (status, body) = put_up_next(&app, token, book, json!({"position": "V"})).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+    }
+    let (status, _) = call(
+        &app,
+        "DELETE",
+        &format!("/api/books/{doomed}"),
+        Some(&master),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let friend_id: String =
+        sqlx::query_scalar("SELECT id FROM app_user WHERE email = 'friend@lib.test'")
+            .fetch_one(&db)
+            .await
+            .unwrap();
+    let (status, _) = call(
+        &app,
+        "DELETE",
+        &format!("/api/users/{friend_id}"),
+        Some(&master),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let left: Vec<(String, String)> = sqlx::query_as("SELECT user_id, book_id FROM up_next")
+        .fetch_all(&db)
+        .await
+        .unwrap();
+    assert_eq!(
+        left.len(),
+        1,
+        "only mine, for the book still here: {left:?}"
+    );
+    assert_eq!(left[0].1, kept);
+    assert_ne!(left[0].0, friend_id);
+}
+
+#[tokio::test]
+async fn a_position_nothing_could_be_put_before_is_refused() {
+    let app = test_app().await;
+    let token = register(&app, "reader@lib.test").await;
+    let book = create_book(&app, &token, "Dune").await;
+    for bad in ["", "V0", "a b", "é"] {
+        let (status, _) = put_up_next(&app, &token, &book, json!({"position": bad})).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "position {bad:?}");
+    }
+    let (_, caps) = call(&app, "GET", "/api/capabilities", None, None).await;
+    assert!(
+        caps["features"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("up_next"))
+    );
+}

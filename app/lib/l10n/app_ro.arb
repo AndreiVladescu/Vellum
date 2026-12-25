@@ -1983,5 +1983,23 @@
   "prefsBackupAudioOn": "Audio pentru cărțile audio e inclus, ceea ce poate face fiecare copie de rezervă mult mai mare.",
   "readerSettingsVolumeKeys": "Tastele de volum întorc paginile",
   "readerSettingsVolumeKeysSub": "Volumul jos dă pagina înainte, volumul sus o dă înapoi. Doar cât timp e deschisă o carte.",
-  "readerAutoSpeedSeconds": "{speed} s/pagină"
+  "readerAutoSpeedSeconds": "{speed} s/pagină",
+
+  "upNextTitle": "Urmează",
+  "upNextOpen": "Deschide lista",
+  "upNextAdd": "Adaugă la „Urmează”",
+  "upNextRemove": "Scoate din „Urmează”",
+  "upNextAdded": "{count, plural, one{Ai adăugat cartea la „Urmează”} few{Ai adăugat {count} cărți la „Urmează”} other{Ai adăugat {count} de cărți la „Urmează”}}",
+  "upNextRemoved": "{count, plural, one{Ai scos cartea din „Urmează”} few{Ai scos {count} cărți din „Urmează”} other{Ai scos {count} de cărți din „Urmează”}}",
+  "upNextFinished": "Terminată. „{title}” a fost scoasă din „Urmează”.",
+  "upNextEmptyTitle": "Nu urmează nimic",
+  "upNextEmptyBody": "Adaugă o carte de pe pagina ei sau selectează cărți pe raft.",
+  "upNextMoveUp": "Mută mai sus",
+  "upNextMoveDown": "Mută mai jos",
+  "upNextMoveFirst": "Mută pe primul loc",
+  "upNextOptions": "Opțiuni pentru „{title}”",
+  "upNextMoved": "„{title}” este acum pe locul {position} din {total}",
+  "mergeLogUpNext": "s-a păstrat locul duplicatului din „Urmează”",
+  "syncNoteUpNextPull": "Lista „Urmează” nu a putut fi preluată: {error}",
+  "syncNoteUpNextPush": "O schimbare din „Urmează” nu a putut fi trimisă: {error}"
 }

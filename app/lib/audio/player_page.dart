@@ -7,6 +7,7 @@ import '../data/database.dart';
 import '../data/library_repository.dart';
 import '../l10n/gen/app_localizations.dart';
 import '../snack_bars.dart';
+import '../up_next/up_next_actions.dart';
 import 'attach_audio.dart';
 import 'audio_download_view.dart';
 import 'audio_downloads.dart';
@@ -190,8 +191,13 @@ class _PlayerPageState extends State<PlayerPage> {
         duration: const Duration(seconds: 10),
         action: SnackBarAction(
           label: l10n.playerMarkFinished,
-          onPressed: () => widget.repository.readingStatus
-              .setStatus(widget.bookId, ReadingStatus.finished),
+          onPressed: () {
+            if (!mounted) return;
+            setReadingStatus(context, widget.repository,
+                bookId: widget.bookId,
+                title: _book?.title ?? '',
+                status: ReadingStatus.finished);
+          },
         ),
       ));
     }

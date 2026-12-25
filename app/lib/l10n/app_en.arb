@@ -11205,5 +11205,56 @@
   "@prefsBackupAudioOffNoServer": {"description": "Subtitle of the include-audio backup switch when off and the app is not connected to a server."},
 
   "prefsBackupAudioOn": "Audiobook audio is included, which can make each backup much larger.",
-  "@prefsBackupAudioOn": {"description": "Subtitle of the include-audio backup switch when on."}
+  "@prefsBackupAudioOn": {"description": "Subtitle of the include-audio backup switch when on."},
+
+  "upNextTitle": "Up next",
+  "@upNextTitle": {"description": "The list of books to read next, in the reader's own order: its section on the main shelf, its page and its command."},
+
+  "upNextOpen": "Open the list",
+  "@upNextOpen": {"description": "Tooltip on the Up next section's name, which opens the whole list."},
+
+  "upNextAdd": "Add to Up next",
+  "@upNextAdd": {"description": "Action on a book's page and on a selection of books."},
+
+  "upNextRemove": "Remove from Up next",
+  "@upNextRemove": {"description": "Action on a book's page, on a selection of books and in the list itself."},
+
+  "upNextAdded": "{count, plural, =1{Added to Up next} other{Added {count} books to Up next}}",
+  "@upNextAdded": {"placeholders": {"count": {"type": "int"}}},
+
+  "upNextRemoved": "{count, plural, =1{Removed from Up next} other{Removed {count} books from Up next}}",
+  "@upNextRemoved": {"placeholders": {"count": {"type": "int"}}},
+
+  "upNextFinished": "Finished. “{title}” was removed from Up next.",
+  "@upNextFinished": {"description": "Shown with an Undo button after marking a book as finished. Undo puts it back on the list.", "placeholders": {"title": {"type": "String"}}},
+
+  "upNextEmptyTitle": "Nothing up next",
+  "@upNextEmptyTitle": {"description": "The list page when it is empty."},
+
+  "upNextEmptyBody": "Add a book from its own page, or select books on the shelf.",
+  "@upNextEmptyBody": {"description": "How to fill the empty list."},
+
+  "upNextMoveUp": "Move up",
+  "@upNextMoveUp": {"description": "Moves a book one place earlier in the list."},
+
+  "upNextMoveDown": "Move down",
+  "@upNextMoveDown": {"description": "Moves a book one place later in the list."},
+
+  "upNextMoveFirst": "Move to the top",
+  "@upNextMoveFirst": {"description": "Makes a book the first one to read."},
+
+  "upNextOptions": "Options for “{title}”",
+  "@upNextOptions": {"description": "Label of a row's menu button.", "placeholders": {"title": {"type": "String"}}},
+
+  "upNextMoved": "“{title}” is now {position} of {total}",
+  "@upNextMoved": {"description": "Read out by a screen reader after a book was moved.", "placeholders": {"title": {"type": "String"}, "position": {"type": "int"}, "total": {"type": "int"}}},
+
+  "mergeLogUpNext": "kept the duplicate’s place in Up next",
+  "@mergeLogUpNext": {"description": "Line of the merge report."},
+
+  "syncNoteUpNextPull": "The Up next list could not be pulled: {error}",
+  "@syncNoteUpNextPull": {"placeholders": {"error": {"type": "String"}}},
+
+  "syncNoteUpNextPush": "A change to Up next could not be sent: {error}",
+  "@syncNoteUpNextPush": {"placeholders": {"error": {"type": "String"}}}
 }

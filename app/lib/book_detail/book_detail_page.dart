@@ -21,6 +21,7 @@ import '../settings/app_settings.dart';
 import '../settings/appearance.dart';
 import '../settings/wallpaper.dart';
 import '../snack_bars.dart';
+import '../up_next/up_next_actions.dart';
 import '../widgets/adaptive.dart';
 import '../widgets/page_bar.dart';
 import '../widgets/page_insets.dart';
@@ -174,6 +175,7 @@ class _BookDetailBodyState extends State<_BookDetailBody> {
 
   late final _sittings =
       ReadingStatsSection.watchSittings(repository, book.id);
+  late final _inUpNext = repository.upNext.watchContains(book.id);
   late final _annotations = repository.annotations.watchForBook(book.id);
 
   Book get book => widget.book;
@@ -517,7 +519,12 @@ class _BookDetailBodyState extends State<_BookDetailBody> {
     ),
   );
 
-  Widget _bar(L10n l10n) {
+  /// Adds the book to "Up next", or takes it off when it is there.
+  Future<void> _toggleUpNext(bool listed) => listed
+      ? removeFromUpNext(context, repository, [book.id])
+      : addToUpNext(context, repository, [book.id]);
+
+  Widget _bar(L10n l10n, {required bool upNext}) {
     final settings = widget.settings;
     final connection = widget.connection;
     return BookActionsBar(
@@ -537,6 +544,16 @@ class _BookDetailBodyState extends State<_BookDetailBody> {
         ),
       ],
       others: [
+        // Not for a book you only want: there is nothing to read yet, and the
+        // wishlist is its list.
+        if (!WishlistService.isWanted(book))
+          BookAction(
+            icon: upNext ? Icons.playlist_remove : Icons.low_priority,
+            label: l10n.upNextTitle,
+            tooltip: upNext ? l10n.upNextRemove : l10n.upNextAdd,
+            selected: upNext,
+            onPressed: () => _toggleUpNext(upNext),
+          ),
         if (settings != null)
           BookAction(
             icon: Icons.travel_explore_outlined,
@@ -645,7 +662,13 @@ class _BookDetailBodyState extends State<_BookDetailBody> {
                   )
                 : null,
             child: PageWithBar(
-              bar: _bar(L10n.of(context)),
+              bar: StreamBuilder<bool>(
+                stream: _inUpNext,
+                builder: (context, listed) => _bar(
+                  L10n.of(context),
+                  upNext: listed.data ?? false,
+                ),
+              ),
               body: _content(),
             ),
           ),

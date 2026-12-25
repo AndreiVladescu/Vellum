@@ -25,6 +25,10 @@
 //! test, for the same reason. `ReadingSessions.open` (the app's marker for a
 //! sitting a killed app left unfinished) is app-local and deliberately absent.
 //!
+//! `up_next` (migration 0048, the app's `UpNext`) is excluded for the same
+//! reason: the app has the same `book_id`, `position`, `removed` and
+//! `updated_at`, and no `user_id`. Pinned in `server/tests/personal.rs`.
+//!
 //! `reading_progress` (migration 0011, plan 5 #5) is excluded on purpose, not by
 //! oversight: it is a per-(book, user, device) channel with no column-for-column
 //! app counterpart — the app mirrors *other* devices' rows into its own

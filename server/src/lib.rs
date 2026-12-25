@@ -382,6 +382,8 @@ fn api_routes(max_upload: usize) -> Router<AppState> {
         .route("/notes/{book_id}", put(personal::upsert_note))
         .route("/statuses", get(personal::list_statuses))
         .route("/statuses/{book_id}", put(personal::upsert_status))
+        .route("/up-next", get(personal::list_up_next))
+        .route("/up-next/{book_id}", put(personal::upsert_up_next))
         .route(
             "/profile",
             get(personal::get_profile).put(personal::update_profile),

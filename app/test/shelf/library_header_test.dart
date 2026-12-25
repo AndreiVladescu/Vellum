@@ -35,7 +35,9 @@ Book _book(
       readCount: 0,
     );
 
-LibraryView _view(List<Book> books) => LibraryView(
+LibraryView _view(List<Book> books, {List<String> upNext = const []}) =>
+    LibraryView(
+      upNext: upNext,
       entries: [
         for (final b in books)
           LibraryEntry(book: b, authors: const [], genres: const [], hasFile: true),
@@ -77,6 +79,25 @@ void main() {
       ]));
 
       expect(highlights.continueReading, isEmpty);
+    });
+
+    test('up next keeps its own order, and shows no book a second time', () {
+      final books = [
+        for (final id in ['a', 'b', 'c', 'd', 'e', 'f']) _book(id, id),
+        _book('r', 'r', progress: 0.4, lastRead: DateTime(2026, 6, 1)),
+      ];
+      List<String> ids(List<Book> books) => [for (final b in books) b.id];
+
+      var shown = LibraryHighlights.from(
+          _view(books, upNext: ['e', 'r', 'gone', 'b', 'd', 'a']));
+      expect(ids(shown.upNext), ['e', 'b', 'd'],
+          reason: 'r is being read, and there are at most three');
+      expect(ids(shown.recentlyAdded), ['a', 'c', 'f']);
+
+      shown = LibraryHighlights.from(_view(books, upNext: ['r']));
+      expect(ids(shown.upNext), ['r'],
+          reason: 'with nothing else to show, the way to the list stays');
+      expect(LibraryHighlights.from(_view(books)).upNext, isEmpty);
     });
 
     test('recently added is newest first and excludes in-progress books', () {

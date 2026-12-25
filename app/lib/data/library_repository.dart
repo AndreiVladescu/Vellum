@@ -21,6 +21,7 @@ import 'reading_status.dart';
 import 'series_service.dart';
 import 'shelf_service.dart';
 import 'trash_service.dart';
+import 'up_next_service.dart';
 import 'wishlist_service.dart';
 
 // Physical-layout CRUD lives in LayoutRepository (reached via `.layout`);
@@ -40,6 +41,7 @@ export 'reading_position_service.dart'
 export 'reading_status.dart' show ReadingStatus, ReadingStatusService;
 export 'series_service.dart' show SeriesPlace, SeriesService;
 export 'trash_service.dart' show TrashService;
+export 'up_next_service.dart' show UpNextService;
 export 'wishlist_service.dart' show WishlistService;
 
 /// All library operations the UI needs. A thin facade over the local
@@ -63,6 +65,7 @@ class LibraryRepository {
     required this.readingPositions,
     required this.annotations,
     required this.readingStatus,
+    required this.upNext,
     required this.seriesService,
     required this.trash,
     required this.wishlist,
@@ -113,6 +116,9 @@ class LibraryRepository {
   /// Reading status, ratings and finish dates (plan 5 #18). Reached as
   /// `repository.readingStatus`.
   final ReadingStatusService readingStatus;
+
+  /// What to read next, in your own order. Reached as `repository.upNext`.
+  final UpNextService upNext;
 
   /// Series membership and gap detection (plan 5 #17). Reached as
   /// `repository.seriesService`.
@@ -197,6 +203,7 @@ class LibraryRepository {
       readingPositions: ReadingPositionService(db),
       annotations: AnnotationStore(db),
       readingStatus: ReadingStatusService(db),
+      upNext: UpNextService(db),
       seriesService: seriesService,
       trash: TrashService(db, writes),
       wishlist: WishlistService(db, writes, seriesService),

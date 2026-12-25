@@ -16,6 +16,7 @@ class BookAction {
     required this.label,
     required this.onPressed,
     this.tooltip,
+    this.selected = false,
     this.destructive = false,
   });
 
@@ -25,6 +26,9 @@ class BookAction {
 
   /// The full sentence, when [label] is a short form of it.
   final String? tooltip;
+
+  /// Marked on the bar as something that is on for this book.
+  final bool selected;
   final bool destructive;
 }
 
@@ -127,6 +131,7 @@ class BookActionsBar extends StatelessWidget {
         tooltip: action.tooltip,
         onPressed: action.onPressed,
         compact: compact,
+        selected: action.selected,
         destructive: action.destructive,
       );
 

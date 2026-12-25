@@ -208,6 +208,46 @@ void main() {
         reason: 'rating a book on a stale device does not unfinish it');
   }, skip: skip);
 
+  test('Up next: two devices reorder, one removes a book',
+      () async {
+    final dirs = [
+      for (final n in ['a', 'b'])
+        Directory.systemTemp.createTempSync('vellum_e2e_up_next_$n'),
+    ];
+    addTearDown(() {
+      for (final d in dirs) {
+        d.deleteSync(recursive: true);
+      }
+    });
+    final repoA = await LibraryRepository.forTesting(
+        VellumDatabase(NativeDatabase.memory()), dirs[0]);
+    final repoB = await LibraryRepository.forTesting(
+        VellumDatabase(NativeDatabase.memory()), dirs[1]);
+    Future<void> sync(LibraryRepository repo) async =>
+        expect((await SyncService(repo).sync(client)).issues, isEmpty);
+    Future<List<String>> titles(LibraryRepository repo) async =>
+        [for (final b in await repo.upNext.books()) b.title];
+
+    final ids = {
+      for (final t in ['One', 'Two', 'Three', 'Four'])
+        t: await repoA.createCustomBook(title: t),
+    };
+    await repoA.upNext.add(ids.values);
+    await sync(repoA);
+    await sync(repoB);
+    expect(await titles(repoB), ['One', 'Two', 'Three', 'Four']);
+
+    // Offline on both sides, on different books.
+    await repoA.upNext.move(ids['Four']!, after: null);
+    await repoB.upNext.move(ids['One']!, after: ids['Two']);
+    await repoB.upNext.remove([ids['Three']!]);
+    await sync(repoA);
+    await sync(repoB);
+    await sync(repoA);
+    expect(await titles(repoA), ['Four', 'Two', 'One']);
+    expect(await titles(repoB), ['Four', 'Two', 'One']);
+  }, skip: skip);
+
   // Plan 5 #4: shelves sync too now, over the real wire, with their explicit
   // order preserved — the failure mode a set-replace could hide (books
   // present but scrambled) looks fine until compared against the sender's

@@ -98,7 +98,9 @@ MIGRATED=(
   lib/data/series_service.dart
   lib/data/shelf_service.dart
   lib/data/sync_clock.dart
+  lib/data/sort_key.dart
   lib/data/trash_service.dart
+  lib/data/up_next_service.dart
   lib/data/wishlist_service.dart
   lib/dedupe/duplicate_finder.dart
   lib/dedupe/duplicates_page.dart
@@ -282,6 +284,8 @@ MIGRATED=(
   lib/widgets/adaptive.dart
   lib/widgets/page_bar.dart
   lib/widgets/page_insets.dart
+  lib/up_next/up_next_actions.dart
+  lib/up_next/up_next_page.dart
   lib/wishlist/wishlist_page.dart
 )
 

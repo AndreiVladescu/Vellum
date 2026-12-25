@@ -259,6 +259,8 @@ extension SyncIssueL10n on SyncIssue {
     SyncNote.readingSessionPush => l10n.syncNoteReadingSessionPush(message),
     SyncNote.readerNotePush => l10n.syncNoteReaderNotePush(message),
     SyncNote.readingStatusPush => l10n.syncNoteReadingStatusPush(message),
+    SyncNote.upNextPull => l10n.syncNoteUpNextPull(message),
+    SyncNote.upNextPush => l10n.syncNoteUpNextPush(message),
   };
 }
 

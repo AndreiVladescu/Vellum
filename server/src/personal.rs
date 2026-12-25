@@ -1,7 +1,7 @@
 //! Personal data: what belongs to *you* rather than to the library.
 //!
 //! Highlights, notes, bookmarks, reading sittings, the private note you keep
-//! about a book, and your profile photo. Until these existed an account was
+//! about a book, your "Up next" list, and your profile photo. Until these existed an account was
 //! only a key to a shared library; three devices signed into it kept three
 //! disjoint sets of everything personal, silently and forever.
 //!
@@ -759,6 +759,114 @@ pub async fn upsert_note(
 
     let row: BookNoteDto = sqlx::query_as(
         "SELECT book_id, note, updated_at FROM book_note WHERE user_id = ? AND book_id = ?",
+    )
+    .bind(&user.id)
+    .bind(&book_id)
+    .fetch_one(&state.db)
+    .await?;
+    Ok(Json(row))
+}
+
+// ---- up next ----------------------------------------------------------------
+
+/// One place in the caller's own "Up next" list (migration 0048).
+#[derive(Serialize, sqlx::FromRow)]
+pub struct UpNextDto {
+    pub book_id: String,
+    /// A sort key: rows order by its bytes, then by book id.
+    pub position: String,
+    /// The book was taken off the list. The row stays to say so.
+    pub removed: bool,
+    pub updated_at: String,
+}
+
+#[derive(Deserialize)]
+pub struct UpNextInput {
+    pub position: String,
+    #[serde(default)]
+    pub removed: bool,
+    /// The writing device's clock, and the last-write-wins comparison key.
+    pub updated_at: Option<String>,
+}
+
+/// Whether `key` is one the app can put another key in front of. A key ending
+/// in '0', the lowest digit, has no room before it ("a" and "a0" are
+/// neighbours), so accepting one would leave a place no book can be moved to.
+fn is_sort_key(key: &str) -> bool {
+    !key.is_empty()
+        && key.len() <= 2000
+        && !key.ends_with('0')
+        && key.bytes().all(|b| b.is_ascii_alphanumeric())
+}
+
+pub async fn list_up_next(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Query(q): Query<ListQuery>,
+) -> AppResult<Json<serde_json::Value>> {
+    let filter = if since(&q.cursor).is_some() {
+        " AND u.synced_at >= ?"
+    } else {
+        ""
+    };
+    let sql = format!(
+        "SELECT u.book_id, u.position, u.removed, u.updated_at \
+         FROM up_next u JOIN book b ON b.id = u.book_id \
+         WHERE u.user_id = ? AND {} {filter} \
+         ORDER BY u.position, u.book_id",
+        access_predicate()
+    );
+    let mut query = sqlx::query_as::<_, UpNextDto>(sqlx::AssertSqlSafe(sql.as_str()))
+        .bind(&user.id)
+        .bind(&user.id)
+        .bind(user.is_master)
+        .bind(&user.id);
+    if let Some(ts) = since(&q.cursor) {
+        query = query.bind(ts.to_string());
+    }
+    let entries = query.fetch_all(&state.db).await?;
+    envelope(&state, &q.cursor, entries).await
+}
+
+/// Puts a book on the caller's list, moves it, or takes it off
+/// (`removed: true`). Last write wins on the row, and the answer is the row as
+/// it stands afterwards, which is not always what was sent.
+pub async fn upsert_up_next(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(book_id): Path<String>,
+    Json(input): Json<UpNextInput>,
+) -> AppResult<Json<UpNextDto>> {
+    if !is_sort_key(&input.position) {
+        return Err(AppError::BadRequest(
+            "position must be letters and digits, not ending in 0".into(),
+        ));
+    }
+    require_view(&state, &user, &book_id).await?;
+    // The last condition: a push that changes nothing must not restamp
+    // `synced_at`, or every device is handed a row it already has.
+    sqlx::query(
+        "INSERT INTO up_next (user_id, book_id, position, removed, updated_at, synced_at) \
+         VALUES (?, ?, ?, ?, COALESCE(?, datetime('now')), datetime('now')) \
+         ON CONFLICT(user_id, book_id) DO UPDATE SET \
+            position = excluded.position, removed = excluded.removed, \
+            updated_at = excluded.updated_at, synced_at = datetime('now') \
+         WHERE excluded.updated_at >= up_next.updated_at \
+           AND (excluded.position <> up_next.position \
+             OR excluded.removed <> up_next.removed \
+             OR excluded.updated_at <> up_next.updated_at)",
+    )
+    .bind(&user.id)
+    .bind(&book_id)
+    .bind(&input.position)
+    .bind(input.removed)
+    .bind(&input.updated_at)
+    .execute(&state.db)
+    .await?;
+
+    let row: UpNextDto = sqlx::query_as(
+        "SELECT book_id, position, removed, updated_at \
+         FROM up_next WHERE user_id = ? AND book_id = ?",
     )
     .bind(&user.id)
     .bind(&book_id)

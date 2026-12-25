@@ -946,6 +946,28 @@ disagree. Status is a facet next to the genre filter (both are predicates on the
 same single shelf query). An imported reading history (Goodreads and the like) is
 queued like any other change, so it reaches your other devices too.
 
+**Up next** (both) is one ordered list per person of the books they mean to read.
+It is personal, so it is a table of its own on the per-user channel: `up_next` in
+the app (schema 44) and on the server (migration 0048, `server/src/personal.rs`),
+synced with *Books* like the status.
+
+- **One row per book, each with a sort key.** The key is a short text that sorts
+  between its neighbours' (`app/lib/data/sort_key.dart`), so moving a book writes
+  that book's row and no other, and two devices that move different books both get
+  their way. A list sent whole, or numbered places, would let the last device to
+  sync undo the other's order. Two devices can pick the same key for two books;
+  the book id then decides, the same way everywhere, and the next move between them
+  spreads them out.
+- **A removal is a flag on the row**, not a missing row, and it keeps the key. That
+  is what lets the later of "removed here" and "moved there" win on one clock,
+  whichever syncs first, and what lets *Undo* put a book back in its place.
+- **Finishing a book takes it off; starting one does not.** Only the device where
+  it was finished removes it, and the removal then syncs as itself. Pulling a
+  "finished" removes nothing, or it would fight someone who undid that to read the
+  book again.
+- Trashed and wishlist books keep their row and are left out of the list. A merge
+  gives the duplicate's place to the book that stays, unless that has its own.
+
 **Reader comfort** (app, plan 5 #23) is one persisted `ReaderSettings` shared by
 both readers, because theme, measure and distraction-free mode mean the same thing
 in either. The format-specific halves differ for a reason: an EPUB is reflowable,
@@ -1212,8 +1234,10 @@ A book's page and the insights keep their actions on the same kind of bar
 (`widgets/page_bar.dart`).
 
 **At the start of the first shelf** (plan 5 #25) stand *Continue reading* (up to
-three, most recently read first, cover out, with progress), *Continue listening*
-and *Recently added*, each named on the board. The library carries on along the
+three, most recently read first, cover out, with progress), *Continue listening*,
+*Up next* (the first three of that list, cover out) and *Recently added*, each named
+on the board. The name of *Up next* opens the whole list, where it is put in order;
+a book already standing in one of the first two is not shown there again. The library carries on along the
 same shelf where there is room, and starts on the next one on a phone. In the
 list view, which has no shelf, they are a strip above it. *Recently added* is
 left out below twelve books, when the newest are in plain sight anyway. It is

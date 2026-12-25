@@ -99,6 +99,10 @@ const FEATURES: &[&str] = &[
     // server without it would store a listening sitting as reading time, so
     // the app keeps those sittings dirty until it sees this.
     "listening_sessions",
+    // The "Up next" list (migration 0048), per user, on /api/up-next. Named so
+    // the app can tell a server without it from a book the server does not
+    // have: both answer a push with 404.
+    "up_next",
 ];
 
 pub async fn get(State(state): State<AppState>) -> Json<Capabilities> {

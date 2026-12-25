@@ -6,6 +6,7 @@ import '../audio/audio_formats.dart';
 import '../settings/shelf_sort.dart';
 import 'database.dart';
 import 'search_index.dart';
+import 'up_next_service.dart';
 
 /// One shelf row's worth of data, denormalised once in the data layer so the
 /// shelf never has to look authors/genres up per book.
@@ -45,9 +46,14 @@ class LibraryView {
     required this.shelves,
     required this.allGenres,
     required this.scopeEmpty,
+    this.upNext = const [],
   });
 
   final List<LibraryEntry> entries; // already filtered + sorted
+
+  /// Ids of the books in "Up next", in the reader's order. The whole list, not
+  /// only what [entries] holds.
+  final List<String> upNext;
   final List<Shelf> shelves;
   final List<String> allGenres; // for the facet menu
 
@@ -78,7 +84,8 @@ class LibraryQueries {
       : _authorsByBook = _Cached(() => _rawAuthorsByBook(db)),
         _genresByBook = _Cached(() => _rawGenresByBook(db)),
         _shelvesOrdered = _Cached(() => _rawShelvesOrdered(db)),
-        _allGenreNames = _Cached(() => _rawAllGenreNames(db));
+        _allGenreNames = _Cached(() => _rawAllGenreNames(db)),
+        _upNext = _Cached(() => UpNextService(db).watchIds());
 
   final VellumDatabase db;
 
@@ -94,6 +101,7 @@ class LibraryQueries {
   final _Cached<Map<String, List<String>>> _genresByBook;
   final _Cached<List<Shelf>> _shelvesOrdered;
   final _Cached<List<String>> _allGenreNames;
+  final _Cached<List<String>> _upNext;
 
   /// Whether the library has any audio at all, live. Decides whether the shelf
   /// offers the Audiobooks filter: a library with no audiobooks has no use for
@@ -248,7 +256,7 @@ class LibraryQueries {
     bool audioOnly = false,
     ShelfSort sort = ShelfSort.title,
   }) {
-    return _combine6(
+    return _combine7(
       _watchFilteredSortedBooks(
           shelfId: shelfId,
           query: query,
@@ -261,7 +269,9 @@ class LibraryQueries {
       _shelvesOrdered.stream,
       _allGenreNames.stream,
       _watchScopeEmpty(shelfId),
-      (books, authorsByBook, genresByBook, shelves, allGenres, scopeEmpty) {
+      _upNext.stream,
+      (books, authorsByBook, genresByBook, shelves, allGenres, scopeEmpty,
+          upNext) {
         final entries = [
           for (final b in books)
             LibraryEntry(
@@ -278,6 +288,7 @@ class LibraryQueries {
           shelves: shelves,
           allGenres: allGenres,
           scopeEmpty: scopeEmpty,
+          upNext: upNext,
         );
       },
     );
@@ -487,18 +498,19 @@ class _Cached<T> {
   }
 }
 
-/// Combines six streams into one, re-emitting `combine(...)` of the latest
-/// value from each whenever any of them fires, once all six have emitted at
+/// Combines seven streams into one, re-emitting `combine(...)` of the latest
+/// value from each whenever any of them fires, once all seven have emitted at
 /// least once. A small hand-rolled `combineLatest` (no rxdart dependency) —
 /// `watchLibrary` is its only user.
-Stream<R> _combine6<A, B, C, D, E, F, R>(
+Stream<R> _combine7<A, B, C, D, E, F, G, R>(
   Stream<A> sa,
   Stream<B> sb,
   Stream<C> sc,
   Stream<D> sd,
   Stream<E> se,
   Stream<F> sf,
-  R Function(A, B, C, D, E, F) combine,
+  Stream<G> sg,
+  R Function(A, B, C, D, E, F, G) combine,
 ) {
   late final StreamController<R> controller;
   A? a;
@@ -507,12 +519,14 @@ Stream<R> _combine6<A, B, C, D, E, F, R>(
   D? d;
   E? e;
   F? f;
-  var hasA = false, hasB = false, hasC = false, hasD = false, hasE = false, hasF = false;
+  G? g;
+  var hasA = false, hasB = false, hasC = false, hasD = false, hasE = false, hasF = false, hasG = false;
   final subs = <StreamSubscription<void>>[];
 
   void emitIfReady() {
-    if (hasA && hasB && hasC && hasD && hasE && hasF) {
-      controller.add(combine(a as A, b as B, c as C, d as D, e as E, f as F));
+    if (hasA && hasB && hasC && hasD && hasE && hasF && hasG) {
+      controller.add(
+          combine(a as A, b as B, c as C, d as D, e as E, f as F, g as G));
     }
   }
 
@@ -546,6 +560,11 @@ Stream<R> _combine6<A, B, C, D, E, F, R>(
       subs.add(sf.listen((v) {
         f = v;
         hasF = true;
+        emitIfReady();
+      }, onError: controller.addError));
+      subs.add(sg.listen((v) {
+        g = v;
+        hasG = true;
         emitIfReady();
       }, onError: controller.addError));
     },

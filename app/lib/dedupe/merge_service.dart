@@ -339,6 +339,12 @@ class MergeService {
       // ---- your notes, status and rating ----
       await _mergePersonal(keeper, loser, log);
 
+      // ---- its place in "Up next" ----
+      if (await repository.upNext.takeOver(from: loserId, to: keeperId)) {
+        log.add('kept the place of the duplicate in Up next',
+            (l10n) => l10n.mergeLogUpNext);
+      }
+
       // ---- reading state: keep whichever is further along ----
       // Reading state is app-local and never synced, but losing "you were on
       // page 300" because the merge kept the other row would still be a loss.
@@ -371,6 +377,7 @@ class MergeService {
         'shelf_books',
         'annotations',
         'reading_sessions',
+        'up_next',
       ]) {
         await db.customStatement('DELETE FROM $table WHERE book_id = ?', [loserId]);
       }

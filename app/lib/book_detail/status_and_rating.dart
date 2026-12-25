@@ -5,6 +5,7 @@ import '../data/library_repository.dart';
 import '../l10n/formats.dart';
 import '../l10n/gen/app_localizations.dart';
 import '../l10n/labels.dart';
+import '../up_next/up_next_actions.dart';
 
 /// Reading status and rating (plan 5 #18).
 ///
@@ -21,6 +22,10 @@ class StatusAndRating extends StatelessWidget {
 
   final Book book;
   final LibraryRepository repository;
+
+  void _setStatus(BuildContext context, ReadingStatus status) =>
+      setReadingStatus(context, repository,
+          bookId: book.id, title: book.title, status: status);
 
   @override
   Widget build(BuildContext context) {
@@ -45,8 +50,7 @@ class StatusAndRating extends StatelessWidget {
           children: [
             PopupMenuButton<ReadingStatus>(
               tooltip: l10n.detailReadingStatus,
-              onSelected: (choice) =>
-                  repository.readingStatus.setStatus(book.id, choice),
+              onSelected: (choice) => _setStatus(context, choice),
               itemBuilder: (context) => [
                 // Owned states only; "wanted" is offered separately below,
                 // because it is about ownership rather than reading
@@ -132,8 +136,7 @@ class StatusAndRating extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.only(top: 4),
             child: FilledButton.tonalIcon(
-              onPressed: () => repository.readingStatus
-                  .setStatus(book.id, ReadingStatus.finished),
+              onPressed: () => _setStatus(context, ReadingStatus.finished),
               icon: const Icon(Icons.check),
               label: Text(l10n.detailMarkFinished),
             ),

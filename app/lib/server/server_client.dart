@@ -259,6 +259,31 @@ class RemoteBookStatus {
   final bool hasRating;
 }
 
+/// One place in the account's "Up next" list as the server holds it
+/// (`/api/up-next`, server migration 0048).
+class RemoteUpNext {
+  const RemoteUpNext({
+    required this.bookId,
+    required this.position,
+    required this.removed,
+    this.updatedAt,
+  });
+
+  factory RemoteUpNext.fromJson(Map<String, dynamic> e) => RemoteUpNext(
+        bookId: e['book_id'] as String,
+        position: e['position'] as String,
+        removed: e['removed'] == true,
+        updatedAt: ServerBook._parseServerTime(e['updated_at'] as String?),
+      );
+
+  final String bookId;
+
+  /// See `UpNext.position`.
+  final String position;
+  final bool removed;
+  final DateTime? updatedAt;
+}
+
 /// One book's push payload for [VellumServerClient.pushBooksBatch] — the same
 /// fields [VellumServerClient.pushBook] takes, plus the id (a batch request
 /// has no per-item URL to carry it).
@@ -1531,6 +1556,46 @@ class VellumServerClient {
     final body = _body(res);
     return body is Map<String, dynamic> && body['book_id'] is String
         ? RemoteBookStatus.fromJson(body)
+        : null;
+  }
+
+  // ---- up next -------------------------------------------------------------
+
+  Future<({String? serverNow, List<RemoteUpNext> entries})> listUpNext({
+    String? cursor,
+  }) async {
+    final uri =
+        _uri('/api/up-next').replace(queryParameters: {'cursor': cursor ?? ''});
+    final map =
+        _body(await _http.get(uri, headers: _headers)) as Map<String, dynamic>;
+    return (
+      serverNow: map['server_now'] as String?,
+      entries: [
+        for (final e in (map['entries'] as List? ?? []))
+          RemoteUpNext.fromJson(e as Map<String, dynamic>),
+      ],
+    );
+  }
+
+  /// Sends one place in the list and returns the row as it stands on the
+  /// server, which is another device's if that one was changed later.
+  Future<RemoteUpNext?> pushUpNext({
+    required String bookId,
+    required String position,
+    required bool removed,
+    required DateTime updatedAt,
+  }) async {
+    final body = _body(await _http.put(
+      _uri('/api/up-next/$bookId'),
+      headers: _headers,
+      body: jsonEncode({
+        'position': position,
+        'removed': removed,
+        'updated_at': formatServerTime(updatedAt),
+      }),
+    ));
+    return body is Map<String, dynamic> && body['book_id'] is String
+        ? RemoteUpNext.fromJson(body)
         : null;
   }
 

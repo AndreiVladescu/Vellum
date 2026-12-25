@@ -743,8 +743,8 @@ pub async fn set_user_role(
 /// copies and loans, tags, shared shelves, published rooms, and other people's
 /// borrow requests for those books. What is the person's own goes with the
 /// account: sessions, app passwords, two-factor, highlights, notes, sittings,
-/// positions, ratings, notifications, personal shelves, and the shares, links
-/// and invitations they made or were given.
+/// positions, ratings, the Up next list, notifications, personal shelves, and
+/// the shares, links and invitations they made or were given.
 pub async fn delete_user(
     State(state): State<AppState>,
     caller: AuthUser,

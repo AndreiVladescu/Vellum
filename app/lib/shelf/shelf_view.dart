@@ -88,18 +88,22 @@ class ShelfView extends StatefulWidget {
     this.selectionMode = false,
     this.highlights,
     this.onListen,
+    this.onOpenUpNext,
     this.onDismissHighlights,
     this.title,
     this.fitHeight,
   });
 
-  /// Books in progress and recently added, which stand at the start of the
-  /// first shelf. Null or empty for a shelf that is only its books.
+  /// Books in progress, up next and recently added, which stand at the start of
+  /// the first shelf. Null or empty for a shelf that is only its books.
   final LibraryHighlights? highlights;
 
   /// Opens the player for a book in *Continue listening*; without it the book's
   /// page opens, as for any other book.
   final void Function(Book)? onListen;
+
+  /// Opens the whole "Up next" list, from that run's name on the board.
+  final VoidCallback? onOpenUpNext;
   final VoidCallback? onDismissHighlights;
 
   /// The name on the first board of an ungrouped shelf ("All books").
@@ -234,7 +238,7 @@ class _ShelfViewState extends State<ShelfView> {
   }
 
   /// The runs at the start of the first shelf: what you are in the middle of,
-  /// then what came in last.
+  /// what you chose to read after it, then what came in last.
   List<_Block> _leadBlocks(BuildContext context) {
     final h = widget.highlights;
     if (h == null || h.isEmpty) return const [];
@@ -287,6 +291,18 @@ class _ShelfViewState extends State<ShelfView> {
             for (final e in h.continueListening) inProgress(e.book, e),
           ],
         ),
+      if (h.upNext.isNotEmpty)
+        _Block(
+          label: l10n.upNextTitle,
+          onOpen: widget.onOpenUpNext,
+          onDismiss: once(),
+          width: h.upNext.length * (cover + _spineGap),
+          // Cover out whatever the rest of the shelf does, like the run before
+          // it: these were picked one by one.
+          children: [
+            for (final b in h.upNext) _bookOnShelf(b, face: BookFace.cover),
+          ],
+        ),
       if (h.recentlyAdded.isNotEmpty)
         _Block(
           label: l10n.headerRecentlyAdded,
@@ -298,10 +314,10 @@ class _ShelfViewState extends State<ShelfView> {
     ];
   }
 
-  Widget _bookOnShelf(Book book) => _ShelfBook(
+  Widget _bookOnShelf(Book book, {BookFace? face}) => _ShelfBook(
         book: book,
         audioMs: _audioMs[book.id],
-        bookFace: widget.bookFace,
+        bookFace: face ?? widget.bookFace,
         spineArt: widget.spineArt,
         typography: widget.typography,
         scale: _fit,
@@ -548,6 +564,7 @@ class _Block {
     required this.children,
     this.label,
     this.labelWidget,
+    this.onOpen,
     this.onDismiss,
   });
 
@@ -555,6 +572,9 @@ class _Block {
   final List<Widget> children;
   final String? label;
   final Widget? labelWidget;
+
+  /// Opens what the run is the start of, from its name.
+  final VoidCallback? onOpen;
   final VoidCallback? onDismiss;
 }
 
@@ -638,29 +658,73 @@ class _LeadShelf extends StatelessWidget {
   }
 
   Widget _labelOf(BuildContext context, _Block block, double board) {
-    final label = block.labelWidget ??
-        _BoardLabel(block.label ?? '', dismissible: block.onDismiss != null);
-    final onBoard = Align(
-      alignment: Alignment.topLeft,
-      child: Container(
-        height: board,
-        padding: const EdgeInsets.symmetric(horizontal: 6),
-        alignment: Alignment.centerLeft,
-        child: _OnBoard(material: material, child: label),
-      ),
-    );
+    final open = block.onOpen;
     final dismiss = block.onDismiss;
-    if (dismiss == null) return onBoard;
+    // As wide as the run, or with [hug] no wider than what it says.
+    Widget onBoard(Widget child, {bool hug = false}) => Align(
+          alignment: Alignment.topLeft,
+          widthFactor: hug ? 1 : null,
+          child: SizedBox(
+            height: board,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 6),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                widthFactor: hug ? 1 : null,
+                child: _OnBoard(material: material, child: child),
+              ),
+            ),
+          ),
+        );
     // The whole name is the button, and so is the gap below the board: the
-    // cross alone would be far too small to hit.
-    return Semantics(
-      button: true,
-      label: [block.label!, L10n.of(context).headerHideForNow].join(', '),
-      excludeSemantics: true,
-      child: Tooltip(
-        message: L10n.of(context).headerHideForNow,
-        child: InkWell(onTap: dismiss, child: onBoard),
-      ),
+    // small sign after it alone would be far too small to hit.
+    Widget button(
+      String action,
+      VoidCallback onTap,
+      Widget child, {
+      bool hug = false,
+    }) =>
+        Semantics(
+          button: true,
+          label: [block.label!, action].join(', '),
+          excludeSemantics: true,
+          onTap: onTap,
+          child: Tooltip(
+            message: action,
+            child: InkWell(onTap: onTap, child: onBoard(child, hug: hug)),
+          ),
+        );
+
+    final l10n = L10n.of(context);
+    if (open == null) {
+      final label = block.labelWidget ??
+          _BoardLabel(
+            block.label ?? '',
+            sign: dismiss == null ? null : Icons.close,
+          );
+      return dismiss == null
+          ? onBoard(label)
+          : button(l10n.headerHideForNow, dismiss, label);
+    }
+    final name = button(
+      l10n.upNextOpen,
+      open,
+      _BoardLabel(block.label!, sign: Icons.chevron_right),
+      hug: dismiss != null,
+    );
+    if (dismiss == null) return name;
+    // Two things to press, so the cross gets a place of its own. Beside the
+    // name and not at the end of the run, which a phone has to scroll to.
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Flexible(child: name),
+        SizedBox(
+          width: 44,
+          child: button(
+              l10n.headerHideForNow, dismiss, const Icon(Icons.close)),
+        ),
+      ],
     );
   }
 }
@@ -727,11 +791,13 @@ class _OnBoard extends StatelessWidget {
 
 /// What a board says: the name of the run standing on it, and how many books.
 class _BoardLabel extends StatelessWidget {
-  const _BoardLabel(this.name, {this.count, this.dismissible = false});
+  const _BoardLabel(this.name, {this.count, this.sign});
 
   final String name;
   final int? count;
-  final bool dismissible;
+
+  /// What pressing the name does: a cross to hide, an arrow to open.
+  final IconData? sign;
 
   @override
   Widget build(BuildContext context) => Row(
@@ -747,9 +813,9 @@ class _BoardLabel extends StatelessWidget {
               style: const TextStyle(fontWeight: FontWeight.w400),
             ),
           ],
-          if (dismissible) ...[
+          if (sign != null) ...[
             const SizedBox(width: 6),
-            const Icon(Icons.close),
+            Icon(sign),
           ],
         ],
       );

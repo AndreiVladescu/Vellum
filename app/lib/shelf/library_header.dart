@@ -18,6 +18,7 @@ class LibraryHighlights {
     required this.continueReading,
     required this.recentlyAdded,
     this.continueListening = const [],
+    this.upNext = const [],
   });
 
   /// Audiobooks played but not finished, most recently listened first. Kept
@@ -28,13 +29,29 @@ class LibraryHighlights {
   /// Started but not finished, most recently read first.
   final List<Book> continueReading;
 
-  /// Newest by `createdAt`, excluding anything already in [continueReading] so
-  /// a book just added and opened doesn't appear twice.
+  /// The first few of the reader's own list, in its order.
+  ///
+  /// Not the ones already standing in [continueReading] or
+  /// [continueListening]: a book stays on the list while it is being read, and
+  /// would otherwise stand on the shelf twice for as long as that takes. Unless
+  /// that leaves none, because the section is also the way to the list.
+  final List<Book> upNext;
+
+  /// Newest by `createdAt`, excluding anything in the runs before it so a book
+  /// just added and opened doesn't appear twice.
   final List<Book> recentlyAdded;
+
+  LibraryHighlights withoutRecentlyAdded() => LibraryHighlights(
+        continueReading: continueReading,
+        continueListening: continueListening,
+        upNext: upNext,
+        recentlyAdded: const [],
+      );
 
   bool get isEmpty =>
       continueReading.isEmpty &&
       continueListening.isEmpty &&
+      upNext.isEmpty &&
       recentlyAdded.isEmpty;
 
   /// Reading is "done" at 98%: a PDF's last page often never reports 1.0, and
@@ -66,14 +83,24 @@ class LibraryHighlights {
       for (final b in continueReading) b.id,
       for (final l in continueListening) l.book.id,
     };
+    final byId = {for (final b in books) b.id: b};
+    final listed = [for (final id in view.upNext) ?byId[id]];
+    final waiting = [
+      for (final b in listed)
+        if (!inProgress.contains(b.id)) b,
+    ];
+    final upNext = (waiting.isEmpty ? listed : waiting).take(limit).toList();
+
+    final shown = {...inProgress, for (final b in upNext) b.id};
     final recent = [
       for (final b in books)
-        if (!inProgress.contains(b.id)) b,
+        if (!shown.contains(b.id)) b,
     ]..sort((a, b) => b.createdAt.compareTo(a.createdAt));
 
     return LibraryHighlights(
       continueReading: continueReading,
       continueListening: continueListening,
+      upNext: upNext,
       recentlyAdded: recent.take(limit).toList(),
     );
   }
@@ -88,8 +115,8 @@ class ListeningEntry {
   final int? audioMs;
 }
 
-/// A compact strip above the shelf: *Continue reading* and *Recently added*
-/// (plan 5 #25).
+/// A compact strip above the list view: *Continue reading*, *Up next* and
+/// *Recently added* (plan 5 #25).
 ///
 /// Collapses to nothing when there's nothing to show, so a fresh library and a
 /// filtered-to-nothing search both leave the shelf exactly as it was. Dismissible
@@ -101,10 +128,14 @@ class LibraryHeader extends StatelessWidget {
     required this.highlights,
     required this.onOpen,
     this.onListen,
+    this.onOpenUpNext,
     this.onDismiss,
   });
 
   final LibraryHighlights highlights;
+
+  /// Opens the whole "Up next" list, from that section's title.
+  final VoidCallback? onOpenUpNext;
 
   /// Opens a book — the shelf's own detail route, so tapping here and tapping a
   /// spine land in the same place.
@@ -134,10 +165,10 @@ class LibraryHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     if (highlights.isEmpty) return const SizedBox.shrink();
     final theme = Theme.of(context);
-    // Compact: what you were in the middle of, and nothing else. *Recently
-    // added* and the section headings are the first things to go, because
-    // "carry on reading" is the only one of the three that is worth a third of
-    // a short screen.
+    // Compact: what you were in the middle of, and nothing else. The other
+    // sections and the headings are the first things to go, because "carry on
+    // reading" is the only one worth a third of a short screen. With nothing to
+    // carry on with, what you chose to read next comes before what is new.
     if (isCompact(context)) {
       return Padding(
         padding: const EdgeInsets.fromLTRB(12, 6, 4, 0),
@@ -172,7 +203,9 @@ class LibraryHeader extends StatelessWidget {
                             ),
                           ),
                       ] else
-                        for (final book in highlights.recentlyAdded)
+                        for (final book in highlights.upNext.isNotEmpty
+                            ? highlights.upNext
+                            : highlights.recentlyAdded)
                           Padding(
                             padding: const EdgeInsets.only(right: 8),
                             child: _ContinueCard(
@@ -239,11 +272,30 @@ class LibraryHeader extends StatelessWidget {
                   ),
               ],
             ),
+          if (highlights.upNext.isNotEmpty)
+            _Section(
+              title: L10n.of(context).upNextTitle,
+              onTitle: onOpenUpNext,
+              trailing: highlights.continueReading.isEmpty &&
+                      highlights.continueListening.isEmpty &&
+                      onDismiss != null
+                  ? IconButton(
+                      icon: const Icon(Icons.close, size: 18),
+                      tooltip: L10n.of(context).headerHideForNow,
+                      onPressed: onDismiss,
+                    )
+                  : null,
+              children: [
+                for (final book in highlights.upNext)
+                  _RecentChip(book: book, onTap: () => onOpen(book)),
+              ],
+            ),
           if (highlights.recentlyAdded.isNotEmpty)
             _Section(
               title: L10n.of(context).headerRecentlyAdded,
               trailing: highlights.continueReading.isEmpty &&
                       highlights.continueListening.isEmpty &&
+                      highlights.upNext.isEmpty &&
                       onDismiss != null
                   ? IconButton(
                       icon: const Icon(Icons.close, size: 18),
@@ -264,14 +316,28 @@ class LibraryHeader extends StatelessWidget {
 }
 
 class _Section extends StatelessWidget {
-  const _Section({required this.title, required this.children, this.trailing});
+  const _Section({
+    required this.title,
+    required this.children,
+    this.trailing,
+    this.onTitle,
+  });
 
   final String title;
+
+  /// Makes the title a button. Null for a section that has no page of its own.
+  final VoidCallback? onTitle;
   final List<Widget> children;
   final Widget? trailing;
 
   @override
   Widget build(BuildContext context) {
+    final name = Text(
+      title,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: Theme.of(context).textTheme.labelLarge,
+    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -281,12 +347,27 @@ class _Section extends StatelessWidget {
             // alone is wider than a phone, and a Row won't shrink it (caught by
             // test/widgets/large_text_test.dart).
             Expanded(
-              child: Text(
-                title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: Theme.of(context).textTheme.labelLarge,
-              ),
+              child: onTitle == null
+                  ? name
+                  : Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: Tooltip(
+                        message: L10n.of(context).upNextOpen,
+                        child: InkWell(
+                          onTap: onTitle,
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(minHeight: 40),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Flexible(child: name),
+                                const Icon(Icons.chevron_right, size: 18),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
             ),
             ?trailing,
           ],

@@ -1,6 +1,7 @@
 import 'package:drift/drift.dart';
 
 import 'database.dart';
+import 'up_next_service.dart';
 
 /// Where a book stands with its reader (plan 5 #18).
 ///
@@ -65,12 +66,19 @@ class ReadingStatusService {
   /// `startedAt` if it was never set, choosing `finished` stamps `finishedAt`
   /// and bumps `readCount`, and moving *back* out of `finished` clears
   /// `finishedAt` so the two can't disagree.
-  Future<void> setStatus(String bookId, ReadingStatus status) async {
+  ///
+  /// Finishing also takes the book off "Up next": you are done with it. Returns
+  /// true when it did, so the screen can say so and offer to put it back
+  /// (`setReadingStatus`). Beginning a book leaves it there.
+  Future<bool> setStatus(String bookId, ReadingStatus status) =>
+      db.transaction(() => _setStatus(bookId, status));
+
+  Future<bool> _setStatus(String bookId, ReadingStatus status) async {
     final book = await (db.select(db.books)..where((b) => b.id.equals(bookId)))
         .getSingleOrNull();
-    if (book == null) return;
+    if (book == null) return false;
     final current = ReadingStatus.parse(book.status);
-    if (current == status) return;
+    if (current == status) return false;
 
     final now = DateTime.now();
     final becomingFinished = status == ReadingStatus.finished;
@@ -97,6 +105,8 @@ class ReadingStatusService {
             : const Value.absent(),
       ),
     );
+    if (!becomingFinished) return false;
+    return (await UpNextService(db).remove([bookId])).isNotEmpty;
   }
 
   /// 1–5, or null to clear.

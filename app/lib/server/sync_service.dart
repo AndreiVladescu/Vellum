@@ -98,6 +98,8 @@ enum SyncNote {
   readingSessionPush,
   readerNotePush,
   readingStatusPush,
+  upNextPull,
+  upNextPush,
 }
 
 /// The outcome of a pull or push: counts plus any per-book failures.
@@ -1821,6 +1823,17 @@ class SyncService {
           issues.add(_personalIssue('pull', SyncNote.readingStatusesPull, e));
         }
       }
+
+      try {
+        for (final remote in (await requests.upNext).entries) {
+          if (!known.contains(remote.bookId)) continue;
+          if (await _adoptUpNext(remote)) pulled++;
+        }
+      } catch (e) {
+        if (!_serverLacksPersonal(e)) {
+          issues.add(_personalIssue('pull', SyncNote.upNextPull, e));
+        }
+      }
     }
 
     if (scope.annotations) {
@@ -2120,8 +2133,107 @@ class SyncService {
         issues.add(_personalIssue('push', SyncNote.readingStatusPush, e));
       }
     }
+
+    if (scope.books) pushed += await _pushUpNext(client, issues);
     return pushed;
   }
+
+  /// Sends the changed places in "Up next", under the same conditions as the
+  /// reading status above and for the same reasons: only for books the server
+  /// already has, and only once it says it knows the list.
+  Future<int> _pushUpNext(
+    VellumServerClient client,
+    List<SyncIssue> issues,
+  ) async {
+    final db = _db;
+    final rows = await (db.select(db.upNext).join([
+      innerJoin(
+        db.books,
+        db.books.id.equalsExp(db.upNext.bookId),
+        useColumns: false,
+      ),
+    ])..where(
+            db.upNext.needsPush.equals(true) &
+                db.books.needsPush.equals(false) &
+                db.books.deletedAt.isNull() &
+                db.books.syncExcluded.equals(false),
+          ))
+        .get();
+    if (rows.isEmpty || !await _supportsUpNext(client)) return 0;
+    var pushed = 0;
+    for (final entry in [for (final r in rows) r.readTable(db.upNext)]) {
+      Future<void> sent() => _sentUnlessEdited(
+          db.upNext, entry, (row) => row.bookId.equals(entry.bookId),
+          const UpNextCompanion(needsPush: Value(false)));
+      try {
+        final stored = await client.pushUpNext(
+          bookId: entry.bookId,
+          position: entry.position,
+          removed: entry.removed,
+          updatedAt: entry.updatedAt,
+        );
+        await sent();
+        // Another device changed this book later than we did: take its answer
+        // now rather than showing ours until the next pull.
+        if (stored != null) await _adoptUpNext(stored);
+        pushed++;
+      } on ServerException catch (e) {
+        if (e.statusCode == 404) {
+          // The server has the list, so this is a book this account can't see
+          // any more. See the reading status above.
+          await sent();
+        } else {
+          issues.add(_personalIssue('push', SyncNote.upNextPush, e));
+        }
+      } catch (e) {
+        issues.add(_personalIssue('push', SyncNote.upNextPush, e));
+      }
+    }
+    return pushed;
+  }
+
+  /// Takes over the server's copy of one place in "Up next" unless this device
+  /// changed it later. Returns whether anything was written.
+  ///
+  /// On a tie the server's copy wins, unless ours is still waiting to go: then
+  /// it is about to be sent, and the server lets the last to arrive win a tie.
+  /// Keeping ours in both cases would leave two devices that moved a book in
+  /// the same second disagreeing for good.
+  Future<bool> _adoptUpNext(RemoteUpNext remote) => _db.transaction(() async {
+    final db = _db;
+    final local = await (db.select(
+      db.upNext,
+    )..where((u) => u.bookId.equals(remote.bookId))).getSingleOrNull();
+    final theirs = remote.updatedAt ?? DateTime.fromMillisecondsSinceEpoch(0);
+    if (local != null) {
+      final same = local.position == remote.position &&
+          local.removed == remote.removed &&
+          local.updatedAt.isAtSameMomentAs(theirs);
+      if (local.needsPush) {
+        if (!local.updatedAt.isBefore(theirs)) return false;
+      } else if (same) {
+        return false;
+      } else if (local.updatedAt.isAfter(theirs)) {
+        // The server has lost what we sent, to a restored backup say.
+        await (db.update(db.upNext)
+              ..where((u) => u.bookId.equals(remote.bookId)))
+            .write(const UpNextCompanion(needsPush: Value(true)));
+        return false;
+      }
+    }
+    await db
+        .into(db.upNext)
+        .insertOnConflictUpdate(
+          UpNextCompanion.insert(
+            bookId: remote.bookId,
+            position: remote.position,
+            removed: Value(remote.removed),
+            updatedAt: Value(theirs),
+            needsPush: const Value(false),
+          ),
+        );
+    return true;
+  });
 
   /// Pushes local shelf deletions, then dirty (`needsPush`) shelves with
   /// their full membership in order — the server replaces the list wholesale,
@@ -2503,6 +2615,15 @@ class SyncService {
     return _caps?.hasFeature('book_status') ?? false;
   }
 
+  /// Whether [client]'s server has the "Up next" list (server migration 0048).
+  /// Asked for the reason [_supportsBookStatus] gives.
+  Future<bool> _supportsUpNext(VellumServerClient client) async {
+    // Fills the memo, or answers false when the server can't be asked.
+    await _supportsBookStatus(client);
+    return _capsBaseUrl == client.baseUrl &&
+        (_caps?.hasFeature('up_next') ?? false);
+  }
+
   /// Whether [client]'s server advertises the batch push endpoint (plan 5 #7).
   /// Memoized per base URL, including the negative: a server old enough to
   /// predate the handshake answers 404, and re-paying that probe on every push
@@ -2590,7 +2711,7 @@ class SyncService {
 /// #6).
 ///
 /// A pull asked for them one at a time — books, then each kind's deletions
-/// and rows, then annotations, sittings, statuses, notes, the profile —
+/// and rows, then annotations, sittings, statuses, Up next, notes, the profile —
 /// eighteen round trips back to back even when nothing had changed, which on a
 /// phone's latency is seconds of waiting on nothing. None of them depends on
 /// another's answer (they all take the previous cursor), so they now go out at
@@ -2622,6 +2743,7 @@ class _PullRequests {
   );
   late final sessions = _sent(_client.listSessions(cursor: _cursor));
   late final statuses = _sent(_client.listBookStatuses(cursor: _cursor));
+  late final upNext = _sent(_client.listUpNext(cursor: _cursor));
   late final notes = _sent(_client.listBookNotes(cursor: _cursor));
   late final profile = _sent(_client.fetchProfile());
 
@@ -2631,7 +2753,13 @@ class _PullRequests {
   void sendAll(SyncScope scope, {required bool profile}) {
     final _ = <Future<Object?>>[
       books,
-      if (scope.books) ...[bookDeletions, shelves, shelfDeletions, statuses],
+      if (scope.books) ...[
+        bookDeletions,
+        shelves,
+        shelfDeletions,
+        statuses,
+        upNext,
+      ],
       if (scope.copies) ...[copies, copyDeletions],
       if (scope.loans) ...[loans, loanDeletions],
       if (scope.copyPhotos) ...[copyPhotos, copyPhotoDeletions],

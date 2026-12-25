@@ -627,6 +627,8 @@ class BookWriteService {
         // sessions (plan 5 #19) are the same: local, and about this book.
         'annotations',
         'reading_sessions',
+        // No tombstone either: the server drops its row with the book.
+        'up_next',
       ]) {
         await db.customStatement('DELETE FROM $table WHERE book_id = ?', [
           book.id,

@@ -64,6 +64,8 @@ import 'widgets/page_bar.dart';
 import 'audio/now_playing_bar.dart';
 import 'audio/playback_host.dart';
 import 'audio/player_page.dart';
+import 'up_next/up_next_actions.dart';
+import 'up_next/up_next_page.dart';
 import 'wishlist/wishlist_page.dart';
 import 'data/shelf_service.dart';
 import 'notifications/notifications_button.dart';
@@ -288,6 +290,7 @@ class _LibraryPageState extends State<LibraryPage> {
   late final Stream<List<Book>> _allBooks = repository.watchAllBooks();
   late final Stream<Map<String, List<String>>> _genresByBook =
       repository.watchGenresByBook();
+  late final Stream<List<String>> _upNextIds = repository.upNext.watchIds();
   int _tab = 0; // 0 = digital shelf, 1 = physical libraries
 
   /// Book ids ticked in selection mode (next features #4). Empty means the mode
@@ -854,6 +857,12 @@ class _LibraryPageState extends State<LibraryPage> {
     ));
   }
 
+  void _openUpNext() {
+    Navigator.of(context).push(MaterialPageRoute(
+      builder: (_) => UpNextPage(repository: repository, onOpen: _openBook),
+    ));
+  }
+
   void _openBook(Book book) {
     Navigator.of(context).push(MaterialPageRoute(
       builder: (_) => BookDetailPage(
@@ -961,6 +970,12 @@ class _LibraryPageState extends State<LibraryPage> {
           )),
         ),
         LibraryCommand(
+          id: 'up-next',
+          label: l10n.upNextTitle,
+          icon: Icons.low_priority,
+          run: _openUpNext,
+        ),
+        LibraryCommand(
           id: 'wish-add',
           label: l10n.cmdAddWish,
           icon: Icons.bookmark_add_outlined,
@@ -1044,6 +1059,20 @@ class _LibraryPageState extends State<LibraryPage> {
           compact: compact,
           onPressed: _moveSelectionToShelf,
         ),
+        // Offers to take them off only when there is nothing left to add.
+        StreamBuilder<List<String>>(
+          stream: _upNextIds,
+          builder: (context, snapshot) {
+            final all = (snapshot.data ?? const []).toSet()
+                .containsAll(_selection);
+            return BarAction(
+              icon: all ? Icons.playlist_remove : Icons.low_priority,
+              label: all ? l10n.upNextRemove : l10n.upNextAdd,
+              compact: compact,
+              onPressed: () => _changeUpNext(add: !all),
+            );
+          },
+        ),
         BarAction(
           icon: Icons.delete_outline,
           label: l10n.moveToTrash,
@@ -1099,6 +1128,18 @@ class _LibraryPageState extends State<LibraryPage> {
         },
       ),
     ));
+  }
+
+  /// Adds the selection to "Up next" in the order the books were ticked, which
+  /// is the closest thing to an order they have; or takes it off.
+  Future<void> _changeUpNext({required bool add}) async {
+    final ids = _selection.toList();
+    setState(_selection.clear);
+    if (add) {
+      await addToUpNext(context, repository, ids);
+    } else {
+      await removeFromUpNext(context, repository, ids);
+    }
   }
 
   /// Puts the selection on a shelf. The sheet asks *which* shelf and *what to
@@ -1590,6 +1631,7 @@ class _LibraryPageState extends State<LibraryPage> {
                               highlights: _highlightsOf(view),
                               onOpen: _openBook,
                               onListen: _openPlayer,
+                              onOpenUpNext: _openUpNext,
                               onDismiss: () =>
                                   setState(() => _headerDismissed = true),
                             ),
@@ -1626,13 +1668,8 @@ class _LibraryPageState extends State<LibraryPage> {
       final all = LibraryHighlights.from(view);
       // On a shelf you can take in at a glance, the newest books are already in
       // front of you; standing them there twice would only confuse.
-      _highlights = view.entries.length >= 12
-          ? all
-          : LibraryHighlights(
-              continueReading: all.continueReading,
-              continueListening: all.continueListening,
-              recentlyAdded: const [],
-            );
+      _highlights =
+          view.entries.length >= 12 ? all : all.withoutRecentlyAdded();
     }
     return _highlights!;
   }
@@ -1791,6 +1828,7 @@ class _LibraryPageState extends State<LibraryPage> {
           ? null
           : _highlightsOf(view),
       onListen: _openPlayer,
+      onOpenUpNext: _openUpNext,
       onDismissHighlights: () => setState(() => _headerDismissed = true),
       title: shelf?.name ?? L10n.of(context).shelfAllBooks,
       fitHeight: _shelfHeight(context),
