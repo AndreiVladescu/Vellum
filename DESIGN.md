@@ -115,9 +115,8 @@ store (Keychain / libsecret / Keystore), not plaintext prefs, and defaults new
 server URLs to `https://`.
 
 For book discovery the server runs the **same metadata search** as the app
-(`GET /api/metadata/search`, Open Library → Google Books); `POST
-/api/books/from-search` adds a chosen result, fetching its description and cover.
-See **Adding & editing books** below.
+(`GET /api/metadata/search`); `POST /api/books/from-search` adds a chosen
+result, fetching its description and cover. See **Metadata fetching** below.
 
 The server also hosts its own **web admin console** at `/` (embedded HTML/JS,
 no external assets): a spreadsheet-like table of books where you select rows,
@@ -1133,8 +1132,9 @@ that stays intentionally simple and data-driven so it's easy to extend.
 
 ## Metadata fetching
 
-The app asks several free catalogues at once, none of which needs a key
-(`app/lib/data/metadata.dart`, `library_catalogues.dart`):
+The app and the server ask the same free catalogues, several at once, none of
+which needs a key (`app/lib/data/metadata.dart` and `library_catalogues.dart`;
+`server/src/metadata.rs` and `catalogues.rs`):
 
 - **By ISBN**, first round: Open Library's edition record and search index,
   Google Books, and the national library of the country the ISBN was issued in
@@ -1148,7 +1148,18 @@ The app asks several free catalogues at once, none of which needs a key
 - **By words**: Open Library and Google Books together, the closest match first;
   the libraries only when those two have next to nothing.
 - **No answer at all is an error, not "not found"**, so a scan made offline can
-  be tried again.
+  be tried again. The server's search answers 502 then.
+- **Covers**: the result's own, then the one Open Library has under the ISBN,
+  then the other catalogues'. What is not a picture, or is Google's "no cover"
+  card, is not used.
+
+**The server fetches only from a list of hosts** (`server/src/outbound.rs`). A
+search result travels through the browser and comes back to
+`POST /api/books/from-search` with cover addresses in it, and what they point at
+is stored and served. So a cover may come only from the cover hosts, a redirect
+is followed only to a known host, and answers are limited in size. A new
+catalogue has to be added to that list, and one with covers to the console's
+Content-Security-Policy too (`CONSOLE_CSP`).
 
 Google Books is read through its older public feed: the JSON API's daily
 allowance without a key is zero now. The Library of Congress (plain http only)
@@ -1156,10 +1167,9 @@ and the libraries behind a "prove you are human" page, Romania's among them, are
 left out.
 
 Match by ISBN when available (Android gets barcode scanning), otherwise
-title/author search with a user-facing "pick the right edition" step. Both the
-app and the server run this search (the server exposes it at
-`GET /api/metadata/search` for its console); a search that finds nothing lets
-you create a custom book instead.
+title/author search with a user-facing "pick the right edition" step. A search
+that finds nothing, or that nobody answers, lets you create a custom book
+instead.
 
 Metadata is also filled in **automatically**, without picking an edition:
 
@@ -1173,8 +1183,10 @@ Metadata is also filled in **automatically**, without picking an edition:
   tidied while it's still the raw file name — so the online lookup below then
   searches a clean title instead of the whole file name (which is why
   year/author previously came back empty).
-- **From the title** — `POST /api/books/{id}/enrich` searches by the book's title
-  (plus its first author, if any) and fills only the *empty* fields —
+- **From the ISBN or the title** — `POST /api/books/{id}/enrich` looks the book
+  up by its ISBN when it has one, otherwise by its title (plus its first author,
+  if any), where only a result with the same title is taken. It fills only the
+  *empty* fields —
   author, year, publisher, ISBN, pages, description, cover, genres — never
   overwriting what the user set, and short-circuiting the network call when
   nothing is missing. For the cover it **prefers the PDF's first page** and only
@@ -1427,7 +1439,7 @@ Two things stay **on the device only** and are never synced to a server:
 2. ✅ Shelf UI — generated spines, packing into rows, pull-out open animation,
    spine/cover display toggle, spine-artwork preference (cover slice /
    dominant colour), wallpapers.
-3. ✅ Metadata fetch on add — Open Library, falling back to Google Books.
+3. ✅ Metadata fetch on add.
 4. ✅ PDF reader (`pdfrx`) with saved reading position. EPUB reader
    (chapter-at-a-time, in-house parser) with resume-by-chapter.
 5. ✅ Physical copies: locations + loan tracking (lend / return / history).

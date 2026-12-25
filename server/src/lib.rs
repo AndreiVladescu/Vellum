@@ -23,6 +23,7 @@ mod blobs;
 mod books;
 mod borrow;
 mod capabilities;
+mod catalogues;
 mod discover;
 mod error;
 mod events;
@@ -31,6 +32,7 @@ mod gzip;
 mod html_entities;
 mod ids;
 mod import_check;
+mod isbn;
 mod koreader;
 mod layouts;
 mod links;
@@ -42,6 +44,7 @@ pub mod reminders;
 pub use reminders::run_reminder_worker;
 mod observability;
 mod opds;
+mod outbound;
 mod personal;
 mod physical_copies;
 mod reader;
@@ -52,6 +55,7 @@ mod shares;
 mod shelves;
 mod text_index;
 mod throttle;
+mod title_match;
 pub mod tls;
 /// Public so the integration tests can compute the codes an authenticator
 /// app would show.
@@ -79,6 +83,7 @@ pub async fn index_koreader_digests(state: &AppState) -> u64 {
 /// KOReader's partial MD5, so tests can compute a file's document id the way
 /// the e-reader does.
 pub use koreader::partial_md5;
+pub use outbound::http_client as lookup_http_client;
 
 pub use text_index::{
     drain as drain_text_index, enqueue_missing as enqueue_missing_text,
@@ -93,7 +98,8 @@ pub struct AppState {
     pub db: SqlitePool,
     pub public_base_url: String,
     pub data_dir: PathBuf,
-    /// Shared client for outbound metadata lookups (Open Library, Google Books).
+    /// Shared client for outbound metadata lookups. A real server builds it with
+    /// [`lookup_http_client`], which keeps redirects on the known hosts.
     pub http: reqwest::Client,
     /// Largest upload (book file) accepted, in bytes (`VELLUM_MAX_UPLOAD_MB`).
     pub max_upload_bytes: usize,
@@ -117,8 +123,8 @@ pub struct AppState {
     pub basic_cache: std::sync::Arc<auth::BasicAuthCache>,
     /// Per-IP limiter for the unauthenticated public-link endpoints.
     pub public_limiter: std::sync::Arc<throttle::RateLimiter>,
-    /// Per-user limiter for outbound metadata search (shared Open Library /
-    /// Google Books quota).
+    /// Per-user limiter for outbound metadata search (the catalogues' quota is
+    /// shared).
     pub search_limiter: std::sync::Arc<throttle::RateLimiter>,
     /// Per-user limiter for send-to-device email (plan 5 #53): outbound mail is
     /// a shared, quota'd resource, and a loop over a library would look like

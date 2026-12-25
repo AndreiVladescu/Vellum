@@ -10,21 +10,24 @@ use crate::access::book_access;
 use crate::auth::AuthUser;
 use crate::books::{BookDto, fetch_book};
 use crate::error::{AppError, AppResult};
-use crate::metadata::{self, BookSearchResult};
+use crate::metadata::{self, BookSearchResult, Catalogues, Unreachable};
 
 #[derive(Deserialize)]
 pub struct SearchQuery {
     pub q: String,
 }
 
-/// Search Open Library / Google Books. Requires a logged-in user.
+/// Search the online catalogues. Requires a logged-in user.
+///
+/// 502 when none of them answered, which is worth another try; an empty list
+/// means that nobody knows the book. Either way one can be created by hand.
 pub async fn search(
     State(state): State<AppState>,
     user: AuthUser,
     Query(query): Query<SearchQuery>,
 ) -> AppResult<Json<Vec<BookSearchResult>>> {
     // Per-user cap: a misbehaving client can't burn the shared outbound quota
-    // (Open Library / Google Books) with a fan-out of searches.
+    // of the catalogues with a fan-out of searches.
     if !state.search_limiter.check(&user.id) {
         return Err(AppError::TooManyRequests(
             "too many searches — slow down".into(),
@@ -34,7 +37,20 @@ pub async fn search(
     if q.is_empty() {
         return Ok(Json(Vec::new()));
     }
-    Ok(Json(metadata::search(&state.http, q).await?))
+    match Catalogues::new(&state.http).search(q, None).await {
+        Ok(found) => Ok(Json(found)),
+        Err(Unreachable) => {
+            log_unreachable();
+            Err(AppError::BadGateway(
+                "No online catalogue answered. Try again later, or fill in the details yourself."
+                    .into(),
+            ))
+        }
+    }
+}
+
+fn log_unreachable() {
+    tracing::warn!("no online book catalogue answered; is the server offline?");
 }
 
 #[derive(Deserialize)]
@@ -65,27 +81,25 @@ pub async fn analyze(
     });
 
     // Pick the online query: an explicit one, else the parsed title + author.
-    let query = match input.query.as_deref().map(str::trim) {
-        Some(q) if !q.is_empty() => q.to_string(),
+    let (query, author) = match input.query.as_deref().map(str::trim) {
+        Some(q) if !q.is_empty() => (q.to_string(), None),
         _ => parsed
             .as_ref()
-            .map(|p| {
-                let mut q = p.title.clone().unwrap_or_default();
-                if let Some(a) = p.authors.first() {
-                    q.push(' ');
-                    q.push_str(a);
-                }
-                q
-            })
+            .map(|p| (p.title.clone().unwrap_or_default(), p.authors.first()))
             .unwrap_or_default(),
     };
 
+    let catalogues = Catalogues::new(&state.http);
     let online = if query.trim().is_empty() {
         None
     } else {
-        metadata::search(&state.http, query.trim())
+        catalogues
+            .search(query.trim(), author.map(String::as_str))
             .await
-            .unwrap_or_default()
+            .unwrap_or_else(|Unreachable| {
+                log_unreachable();
+                Vec::new()
+            })
             .into_iter()
             .next()
     };
@@ -111,12 +125,8 @@ pub async fn analyze(
         result.title = query.trim().to_string();
     }
 
-    // A description makes the form preview nicer; fetch it if the match lacked one.
-    if result.description.is_none() && !result.work_key.is_empty() {
-        result.description = metadata::fetch_description(&state.http, &result.work_key)
-            .await
-            .unwrap_or(None);
-    }
+    // A description makes the form preview nicer.
+    result.description = catalogues.description_of(&result).await;
 
     Ok(Json(result))
 }
@@ -133,24 +143,16 @@ pub async fn add_from_search(
     }
     let id = uuid::Uuid::new_v4().to_string();
 
+    let catalogues = Catalogues::new(&state.http);
+    // What was posted may have been edited in the form, so it is not replaced.
     let description = match &result.description {
         Some(d) => Some(d.clone()),
-        None => metadata::fetch_description(&state.http, &result.work_key)
-            .await
-            .unwrap_or(None),
+        None => catalogues.description_of(&result).await,
     };
-
-    let mut cover_path: Option<String> = None;
-    if let Some(bytes) = metadata::download_cover(&state.http, &result).await {
-        let rel = format!("covers/{id}.jpg");
-        let full = state.data_dir.join(&rel);
-        if let Some(parent) = full.parent() {
-            let _ = tokio::fs::create_dir_all(parent).await;
-        }
-        if tokio::fs::write(&full, &bytes).await.is_ok() {
-            cover_path = Some(rel);
-        }
-    }
+    let cover_path = match catalogues.download_cover(&result).await {
+        Some(bytes) => crate::blobs::store_new_cover(&state, &id, &bytes).await,
+        None => None,
+    };
 
     sqlx::query(
         "INSERT INTO book (id, title, subtitle, description, isbn, publisher, \
@@ -200,9 +202,9 @@ pub async fn add_from_search(
     Ok(Json(fetch_book(&state, &id).await?.0))
 }
 
-/// Fill a book's *empty* fields from an online metadata lookup, keyed on its
-/// title (plus its first author, if it already has one, to disambiguate). Never
-/// overwrites values the user set — every column uses COALESCE and authors /
+/// Fill a book's *empty* fields from an online metadata lookup: by its ISBN when
+/// it has one, else by its title (plus its first author, if it already has one),
+/// where only a match with the same title counts. Never overwrites values the user set — every column uses COALESCE and authors /
 /// genres are only added when the book has none. Used when a book is created by
 /// title alone or gets a file uploaded, so the shelf fills itself in. A missing
 /// match or a source error leaves the book untouched (returns it unchanged).
@@ -257,18 +259,15 @@ pub async fn enrich(
     .bind(&id)
     .fetch_optional(&state.db)
     .await?;
-    let mut query = book.title.clone();
-    if let Some(author) = &first_author {
-        query.push(' ');
-        query.push_str(author);
-    }
 
-    let top = match metadata::search(&state.http, &query)
+    let catalogues = Catalogues::new(&state.http);
+    let top = match catalogues
+        .for_book(book.isbn.as_deref(), &book.title, first_author.as_deref())
         .await
-        .unwrap_or_default()
-        .into_iter()
-        .next()
-    {
+        .unwrap_or_else(|Unreachable| {
+            log_unreachable();
+            None
+        }) {
         Some(top) => top,
         None => {
             // No online match — still salvage a cover from the PDF if we can.
@@ -287,12 +286,7 @@ pub async fn enrich(
 
     // Fetch the description separately (Open Library) only when we still need it.
     let description = if need_desc {
-        match &top.description {
-            Some(d) => Some(d.clone()),
-            None => metadata::fetch_description(&state.http, &top.work_key)
-                .await
-                .unwrap_or(None),
-        }
+        catalogues.description_of(&top).await
     } else {
         None
     };
@@ -303,15 +297,8 @@ pub async fn enrich(
     if need_cover {
         if let Some(rel) = crate::blobs::render_pdf_cover(&state, &id).await {
             cover_path = Some(rel);
-        } else if let Some(bytes) = metadata::download_cover(&state.http, &top).await {
-            let rel = format!("covers/{id}.jpg");
-            let full = state.data_dir.join(&rel);
-            if let Some(parent) = full.parent() {
-                let _ = tokio::fs::create_dir_all(parent).await;
-            }
-            if tokio::fs::write(&full, &bytes).await.is_ok() {
-                cover_path = Some(rel);
-            }
+        } else if let Some(bytes) = catalogues.download_cover(&top).await {
+            cover_path = crate::blobs::store_new_cover(&state, &id, &bytes).await;
         }
     }
 

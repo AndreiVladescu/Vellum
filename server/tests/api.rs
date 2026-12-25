@@ -6077,3 +6077,34 @@ async fn a_new_loan_from_an_older_client_still_reminds() {
     .await;
     assert_eq!(body["remind"], true);
 }
+
+/// A search result comes back from the browser with addresses in it. The server
+/// must not fetch whatever they say and store it as a cover for the caller to
+/// read; the book is still made.
+#[tokio::test]
+async fn a_cover_address_made_up_by_a_client_is_not_fetched() {
+    let inside = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = inside.local_addr().unwrap().port();
+    let app = test_app().await;
+    let master = register_master(&app).await;
+
+    let (status, book) = call(
+        &app,
+        "POST",
+        "/api/books/from-search",
+        Some(&master),
+        Some(json!({
+            "title": "Dune",
+            "work_key": format!("@127.0.0.1:{port}/x"),
+            "cover_url": format!("http://127.0.0.1:{port}/cover"),
+            "other_covers": [format!("https://127.0.0.1:{port}/cover")],
+        })),
+    )
+    .await;
+
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(book["title"], "Dune");
+    assert!(book["cover_path"].is_null());
+    let asked = tokio::time::timeout(std::time::Duration::from_millis(100), inside.accept()).await;
+    assert!(asked.is_err(), "nothing may connect to it");
+}

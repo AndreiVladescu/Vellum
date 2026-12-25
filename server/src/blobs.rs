@@ -126,7 +126,7 @@ pub(crate) fn sniff(head: &[u8]) -> Sniffed {
 }
 
 /// The stored file extension for a sniffed image, or None if it isn't an image.
-fn image_ext(sniffed: Sniffed) -> Option<&'static str> {
+pub(crate) fn image_ext(sniffed: Sniffed) -> Option<&'static str> {
     match sniffed {
         Sniffed::Jpeg => Some("jpg"),
         Sniffed::Png => Some("png"),
@@ -195,6 +195,15 @@ pub async fn put_cover(
     // The cover changed, so any cached thumbnails are stale.
     invalidate_thumbs(&state, &id).await;
     Ok(Json(serde_json::json!({ "cover_path": rel, "etag": etag })))
+}
+
+/// Stores a downloaded picture as the cover of a book that has none. Returns its
+/// path for `book.cover_path`, or None when it is not an image or can't be
+/// written: a book is not worth losing over its cover.
+pub(crate) async fn store_new_cover(state: &AppState, id: &str, bytes: &[u8]) -> Option<String> {
+    let rel = format!("covers/{id}.{}", image_ext(sniff(bytes))?);
+    write_blob(state, &rel, bytes).await.ok()?;
+    Some(rel)
 }
 
 /// Thumbnail widths we generate and cache. A whitelist so a caller can't drive
