@@ -248,7 +248,7 @@ class _ShelfDialogState extends State<ShelfDialog> {
           // Disabled rather than a no-op: pressing Add and having nothing
           // happen, with no reason given, is how a dialog looks broken.
           onPressed: _spec == null ? null : () => Navigator.pop(context, _spec),
-          child: Text(l10n.roomAdd),
+          child: Text(widget.initialLeft == null ? l10n.roomAdd : l10n.save),
         ),
       ],
     );

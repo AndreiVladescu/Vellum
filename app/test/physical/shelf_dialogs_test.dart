@@ -40,6 +40,16 @@ void main() {
       tester.widget<FilledButton>(confirm).onPressed != null;
   const error = 'Scrie un număr, de exemplu 1,5';
 
+  testWidgets('a new shelf is added, an existing one is saved', (tester) async {
+    await open<ShelfSpec>(tester, const ShelfDialog(defaultY: 0.3));
+    expect(find.widgetWithText(FilledButton, 'Adaugă'), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox());
+    await open<ShelfSpec>(tester,
+        const ShelfDialog(defaultY: 0.3, initialLeft: 0, initialRight: 1));
+    expect(find.widgetWithText(FilledButton, 'Salvează'), findsOneWidget);
+  });
+
   testWidgets('a shelf takes decimal commas', (tester) async {
     final result =
         await open<ShelfSpec>(tester, const ShelfDialog(defaultY: 0.3));
