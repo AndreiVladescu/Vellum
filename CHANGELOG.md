@@ -22,6 +22,15 @@ follow [semantic versioning](https://semver.org/).
   redrawn.
 - Every decoration can have its own colour and size.
 - Rooms shared with you show their decorations.
+- **Photograph a shelf** to see which of its books are in your library, which are
+  not, and which the room expects but the photo does not show. The photo is read
+  on the device, where small or blurred titles are often missed. On a computer
+  this needs Tesseract installed.
+- **Make a room from a photo of your bookcase**: the shelves, and the books it
+  recognised in their places. A preview beside the photo lets you correct it
+  first.
+- If you have set up a model that can look at pictures, under *Ask a model* in the
+  reader, it can read the photo instead. The screen says where the photo goes.
 - **Undo and redo in rooms**, with buttons or Ctrl+Z and Ctrl+Y. A removed book
   comes back with its loans and photos.
 - *Room contents* lists every book and decoration. Choose a book to select it,
@@ -44,6 +53,9 @@ follow [semantic versioning](https://semver.org/).
 - Rooms: removing a lent book asks first and says who has it, shelf names are
   readable on dark walls, sizes are round numbers, making a shelf longer at its
   left end leaves the books where they are, and large rooms zoom more smoothly.
+- A stocktake shows who has a book you lent instead of calling it missing, and can
+  take in a book that is on the shelf but not on the map. *Remove from map* keeps
+  the copy with its loans and photos, as it always said; it used to delete them.
 - Rooms fetched from the server keep their bookcases together.
 - The console's CSV export no longer lets a title that starts with `=` run as a
   formula in a spreadsheet.
