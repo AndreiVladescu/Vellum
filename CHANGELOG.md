@@ -28,11 +28,16 @@ follow [semantic versioning](https://semver.org/).
   ones on screen. Vellum can import the file again.
 - **Your own fonts for reading EPUBs.** Add .ttf or .otf files in the reader's
   options. Backups include them.
+- **PDFs can show two pages side by side**, always or only when the window is wide
+  enough. The first page can stand alone as a cover.
 
 ### Fixed
 
 - The console's CSV export no longer lets a title that starts with `=` run as a
   formula in a spreadsheet.
+- PDFs read page by page: keys, page jumps, bookmarks and search results go to the
+  right page, and one key press turns one page.
+- Page Down in a scrolling PDF no longer skips lines.
 
 ---
 
