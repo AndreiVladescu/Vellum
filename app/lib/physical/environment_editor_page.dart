@@ -17,12 +17,16 @@ import '../data/external_open.dart';
 import '../data/library_repository.dart';
 import '../l10n/gen/app_localizations.dart';
 import '../l10n/labels.dart';
+import '../reader/reader_hotkeys.dart';
 import '../settings/app_settings.dart';
 import '../shelf/shelf_view.dart' show SpineFace;
+import '../shortcuts.dart';
 import 'book_picker.dart';
 import 'bookcase_template.dart';
 import 'room_gestures.dart';
+import 'room_history.dart';
 import 'bulk_place.dart';
+import 'history_buttons.dart';
 import 'labels.dart';
 import 'locate.dart';
 import 'make_room.dart';
@@ -204,9 +208,56 @@ class _EnvironmentEditorPageState extends State<EnvironmentEditorPage>
   late final Stream<List<RoomProp>> _propsStream =
       repo.layout.watchProps(widget.environmentId);
 
+  /// What this room can take back, from when it was opened.
+  late final RoomHistory _history;
+
+  /// Runs [change] as one step of [_history] — see
+  /// [LayoutRepository.recordStep].
+  Future<T> _step<T>(Future<T> Function() change) =>
+      repo.layout.recordStep(widget.environmentId, change);
+
+  Future<void> _undo() => _walkHistory(repo.layout.undo);
+  Future<void> _redo() => _walkHistory(repo.layout.redo);
+
+  Future<void> _walkHistory(Future<bool> Function(String) walk) async {
+    // Not while something is held: it would be let go into another room.
+    if (_dragId != null || _dragShelfId != null || _dragPropId != null) return;
+    if (!await walk(widget.environmentId)) return;
+    // The room's colours are read once, not watched like the rest.
+    final environment = await repo.layout.environment(widget.environmentId);
+    if (mounted) setState(() => _environment = environment);
+  }
+
+  /// Ctrl+Z, Ctrl+Shift+Z and Ctrl+Y, wherever the focus is: a click on the
+  /// canvas or in a menu leaves it anywhere. A text field keeps its own undo.
+  bool _onHistoryKey(KeyEvent event) {
+    if (event is KeyUpEvent ||
+        !mounted ||
+        ModalRoute.of(context)?.isCurrent == false ||
+        ReaderHotkeys.editableHasFocus()) {
+      return false;
+    }
+    final keys = HardwareKeyboard.instance;
+    if (keys.isAltPressed ||
+        !(usesMetaModifier ? keys.isMetaPressed : keys.isControlPressed)) {
+      return false;
+    }
+    if (event.logicalKey == LogicalKeyboardKey.keyZ) {
+      keys.isShiftPressed ? _redo() : _undo();
+      return true;
+    }
+    if (event.logicalKey == LogicalKeyboardKey.keyY && !keys.isShiftPressed) {
+      _redo();
+      return true;
+    }
+    return false;
+  }
+
   @override
   void initState() {
     super.initState();
+    _history = repo.layout.openHistory(widget.environmentId);
+    HardwareKeyboard.instance.addHandler(_onHistoryKey);
     _authorsSub = repo.watchAuthorsByBook().listen((byBook) {
       if (mounted) setState(() => _authorsByBook = byBook);
     });
@@ -251,6 +302,8 @@ class _EnvironmentEditorPageState extends State<EnvironmentEditorPage>
 
   @override
   void dispose() {
+    HardwareKeyboard.instance.removeHandler(_onHistoryKey);
+    repo.layout.closeHistory(widget.environmentId);
     _backdrop?.dispose();
     _authorsSub?.cancel();
     _search.dispose();
@@ -457,13 +510,11 @@ class _EnvironmentEditorPageState extends State<EnvironmentEditorPage>
           h: prop.heightM,
         );
         if (settled.onSurface) {
-          () async {
-            await repo.layout.moveProp(
-              prop.id,
-              x: settled.pos.dx,
-              y: settled.pos.dy,
-            );
-          }();
+          _step(() => repo.layout.moveProp(
+                prop.id,
+                x: settled.pos.dx,
+                y: settled.pos.dy,
+              ));
         }
       }
       setState(() {});
@@ -661,7 +712,8 @@ class _EnvironmentEditorPageState extends State<EnvironmentEditorPage>
       final prop = _props.firstWhere((p) => p.id == dragPropId);
       // On the wall or the floor it stays where it was let go.
       if (_moved && !PropKind.parse(prop.kind).blocksBooks) {
-        repo.layout.moveProp(prop.id, x: _propDragPos.dx, y: _propDragPos.dy);
+        _step(() => repo.layout
+            .moveProp(prop.id, x: _propDragPos.dx, y: _propDragPos.dy));
       } else if (_moved) {
         final settled = _settle(
           draggedId: prop.id,
@@ -671,13 +723,11 @@ class _EnvironmentEditorPageState extends State<EnvironmentEditorPage>
           h: prop.heightM,
         );
         if (settled.onSurface) {
-          () async {
-            await repo.layout.moveProp(
-              prop.id,
-              x: settled.pos.dx,
-              y: settled.pos.dy,
-            );
-          }();
+          _step(() => repo.layout.moveProp(
+                prop.id,
+                x: settled.pos.dx,
+                y: settled.pos.dy,
+              ));
         }
       }
       setState(() {});
@@ -690,7 +740,7 @@ class _EnvironmentEditorPageState extends State<EnvironmentEditorPage>
       final s = _shelfStart;
       final delta = _shelfDelta;
       if (_moved && s != null) {
-        () async {
+        _step(() async {
           final group = s.groupId;
           if (group != null) {
             await repo.layout.moveGroup(group, delta);
@@ -733,7 +783,7 @@ class _EnvironmentEditorPageState extends State<EnvironmentEditorPage>
             );
           }
           await _applyGravity();
-        }();
+        });
       }
       _shelfDeltaVN.value = Offset.zero;
       setState(() => _shelfDelta = Offset.zero);
@@ -852,76 +902,18 @@ class _EnvironmentEditorPageState extends State<EnvironmentEditorPage>
     return (pos: Offset(r.x, r.y), onSurface: r.onSurface);
   }
 
-  /// Gravity pass: after a book is removed or moved, drop any book or ornament
-  /// now left unsupported onto the highest surface (shelf or book) beneath it,
-  /// so stacks collapse. Vertical only — everything keeps its x. Reads fresh state so it's
-  /// correct right after a mutation. Falls to the floor (y = 0) if nothing is
-  /// below (non-destructive).
-  Future<void> _applyGravity() async {
-    final books = await repo.layout
-        .watchPlacedBooks(widget.environmentId, withTrashed: true)
-        .first;
-    final shelves = await repo.layout.watchShelves(widget.environmentId).first;
-    final props = await repo.layout.watchProps(widget.environmentId).first;
-    if (!mounted) return;
-    books.sort((a, b) => a.placement.y.compareTo(b.placement.y));
-    const tol = 0.02;
-    final tops = <({double x, double w, double topY})>[];
+  /// See [LayoutRepository.settleRoom].
+  Future<void> _applyGravity() => repo.layout.settleRoom(widget.environmentId);
 
-    /// The highest thing under a box of width [w] with its left end at [x].
-    double surfaceUnder(double x, double w, double bottom) {
-      double surface = 0; // floor
-      for (final s in shelves) {
-        // Same rule as `_settle`: furniture holds nothing up.
-        if (!ShelfKind.parse(s.kind).holdsBooks) continue;
-        final left = math.min(s.x1, s.x2);
-        final right = math.max(s.x1, s.x2);
-        final top = math.max(s.y1, s.y2);
-        if (x + w > left && x < right && top <= bottom + tol && top > surface) {
-          surface = top;
-        }
-      }
-      for (final t in tops) {
-        if (x + w > t.x &&
-            x < t.x + t.w &&
-            t.topY <= bottom + tol &&
-            t.topY > surface) {
-          surface = t.topY;
-        }
-      }
-      return surface;
-    }
+  Future<void> _removeAndSettle(BookPlacement p) => _step(() async {
+        await repo.layout.removePlacement(p);
+        await _applyGravity();
+      });
 
-    for (final pb in books) {
-      final f = _footOf(pb);
-      final x = pb.placement.x;
-      final bottom = pb.placement.y;
-      final surface = surfaceUnder(x, f.w, bottom);
-      tops.add((x: x, w: f.w, topY: surface + f.h));
-      if ((surface - bottom).abs() > 0.001) {
-        await repo.layout.updatePlacement(pb.placement.id, y: surface);
-      }
-    }
-    // Ornaments last, when the books have come to rest. They can stand on a
-    // book, but nothing stands on them — the same rule as `_settle`.
-    for (final prop in props) {
-      if (!PropKind.parse(prop.kind).blocksBooks) continue;
-      final surface = surfaceUnder(prop.x, prop.widthM, prop.y);
-      if ((surface - prop.y).abs() > 0.001) {
-        await repo.layout.moveProp(prop.id, x: prop.x, y: surface);
-      }
-    }
-  }
-
-  Future<void> _removeAndSettle(BookPlacement p) async {
-    await repo.layout.removePlacement(p);
-    await _applyGravity();
-  }
-
-  Future<void> _moveAndSettle(String id, Offset pos) async {
-    await repo.layout.updatePlacement(id, x: pos.dx, y: pos.dy);
-    await _applyGravity();
-  }
+  Future<void> _moveAndSettle(String id, Offset pos) => _step(() async {
+        await repo.layout.updatePlacement(id, x: pos.dx, y: pos.dy);
+        await _applyGravity();
+      });
 
   // ---- actions ------------------------------------------------------------
 
@@ -949,12 +941,12 @@ class _EnvironmentEditorPageState extends State<EnvironmentEditorPage>
             h: kind.height,
           ).pos
         : _openSpotFor(kind, _canvasKey.currentContext?.size ?? size);
-    await repo.layout.addProp(
-      widget.environmentId,
-      kind: kind,
-      x: pos.dx,
-      y: pos.dy,
-    );
+    await _step(() => repo.layout.addProp(
+          widget.environmentId,
+          kind: kind,
+          x: pos.dx,
+          y: pos.dy,
+        ));
     if (mounted) {
       _say(l10n.roomPropAdded(kind.labelOf(l10n).toLowerCase()));
     }
@@ -1020,18 +1012,18 @@ class _EnvironmentEditorPageState extends State<EnvironmentEditorPage>
     // Stood on the skirting rather than on the floor line: at y = 0 the bottom
     // shelf lands inside the skirting band and reads as a stripe across the
     // base of the case. Real bookcases have a plinth for the same reason.
-    await repo.layout.addBookcase(
-      widget.environmentId,
-      bookcaseSegments(
-        style: spec.style,
-        x: rightEdge,
-        y: skirtingMetres,
-        width: spec.width,
-        height: spec.height,
-        shelves: spec.shelves,
-        label: spec.label,
-      ),
-    );
+    await _step(() => repo.layout.addBookcase(
+          widget.environmentId,
+          bookcaseSegments(
+            style: spec.style,
+            x: rightEdge,
+            y: skirtingMetres,
+            width: spec.width,
+            height: spec.height,
+            shelves: spec.shelves,
+            label: spec.label,
+          ),
+        ));
     if (!mounted) return;
     _say(L10n.of(context).roomBookcaseAdded);
   }
@@ -1068,29 +1060,33 @@ class _EnvironmentEditorPageState extends State<EnvironmentEditorPage>
     );
     if (spec == null || !mounted) return;
 
-    await repo.layout.deleteGroup(groupId);
-    await repo.layout.addBookcase(
-      widget.environmentId,
-      bookcaseSegments(
-        style: spec.style,
-        x: left,
-        y: bottom,
-        width: spec.width,
-        height: spec.height,
-        shelves: spec.shelves,
-        label: spec.label,
-      ),
-      // The same id, so anything still pointing at this bookcase keeps doing so.
-      groupId: groupId,
-    );
-    await _applyGravity();
+    await _step(() async {
+      await repo.layout.deleteGroup(groupId);
+      await repo.layout.addBookcase(
+        widget.environmentId,
+        bookcaseSegments(
+          style: spec.style,
+          x: left,
+          y: bottom,
+          width: spec.width,
+          height: spec.height,
+          shelves: spec.shelves,
+          label: spec.label,
+        ),
+        // The same id, so anything still pointing at this bookcase keeps doing
+        // so.
+        groupId: groupId,
+      );
+      await _applyGravity();
+    });
     if (mounted) _say(L10n.of(context).roomBookcaseUpdated);
   }
 
   Future<void> _finishGrouping() async {
     final picked = _grouping;
     if (picked == null || picked.length < 2) return;
-    await repo.layout.groupShelves(widget.environmentId, picked.toList());
+    await _step(() =>
+        repo.layout.groupShelves(widget.environmentId, picked.toList()));
     if (!mounted) return;
     setState(() => _grouping = null);
     _say(L10n.of(context).roomGrouped(picked.length));
@@ -1117,8 +1113,10 @@ class _EnvironmentEditorPageState extends State<EnvironmentEditorPage>
       ),
     );
     if (ok != true) return;
-    await repo.layout.deleteGroup(groupId);
-    await _applyGravity();
+    await _step(() async {
+      await repo.layout.deleteGroup(groupId);
+      await _applyGravity();
+    });
   }
 
   Future<void> _addShelf() async {
@@ -1131,15 +1129,15 @@ class _EnvironmentEditorPageState extends State<EnvironmentEditorPage>
       builder: (_) => ShelfDialog(defaultY: double.parse(topY.toStringAsFixed(2))),
     );
     if (result == null) return;
-    await repo.layout.addShelf(
-      widget.environmentId,
-      x1: result.left,
-      y1: result.y,
-      x2: result.right,
-      y2: result.y2,
-      label: result.label,
-      kind: result.kind,
-    );
+    await _step(() => repo.layout.addShelf(
+          widget.environmentId,
+          x1: result.left,
+          y1: result.y,
+          x2: result.right,
+          y2: result.y2,
+          label: result.label,
+          kind: result.kind,
+        ));
   }
 
   /// Bulk add: tick any number of books, choose a shelf, and they are packed
@@ -1260,13 +1258,13 @@ class _EnvironmentEditorPageState extends State<EnvironmentEditorPage>
       occupied: occupied,
     );
 
-    final placed = await repo.layout.placeBooks(
-      widget.environmentId,
-      [
-        for (final p in result.placed)
-          (bookId: books[p.index].id, x: p.x, y: surface),
-      ],
-    );
+    final placed = await _step(() => repo.layout.placeBooks(
+          widget.environmentId,
+          [
+            for (final p in result.placed)
+              (bookId: books[p.index].id, x: p.x, y: surface),
+          ],
+        ));
     if (!mounted) return;
 
     final where = shelfName(l10n, shelf, _shelves);
@@ -1328,13 +1326,15 @@ class _EnvironmentEditorPageState extends State<EnvironmentEditorPage>
       _sayNoRoom(under);
       return;
     }
-    await repo.layout.updatePlacement(
-      pb.placement.id,
-      rotation: newRot,
-      x: settled.pos.dx,
-      y: settled.pos.dy,
-    );
-    await _applyGravity();
+    await _step(() async {
+      await repo.layout.updatePlacement(
+        pb.placement.id,
+        rotation: newRot,
+        x: settled.pos.dx,
+        y: settled.pos.dy,
+      );
+      await _applyGravity();
+    });
   }
 
   Future<void> _resizeSelected(PlacedBook pb) async {
@@ -1417,22 +1417,23 @@ class _EnvironmentEditorPageState extends State<EnvironmentEditorPage>
       _sayNoRoom(shelf);
       return;
     }
-    await repo.layout.updatePlacement(
-      pb.placement.id,
-      format: Value(format),
-      widthOverride: Value(width),
-      heightOverride: Value(height),
-    );
-    for (final MapEntry(key: id, value: to) in moves.entries) {
-      await repo.layout.updatePlacement(id, x: to.x, y: to.y);
-    }
-    await _applyGravity();
+    await _step(() async {
+      await repo.layout.updatePlacement(
+        pb.placement.id,
+        format: Value(format),
+        widthOverride: Value(width),
+        heightOverride: Value(height),
+      );
+      for (final MapEntry(key: id, value: to) in moves.entries) {
+        await repo.layout.updatePlacement(id, x: to.x, y: to.y);
+      }
+      await _applyGravity();
+    });
   }
 
   Future<void> _removeSelected(PlacedBook pb) async {
-    await repo.layout.removePlacement(pb.placement);
     setState(() => _selectedId = null);
-    await _applyGravity();
+    await _removeAndSettle(pb.placement);
   }
 
   /// Open the book's detail page (from which it can be read), so the physical
@@ -1549,14 +1550,16 @@ class _EnvironmentEditorPageState extends State<EnvironmentEditorPage>
       ],
     );
     if (choice == 'depth') {
-      await repo.layout.setPropInFront(prop.id, !prop.inFront);
+      await _step(() => repo.layout.setPropInFront(prop.id, !prop.inFront));
       return;
     }
     if (choice == 'style') return _stylePropMenu(prop);
     if (choice != 'remove') return;
-    await repo.layout.deleteProp(prop.id);
-    // Books that were pushed aside by it can spread back out.
-    await _applyGravity();
+    await _step(() async {
+      await repo.layout.deleteProp(prop.id);
+      // Books that were pushed aside by it can spread back out.
+      await _applyGravity();
+    });
   }
 
   /// Changes the colour and size of [prop] while its sheet is open. Always
@@ -1589,8 +1592,8 @@ class _EnvironmentEditorPageState extends State<EnvironmentEditorPage>
             x = settled.pos.dx;
           }
         }
-        repo.layout.restyleProp(prop.id,
-            x: x, y: y, width: w, height: h, color: color);
+        _step(() => repo.layout.restyleProp(prop.id,
+            x: x, y: y, width: w, height: h, color: color));
       },
     );
   }
@@ -1650,18 +1653,18 @@ class _EnvironmentEditorPageState extends State<EnvironmentEditorPage>
         await _addBooks(shelf: s);
       case 'anchor':
         final parts = _groupOf(s);
-        await repo.layout.setAnchored(
-          widget.environmentId,
-          [for (final part in parts) part.id],
-          anchored: !s.anchored,
-        );
+        await _step(() => repo.layout.setAnchored(
+              widget.environmentId,
+              [for (final part in parts) part.id],
+              anchored: !s.anchored,
+            ));
         if (mounted) {
           _say(s.anchored ? l10n.roomUnlockedSnack : l10n.roomLockedSnack);
         }
       case 'edit-case':
         await _editBookcase(s.groupId!);
       case 'ungroup':
-        await repo.layout.ungroup(s.groupId!);
+        await _step(() => repo.layout.ungroup(s.groupId!));
         if (mounted) _say(l10n.roomUngroupedSnack);
       case 'delete-case':
         await _deleteBookcase(s.groupId!);
@@ -1669,8 +1672,10 @@ class _EnvironmentEditorPageState extends State<EnvironmentEditorPage>
         setState(() => _grouping = {s.id});
         _say(l10n.roomGroupHintSnack);
       case 'delete':
-        await repo.layout.deleteShelf(s.id);
-        await _applyGravity();
+        await _step(() async {
+          await repo.layout.deleteShelf(s.id);
+          await _applyGravity();
+        });
       case 'tidy':
         final sort = await _askTidySort();
         if (sort != null && mounted) await _tidyShelf(s, sort);
@@ -1705,28 +1710,30 @@ class _EnvironmentEditorPageState extends State<EnvironmentEditorPage>
     final riders = _ridersOf(s);
     final propRiders = _propRidersOf(s);
 
-    await repo.layout.updateShelf(
-      s.id,
-      x1: result.left,
-      y1: result.y,
-      x2: result.right,
-      y2: result.y2,
-      label: Value(result.label),
-      kind: result.kind,
-    );
-    if (dx.abs() > 1e-9 || dy.abs() > 1e-9) {
-      for (final pb in riders) {
-        await repo.layout.updatePlacement(
-          pb.placement.id,
-          x: pb.placement.x + dx,
-          y: pb.placement.y + dy,
-        );
+    await _step(() async {
+      await repo.layout.updateShelf(
+        s.id,
+        x1: result.left,
+        y1: result.y,
+        x2: result.right,
+        y2: result.y2,
+        label: Value(result.label),
+        kind: result.kind,
+      );
+      if (dx.abs() > 1e-9 || dy.abs() > 1e-9) {
+        for (final pb in riders) {
+          await repo.layout.updatePlacement(
+            pb.placement.id,
+            x: pb.placement.x + dx,
+            y: pb.placement.y + dy,
+          );
+        }
+        for (final prop in propRiders) {
+          await repo.layout.moveProp(prop.id, x: prop.x + dx, y: prop.y + dy);
+        }
       }
-      for (final prop in propRiders) {
-        await repo.layout.moveProp(prop.id, x: prop.x + dx, y: prop.y + dy);
-      }
-    }
-    await _applyGravity();
+      await _applyGravity();
+    });
   }
 
   // ---- find, tidy, labels, snapshot (plan 5 #28) ---------------------------
@@ -1922,15 +1929,17 @@ class _EnvironmentEditorPageState extends State<EnvironmentEditorPage>
               children: [
                 swatches(l10n.roomWallTitle, walls, _environment?.wallColor,
                     (v) async {
-                  await repo.layout
-                      .updateRoomLook(widget.environmentId, wallColor: Value(v));
+                  await _step(() => repo.layout.updateRoomLook(
+                      widget.environmentId,
+                      wallColor: Value(v)));
                   await _loadEnvironment();
                 }),
                 const SizedBox(height: 12),
                 swatches(l10n.roomFloorTitle, floors, _environment?.floorColor,
                     (v) async {
-                  await repo.layout.updateRoomLook(widget.environmentId,
-                      floorColor: Value(v));
+                  await _step(() => repo.layout.updateRoomLook(
+                      widget.environmentId,
+                      floorColor: Value(v)));
                   await _loadEnvironment();
                 }),
                 SwitchListTile(
@@ -1938,8 +1947,8 @@ class _EnvironmentEditorPageState extends State<EnvironmentEditorPage>
                   subtitle: Text(l10n.roomSurfacesNote),
                   value: _environment?.roomSurfaces ?? true,
                   onChanged: (v) async {
-                    await repo.layout
-                        .updateRoomLook(widget.environmentId, surfaces: v);
+                    await _step(() => repo.layout
+                        .updateRoomLook(widget.environmentId, surfaces: v));
                     await _loadEnvironment();
                     setSheet(() {});
                   },
@@ -2020,11 +2029,13 @@ class _EnvironmentEditorPageState extends State<EnvironmentEditorPage>
       _sayNoRoom(s);
       return;
     }
-    for (final move in moves) {
-      await repo.layout.updatePlacement(move.placementId, x: move.x);
-    }
-    // Books that were stacked on top of the ones just moved are now floating.
-    await _applyGravity();
+    await _step(() async {
+      for (final move in moves) {
+        await repo.layout.updatePlacement(move.placementId, x: move.x);
+      }
+      // Books that were stacked on top of the ones just moved are now floating.
+      await _applyGravity();
+    });
     if (mounted) {
       final changed = moved.where((pb) => !_isTrashed(pb)).length;
       _say(l10n.roomTidied(changed, seen.length));
@@ -2211,6 +2222,7 @@ class _EnvironmentEditorPageState extends State<EnvironmentEditorPage>
                 ),
               ]
             : [
+                if (_historyInBar) _historyButtons(),
                 IconButton(
                   tooltip: l10n.roomSearchTooltip,
                   onPressed: () => setState(() => _searchOpen = true),
@@ -2325,7 +2337,10 @@ class _EnvironmentEditorPageState extends State<EnvironmentEditorPage>
       ),
       // Listen to settings so a spine-artwork preference change repaints the
       // books (they use widget.settings.spineArt in _bookVisual).
-      body: ListenableBuilder(
+      body: Stack(
+        fit: StackFit.expand,
+        children: [
+          ListenableBuilder(
         listenable: widget.settings,
         builder: (context, _) => StreamBuilder<List<PhysicalShelf>>(
           stream: _shelvesStream,
@@ -2389,6 +2404,12 @@ class _EnvironmentEditorPageState extends State<EnvironmentEditorPage>
           },
         ),
       ),
+          // Over the room rather than in it: not part of a saved picture, and
+          // not swallowed by the room's one spoken description.
+          if (!_historyInBar)
+            Positioned(top: 8, left: 8, child: _historyButtons(floating: true)),
+        ],
+      ),
       // Hidden while anything else owns the bottom of the screen: the
       // selected-book toolbar, and the grouping bar — which was the bug, since
       // this knew about the first mode and not the second, and sat on top of
@@ -2405,6 +2426,16 @@ class _EnvironmentEditorPageState extends State<EnvironmentEditorPage>
             ),
     );
   }
+
+  /// A phone's bar has no room for two more buttons beside the room's name.
+  bool get _historyInBar => MediaQuery.sizeOf(context).width >= 600;
+
+  Widget _historyButtons({bool floating = false}) => HistoryButtons(
+        history: _history,
+        onUndo: _undo,
+        onRedo: _redo,
+        floating: floating,
+      );
 
   Offset _viewCentre() {
     final size = context.size ?? const Size(400, 600);

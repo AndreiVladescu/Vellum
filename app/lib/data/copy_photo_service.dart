@@ -42,6 +42,26 @@ class CopyPhotoService {
   /// Absolute file for a stored photo.
   File fileOf(CopyPhoto photo) => File(p.join(_dataDir.path, photo.path));
 
+  Future<bool> hasFile(String path) => File(p.join(_dataDir.path, path)).exists();
+
+  /// Unlinks the files at [paths] that no row points at.
+  Future<void> deleteUnusedFiles(Iterable<String> paths) async {
+    final used = {
+      for (final photo in await (db.select(db.copyPhotos)
+            ..where((ph) => ph.path.isIn(paths)))
+          .get())
+        photo.path,
+    };
+    for (final path in paths) {
+      if (used.contains(path)) continue;
+      try {
+        await File(p.join(_dataDir.path, path)).delete();
+      } catch (_) {
+        // Already gone, or unreadable: Library health sweeps what is left.
+      }
+    }
+  }
+
   /// Copies [sourcePath] into the store and records it against [copyId].
   ///
   /// Written to a `.part` file and renamed into place, like [FileService]: the

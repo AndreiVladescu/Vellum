@@ -383,6 +383,10 @@
   "@undo": {
     "description": "Undoes the action a message just reported."
   },
+  "redo": "Redo",
+  "@redo": {
+    "description": "Button beside Undo in the room editor: puts back what Undo took away."
+  },
 
   "trashedBooks": "{count, plural, =1{Moved 1 book to the trash} other{Moved {count} books to the trash}}",
   "@trashedBooks": {
@@ -8642,7 +8646,7 @@
     "description": "Title of the room editor's help dialog."
   },
 
-  "roomHelpBody": "• Pinch or scroll to zoom; drag empty space to pan.\n• “Add book” drops a book in; drag it so it rests on a shelf or on top of another book.\n• Tap a book to select it (rotate / resize / remove), then\n  drag it to move it — only the selected book moves.\n• Right-click or long-press a book or shelf to edit it.\n• Drag a shelf to move it — the books on it ride along.\n• A shelf can be furniture instead: a side panel, divider or label draws but holds nothing.\n• “Measure” turns the canvas into a ruler; “Add a room photo” lets you trace your actual wall once you calibrate it.\n• Right-click a shelf to tidy it by author, title or series.\n• The search icon dims everything that doesn’t match.\n• “Print shelf labels” makes a sheet you can cut up and stick on; scanning one opens this room.",
+  "roomHelpBody": "• Pinch or scroll to zoom; drag empty space to pan.\n• “Add book” drops a book in; drag it so it rests on a shelf or on top of another book.\n• Tap a book to select it (rotate / resize / remove), then\n  drag it to move it — only the selected book moves.\n• Right-click or long-press a book or shelf to edit it.\n• Drag a shelf to move it — the books on it ride along.\n• A shelf can be furniture instead: a side panel, divider or label draws but holds nothing.\n• “Measure” turns the canvas into a ruler; “Add a room photo” lets you trace your actual wall once you calibrate it.\n• Right-click a shelf to tidy it by author, title or series.\n• Undo and redo take back or repeat anything you change in the room, until you close it.\n• The search icon dims everything that doesn’t match.\n• “Print shelf labels” makes a sheet you can cut up and stick on; scanning one opens this room.",
   "@roomHelpBody": {
     "description": "Body of the room editor's help dialog; a bullet list, one item per line. The quoted words are menu entries of the same screen."
   },

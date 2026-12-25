@@ -111,7 +111,11 @@ class _StocktakePageState extends State<StocktakePage> {
       ),
     );
     if (confirmed != true) return;
-    await widget.repository.layout.removePlacement(entry.placement);
+    final layout = widget.repository.layout;
+    await layout.recordStep(widget.environmentId, () async {
+      await layout.removePlacement(entry.placement);
+      await layout.settleRoom(widget.environmentId);
+    });
     if (!mounted) return;
     setState(() {
       _scope = [

@@ -1160,6 +1160,17 @@ that stays intentionally simple and data-driven so it's easy to extend.
   same actions plus *reset size*. **Shelves** can be dragged to move, and
   right-click/long-press to edit (endpoints/label) or delete. A help button and
   a persistent tip surface these gestures.
+- **Undo.** One gesture or menu action is one step, gravity included. A step is
+  the room's rows before and after it (`room_history.dart`), not an inverse
+  operation, so a new action only has to run inside
+  `layout.recordStep(environmentId, () async { … })`; a step inside a step is
+  part of it, and the whole step is one transaction. Going back restores a
+  removed copy under its own id with its loans and photos, withdraws the
+  tombstone and marks the rows for pushing: a server that already deleted the
+  copy takes that push as its return. Rows that are gone since (a book deleted
+  on another device) are left out, and the room settles again. The history lives
+  in memory, per open room; photo files of removed copies are unlinked only when
+  nothing can bring them back. The backdrop photo is not part of it.
 - **Reference, not inventory.** A placement is just “this copy sits here” for
   visualisation; it isn't concrete copy-tracking. Dropping a title in mints a
   fresh `physical_copy`, and the same title can be placed several times.

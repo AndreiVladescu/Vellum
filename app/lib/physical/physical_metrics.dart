@@ -116,3 +116,14 @@ class PhysicalMetrics {
   static Color colorForTitle(String title) =>
       SpineStyle.generate(title: title).color;
 }
+
+/// How much room a placed book takes up as it stands or lies, in metres: along
+/// the shelf and upwards.
+({double w, double h}) footprintOf(BookPlacement placement, Book book) {
+  final format = BookFormat.byKey(placement.format);
+  final t = PhysicalMetrics.thickness(book,
+      format: format, override: placement.widthOverride);
+  final h = PhysicalMetrics.height(book,
+      format: format, override: placement.heightOverride);
+  return placement.rotation == 0 ? (w: t, h: h) : (w: h, h: t);
+}

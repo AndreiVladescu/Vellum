@@ -57,7 +57,15 @@ class PhysicalService {
   /// final delete throw a foreign-key error — notably on a pull-driven delete,
   /// which must not fail. [recordTombstone] is false for that pull-driven case
   /// (the server already knows), same convention as deleteShelf/deleteBook.
-  Future<void> deletePhysicalCopy(String id, {bool recordTombstone = true}) async {
+  ///
+  /// [keepPhotoFiles] leaves the photos' files for a caller that may put the
+  /// copy back (undo in a room), and that calls [deleteUnusedPhotoFiles] once
+  /// it no longer will.
+  Future<void> deletePhysicalCopy(
+    String id, {
+    bool recordTombstone = true,
+    bool keepPhotoFiles = false,
+  }) async {
     // Read the photo rows first: the transaction below deletes them, and a blob
     // sweep that ran afterwards would find nothing and leak every file.
     final photos = await _photos?.photosOf(id) ?? const <CopyPhoto>[];
@@ -77,8 +85,16 @@ class PhysicalService {
     });
     // Blobs after the commit, never inside it: a failed unlink must not roll
     // back a delete the database has already agreed to.
-    await _photos?.deleteBlobs(photos);
+    if (!keepPhotoFiles) await _photos?.deleteBlobs(photos);
   }
+
+  /// Whether the photo stored at [path] still has its file.
+  Future<bool> hasPhotoFile(String path) async =>
+      await _photos?.hasFile(path) ?? true;
+
+  /// Unlinks the photo files at [paths] that no photo row uses.
+  Future<void> deleteUnusedPhotoFiles(Iterable<String> paths) async =>
+      _photos?.deleteUnusedFiles(paths);
 
   /// Loan history for a physical copy, most recent first. The active loan (if
   /// any) is the row whose returnedAt is null.

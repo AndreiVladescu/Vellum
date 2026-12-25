@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:ui' show Offset;
 
 import 'package:drift/drift.dart';
@@ -7,6 +8,8 @@ import '../data/database.dart';
 import '../data/physical_service.dart';
 import 'locate.dart';
 import 'bookcase_template.dart';
+import 'physical_metrics.dart';
+import 'room_history.dart';
 import 'room_prop.dart';
 import 'room_measure.dart';
 
@@ -48,6 +51,29 @@ class LayoutRepository {
   final VellumDatabase db;
   final PhysicalService _physical;
   final _uuid = const Uuid();
+  late final _histories = RoomHistories(this, _physical);
+
+  // ---- undo and redo ------------------------------------------------------
+
+  /// Runs [change] as **one undo step** of the room, however many of this
+  /// repository's methods it calls. A step inside a step is part of it.
+  ///
+  /// It runs in a database transaction, so [change] should do its writes and
+  /// nothing slow: ask, fetch and compute first. If it throws, nothing it did
+  /// is kept. Outside an open room it simply runs.
+  Future<T> recordStep<T>(String environmentId, Future<T> Function() change) =>
+      _histories.record(environmentId, change);
+
+  /// Takes back the last step, or puts back the last one taken back. False when
+  /// there was nothing to do.
+  Future<bool> undo(String environmentId) => _histories.undo(environmentId);
+  Future<bool> redo(String environmentId) => _histories.redo(environmentId);
+
+  /// The history of a room for as long as it is open; every call needs its
+  /// [closeHistory].
+  RoomHistory openHistory(String environmentId) =>
+      _histories.open(environmentId);
+  void closeHistory(String environmentId) => _histories.close(environmentId);
 
   Stream<List<PhysicalEnvironment>> watchEnvironments() =>
       (db.select(db.physicalEnvironments)
@@ -404,6 +430,12 @@ class LayoutRepository {
   Stream<List<PlacedBook>> watchPlacedBooks(
     String environmentId, {
     bool withTrashed = false,
+  }) =>
+      _placedBooks(environmentId, withTrashed: withTrashed).watch();
+
+  Selectable<PlacedBook> _placedBooks(
+    String environmentId, {
+    required bool withTrashed,
   }) {
     final query =
         db.select(db.bookPlacements).join([
@@ -418,14 +450,11 @@ class LayoutRepository {
           ])
           ..where(db.bookPlacements.environmentId.equals(environmentId));
     if (!withTrashed) query.where(db.books.deletedAt.isNull());
-    return query.watch().map(
-      (rows) => [
-        for (final r in rows)
-          (
-            placement: r.readTable(db.bookPlacements),
-            book: r.readTable(db.books),
-          ),
-      ],
+    return query.map(
+      (r) => (
+        placement: r.readTable(db.bookPlacements),
+        book: r.readTable(db.books),
+      ),
     );
   }
 
@@ -740,5 +769,70 @@ class LayoutRepository {
     });
   }
 
-  Future<void> _deleteCopy(String copyId) => _physical.deletePhysicalCopy(copyId);
+  /// Gravity pass: after a book is removed or moved, drop any book or ornament
+  /// now left unsupported onto the highest surface (shelf or book) beneath it,
+  /// so stacks collapse. Vertical only — everything keeps its x. Reads fresh state so it's
+  /// correct right after a mutation. Falls to the floor (y = 0) if nothing is
+  /// below (non-destructive).
+  Future<void> settleRoom(String environmentId) async {
+    final books = await _placedBooks(environmentId, withTrashed: true).get();
+    final shelves = await (db.select(db.physicalShelves)
+          ..where((s) => s.environmentId.equals(environmentId)))
+        .get();
+    final props = await (db.select(db.roomProps)
+          ..where((p) => p.environmentId.equals(environmentId)))
+        .get();
+    books.sort((a, b) => a.placement.y.compareTo(b.placement.y));
+    const tol = 0.02;
+    final tops = <({double x, double w, double topY})>[];
+
+    /// The highest thing under a box of width [w] with its left end at [x].
+    double surfaceUnder(double x, double w, double bottom) {
+      double surface = 0; // floor
+      for (final s in shelves) {
+        // Same rule as the editor's `_settle`: furniture holds nothing up.
+        if (!ShelfKind.parse(s.kind).holdsBooks) continue;
+        final left = math.min(s.x1, s.x2);
+        final right = math.max(s.x1, s.x2);
+        final top = math.max(s.y1, s.y2);
+        if (x + w > left && x < right && top <= bottom + tol && top > surface) {
+          surface = top;
+        }
+      }
+      for (final t in tops) {
+        if (x + w > t.x &&
+            x < t.x + t.w &&
+            t.topY <= bottom + tol &&
+            t.topY > surface) {
+          surface = t.topY;
+        }
+      }
+      return surface;
+    }
+
+    for (final pb in books) {
+      final f = footprintOf(pb.placement, pb.book);
+      final x = pb.placement.x;
+      final bottom = pb.placement.y;
+      final surface = surfaceUnder(x, f.w, bottom);
+      tops.add((x: x, w: f.w, topY: surface + f.h));
+      if ((surface - bottom).abs() > 0.001) {
+        await updatePlacement(pb.placement.id, y: surface);
+      }
+    }
+    // Ornaments last, when the books have come to rest. They can stand on a
+    // book, but nothing stands on them — the same rule as the editor.
+    for (final prop in props) {
+      if (!PropKind.parse(prop.kind).blocksBooks) continue;
+      final surface = surfaceUnder(prop.x, prop.widthM, prop.y);
+      if ((surface - prop.y).abs() > 0.001) {
+        await moveProp(prop.id, x: prop.x, y: surface);
+      }
+    }
+  }
+
+  Future<void> _deleteCopy(String copyId) => _physical.deletePhysicalCopy(
+        copyId,
+        keepPhotoFiles: _histories.recording,
+      );
 }

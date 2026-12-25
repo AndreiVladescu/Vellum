@@ -135,6 +135,7 @@ MIGRATED=(
   lib/physical/bulk_place.dart
   lib/physical/environment_editor_page.dart
   lib/physical/find_copy.dart
+  lib/physical/history_buttons.dart
   lib/physical/labels.dart
   lib/physical/layout_doc.dart
   lib/physical/layout_repository.dart
@@ -148,6 +149,7 @@ MIGRATED=(
   lib/physical/publish_room.dart
   lib/physical/room_backdrop.dart
   lib/physical/room_gestures.dart
+  lib/physical/room_history.dart
   lib/physical/room_measure.dart
   lib/physical/room_painter.dart
   lib/physical/room_prop.dart

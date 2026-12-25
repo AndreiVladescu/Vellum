@@ -6,6 +6,7 @@ import 'dart:io';
 import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter/gestures.dart' show PointerDeviceKind, kSecondaryButton;
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -667,6 +668,204 @@ void main() {
       await thickness(tester, 1, '8');
       expect(find.textContaining('nothing was changed'), findsOneWidget);
       expect(await boxes(tester), before);
+      await close(tester);
+    });
+  });
+
+  group('undo and redo', () {
+    Future<void> press(WidgetTester tester, LogicalKeyboardKey key,
+        {bool shift = false}) async {
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      if (shift) await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.sendKeyEvent(key);
+      if (shift) await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await settle(tester);
+    }
+
+    Future<Map<String, Offset>> props(WidgetTester tester) => db(
+        tester,
+        () async => {
+              for (final p in await repo.layout.watchProps(env).first)
+                p.kind: Offset(p.x, p.y),
+            });
+
+    testWidgets('one step takes back a removal and the stack it brought down',
+        (tester) async {
+      await open(tester, () async {
+        await shelf();
+        await repo.layout.placeBook(env, 'b0', x: 0.1, y: 1);
+        await repo.layout.placeBook(env, 'b1', x: 0.1, y: 1);
+        final placed = await repo.layout.watchPlacedBooks(env).first;
+        for (final (i, pb) in placed.indexed) {
+          await repo.layout.updatePlacement(pb.placement.id,
+              rotation: 90, y: 1 + i * thickness);
+        }
+        await repo.layout.settleRoom(env);
+      });
+      final before = await boxes(tester);
+      expect(before.values.map((b) => b.top).toSet(), hasLength(2));
+      await tester.tapAt(tester.getCenter(spine(0)));
+      await settle(tester);
+      await tester.tap(find.byIcon(Icons.delete_outline).last);
+      await settle(tester);
+      final after = await boxes(tester);
+      expect(after.keys, ['b1']);
+      expect(after['b1']!.top, 1);
+
+      await press(tester, LogicalKeyboardKey.keyZ);
+      expect(await boxes(tester), before);
+      expect(spine(0), findsOneWidget);
+      await press(tester, LogicalKeyboardKey.keyY);
+      expect(await boxes(tester), after);
+      await tester.tap(find.byTooltip('Undo (Ctrl+Z)'));
+      await settle(tester);
+      expect(await boxes(tester), before);
+      await press(tester, LogicalKeyboardKey.keyZ, shift: true);
+      expect(await boxes(tester), after);
+      await close(tester);
+    });
+
+    testWidgets('a shelf dragged with what stands on it is one step',
+        (tester) async {
+      await open(tester, () async {
+        await shelf();
+        await repo.layout.placeBook(env, 'b0', x: 0.1, y: 1);
+        await repo.layout.addProp(env, kind: PropKind.vase, x: 0.5, y: 1);
+        final id = (await repo.layout.watchShelves(env).first).single.id;
+        await repo.layout.setAnchored(env, [id], anchored: false);
+      });
+      final before = await boxes(tester);
+      final drag = await tester.startGesture(
+          tester.getRect(spine(0)).bottomRight + const Offset(30, 2),
+          kind: PointerDeviceKind.mouse);
+      await drag.moveBy(const Offset(3, 0));
+      await tester.pump();
+      for (var i = 0; i < 6; i++) {
+        await drag.moveBy(const Offset(10, -15));
+        await tester.pump();
+      }
+      await drag.up();
+      await settle(tester);
+      expect((await boxes(tester))['b0']!.top, greaterThan(1.2));
+
+      await press(tester, LogicalKeyboardKey.keyZ);
+      expect(await boxes(tester), before);
+      expect((await props(tester))['vase'], const Offset(0.5, 1));
+      final left = await db(
+          tester, () => repo.layout.watchShelves(env).first);
+      expect((left.single.x1, left.single.y1), (0, 1));
+      expect(tester
+          .widget<IconButton>(find.ancestor(
+              of: find.byIcon(Icons.undo), matching: find.byType(IconButton)))
+          .onPressed, isNull);
+      await close(tester);
+    });
+
+    testWidgets('covers an ornament added from the menu and a wall colour',
+        (tester) async {
+      await open(tester, () async => shelf());
+      Future<void> more(String item) async {
+        await tester.tap(find.byTooltip('More'));
+        await settle(tester);
+        await tester.tap(find.text(item));
+        await settle(tester);
+      }
+
+      tester.view.physicalSize = const Size(1000, 1200);
+      await settle(tester);
+      await more('Put something on a shelf…');
+      await tester.tap(find.text('Vase'));
+      await settle(tester);
+      expect(await props(tester), hasLength(1));
+      await more('Wall and floor…');
+      await tester.tap(find.text('Sage'));
+      await settle(tester);
+      // Not while the sheet is open: it would change colours under it.
+      await press(tester, LogicalKeyboardKey.keyZ);
+      Future<int?> wall() => db(tester,
+          () async => (await repo.layout.environment(env))!.wallColor);
+      expect(await wall(), 0xFFBFC9BA);
+      await tester.tapAt(const Offset(500, 100));
+      await settle(tester);
+
+      await press(tester, LogicalKeyboardKey.keyZ);
+      expect(await wall(), isNull);
+      expect(
+          tester
+              .widgetList<CustomPaint>(find.byType(CustomPaint))
+              .map((w) => w.painter)
+              .whereType<RoomPainter>()
+              .single
+              .wallColor,
+          isNull);
+      await press(tester, LogicalKeyboardKey.keyZ);
+      expect(await props(tester), isEmpty);
+      await close(tester);
+    });
+
+    testWidgets('leaves the keys to the search field while it has them',
+        (tester) async {
+      await open(tester, () async {
+        await shelf();
+        await repo.layout.placeBook(env, 'b0', x: 0.1, y: 1);
+      });
+      await tester.tapAt(tester.getCenter(spine(0)));
+      await settle(tester);
+      await tester.tap(find.byIcon(Icons.delete_outline).last);
+      await settle(tester);
+      await tester.tap(find.byIcon(Icons.search));
+      await settle(tester);
+      await tester.enterText(find.byType(TextField), 'dune');
+      await press(tester, LogicalKeyboardKey.keyZ);
+      expect(await boxes(tester), isEmpty);
+      await tester.tap(find.byIcon(Icons.close));
+      await settle(tester);
+      await press(tester, LogicalKeyboardKey.keyZ);
+      expect(await boxes(tester), hasLength(1));
+      await close(tester);
+    });
+
+    testWidgets('on a phone the buttons are over the room, once needed',
+        (tester) async {
+      await open(tester, () async {
+        await shelf();
+        await repo.layout.placeBook(env, 'b0', x: 0.1, y: 1);
+      });
+      tester.view.physicalSize = const Size(360, 780);
+      await settle(tester);
+      expect(find.byIcon(Icons.undo), findsNothing);
+      await tester.tapAt(tester.getCenter(spine(0)));
+      await settle(tester);
+      await tester.tap(find.byIcon(Icons.delete_outline).last);
+      await settle(tester);
+      expect(await boxes(tester), isEmpty);
+      await tester.tap(find.byTooltip('Undo'));
+      await settle(tester);
+      expect(await boxes(tester), hasLength(1));
+      await close(tester);
+    });
+
+    testWidgets('takes back what a stocktake removed', (tester) async {
+      await open(tester, () async {
+        await shelf();
+        await repo.layout.placeBook(env, 'b0', x: 0.1, y: 1);
+      });
+      await tester.tap(find.byTooltip('More'));
+      await settle(tester);
+      await tester.tap(find.text('Stocktake this room…'));
+      await settle(tester);
+      await tester.tap(find.text('Finish'));
+      await settle(tester);
+      await tester.tap(find.text('Remove from map'));
+      await settle(tester);
+      await tester.tap(find.byType(FilledButton).last);
+      await settle(tester);
+      expect(await boxes(tester), isEmpty);
+      await tester.pageBack();
+      await settle(tester);
+      await press(tester, LogicalKeyboardKey.keyZ);
+      expect(await boxes(tester), hasLength(1));
       await close(tester);
     });
   });

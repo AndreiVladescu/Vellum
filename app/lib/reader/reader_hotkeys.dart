@@ -29,7 +29,7 @@ class ReaderHotkeys {
     this.spaceTurnsPages = false,
     this.onReadAloud,
     bool Function()? isTextFieldFocused,
-  }) : isTextFieldFocused = isTextFieldFocused ?? _editableHasFocus;
+  }) : isTextFieldFocused = isTextFieldFocused ?? editableHasFocus;
 
   /// Whether this reader should be answering right now — false once a dialog or
   /// another page is on top of it. Without this every reader left on the
@@ -75,7 +75,7 @@ class ReaderHotkeys {
   /// Flutter version, the focused node's context is the `Focus` that
   /// `EditableText` builds inside itself rather than the `EditableText`, and
   /// testing only the latter let the arrow keys through while typing a search.
-  static bool _editableHasFocus() {
+  static bool editableHasFocus() {
     final context = FocusManager.instance.primaryFocus?.context;
     if (context == null) return false;
     return context.widget is EditableText ||
