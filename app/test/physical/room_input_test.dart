@@ -211,6 +211,58 @@ void main() {
   });
 
   group('the keyboard', () {
+    testWidgets('selects a book from the room contents, and removes it',
+        (tester) async {
+      final semantics = tester.ensureSemantics();
+      final room = await RoomEditor.open(tester, (r) async {
+        await r.shelf(label: 'Top');
+        await r.book(0, x: 0.5);
+        await r.book(1, x: 1.6);
+      });
+      Future<void> press(LogicalKeyboardKey key) async {
+        await tester.sendKeyEvent(key);
+        await room.settle();
+      }
+
+      /// Tab until the focus is somewhere inside [target].
+      Future<void> tabTo(Finder target) async {
+        for (var i = 0; i < 30; i++) {
+          await press(LogicalKeyboardKey.tab);
+          final focus = FocusManager.instance.primaryFocus?.context;
+          final inside = focus != null &&
+              find
+                  .descendant(
+                      of: target,
+                      matching: find.byElementPredicate((e) => e == focus),
+                      matchRoot: true)
+                  .evaluate()
+                  .isNotEmpty;
+          if (inside) return;
+        }
+        fail('$target is out of reach of the keyboard');
+      }
+
+      await tester.tap(find.byIcon(Icons.more_vert));
+      await room.settle();
+      await tester.tap(find.text('Room contents'));
+      await room.settle();
+      expect(find.semantics.byLabel('Book 1'), findsOne);
+      await tabTo(find.widgetWithText(ListTile, 'Book 1'));
+      await press(LogicalKeyboardKey.enter);
+      final bar = find.byType(SelectionBar);
+      expect(find.descendant(of: bar, matching: find.text('Book 1')),
+          findsOneWidget);
+      expect(tester.getCenter(room.spine(1)).dx, closeTo(500, 2),
+          reason: 'and it is in view');
+      await tabTo(find.descendant(
+          of: bar,
+          matching: find.widgetWithIcon(IconButton, Icons.delete_outline)));
+      await press(LogicalKeyboardKey.enter);
+      expect((await room.boxes()).keys, ['b0']);
+      semantics.dispose();
+      await room.close();
+    });
+
     testWidgets('Esc lets a book go, also after a search', (tester) async {
       final room = await RoomEditor.open(tester, (r) async {
         await r.shelf();

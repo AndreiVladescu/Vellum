@@ -168,12 +168,12 @@ class BookcaseShape {
     return BookcaseShape._(
       left: left,
       bottom: bottom,
-      width: _millimetres(right - left),
+      width: right - left,
       // Without sides nothing marks the top, and what is there ends at the
       // highest plank: one gap short of the height it was made with.
-      height: _millimetres(hasSides || top - bottom < 0.01
+      height: hasSides || top - bottom < 0.01
           ? math.max(top - bottom, 0.3)
-          : (top - bottom) * planks.length / math.max(1, planks.length - 1)),
+          : (top - bottom) * planks.length / math.max(1, planks.length - 1),
       shelves: planks.length,
       hasSides: hasSides,
       label: _namedPart(parts)?.label,
@@ -187,9 +187,6 @@ class BookcaseShape {
   final int shelves;
   final bool hasSides;
   final String? label;
-
-  /// 1.1 - 0.3 is 0.8000000000000002, which nobody typed.
-  static double _millimetres(double metres) => (metres * 1000).round() / 1000;
 }
 
 /// The shelves of a bookcase, from the bottom up.

@@ -452,14 +452,16 @@ class _CopyCard extends StatelessWidget {
   /// Deletes the copy — its placement, loan history and photos go with it
   /// (`PhysicalService.deletePhysicalCopy`), so this asks first and says so,
   /// with a sharper warning when it would also drop an active loan.
-  Future<void> _delete(BuildContext context, {required bool hasActiveLoan}) async {
+  Future<void> _delete(BuildContext context, {required String? lentTo}) async {
     final l10n = L10n.of(context);
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: Text(l10n.copiesDeleteTitle),
         content: Text(
-          hasActiveLoan ? l10n.copiesDeleteBodyOnLoan : l10n.copiesDeleteBody,
+          lentTo == null
+              ? l10n.copiesDeleteBody
+              : l10n.copiesDeleteBodyOnLoan(lentTo),
         ),
         actions: [
           TextButton(
@@ -566,7 +568,7 @@ class _CopyCard extends StatelessWidget {
                       tooltip: l10n.copiesDeleteTooltip,
                       icon: const Icon(Icons.delete_outline, size: 20),
                       onPressed: () =>
-                          _delete(context, hasActiveLoan: active != null),
+                          _delete(context, lentTo: active?.borrower),
                     ),
                   ],
                 ),

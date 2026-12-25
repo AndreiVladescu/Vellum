@@ -903,8 +903,9 @@ class _EnvironmentEditorPageState extends State<EnvironmentEditorPage>
     if (!settled.onSurface) {
       // Dropped into empty space with no shelf beneath — take it off the shelf,
       // then let anything that was on top of it fall.
-      _removeAndSettle(pb.placement);
-      setState(() => _selectedId = null);
+      // Drawn back in its place meanwhile, as it may be asked about first.
+      setState(() {});
+      _removeSelected(pb);
       return;
     }
     // Move it, then settle anything left unsupported at its old spot.
@@ -1543,7 +1544,32 @@ class _EnvironmentEditorPageState extends State<EnvironmentEditorPage>
     });
   }
 
+  /// Takes a book out of the room, and its copy with it. A copy someone has at
+  /// home is asked about first, because its loan goes too.
   Future<void> _removeSelected(PlacedBook pb) async {
+    final loan = await repo.physical.activeLoanOf(pb.placement.copyId);
+    if (!mounted) return;
+    if (loan != null) {
+      final l10n = L10n.of(context);
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: Text(l10n.roomRemoveLentTitle(pb.book.title)),
+          content: Text(l10n.roomRemoveLentBody(loan.borrower)),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: Text(l10n.cancel),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: Text(l10n.stocktakeRemove),
+            ),
+          ],
+        ),
+      );
+      if (ok != true || !mounted) return;
+    }
     setState(() => _selectedId = null);
     await _removeAndSettle(pb.placement);
   }
@@ -1820,7 +1846,11 @@ class _EnvironmentEditorPageState extends State<EnvironmentEditorPage>
 
     // What rests on the shelf should travel with it, so an edit doesn't
     // strand it in mid-air. Capture them (and the move delta) before the edit.
-    final dx = result.left - math.min(s.x1, s.x2);
+    // With the right end where it was, the shelf was made longer or shorter at
+    // the left, and the books stay where they stand.
+    final dx = result.right == math.max(s.x1, s.x2) && result.right > result.left
+        ? 0.0
+        : result.left - math.min(s.x1, s.x2);
     final dy = result.y - math.max(s.y1, s.y2);
     final (books: riders, props: propRiders) = _carriedBy([s]);
 
@@ -2307,11 +2337,18 @@ class _EnvironmentEditorPageState extends State<EnvironmentEditorPage>
   /// can move through item by item — and it turns out to be the fastest way to
   /// answer "what's on the middle shelf?" with a mouse, too, which is why it
   /// sits in the toolbar rather than behind an accessibility setting.
-  void _showRoomContents() {
+  Future<void> _showRoomContents() async {
     final l10n = L10n.of(context);
     final summaries = summarizeRoom(l10n,
         shelves: _shelves, placed: _placed, props: _props);
-    showModalBottomSheet<void>(
+    // A shelf, then each book on it.
+    final rows = <(ShelfSummary, PlacedBook?)>[
+      for (final shelf in summaries) ...[
+        (shelf, null),
+        for (final book in shelf.books) (shelf, book),
+      ],
+    ];
+    final picked = await showModalBottomSheet<PlacedBook>(
       context: context,
       showDragHandle: true,
       isScrollControlled: true,
@@ -2321,24 +2358,35 @@ class _EnvironmentEditorPageState extends State<EnvironmentEditorPage>
                 padding: const EdgeInsets.all(24),
                 child: Text(l10n.roomEmptySheet),
               )
-            : ListView(
+            : ListView.builder(
                 shrinkWrap: true,
-                children: [
-                  for (final shelf in summaries)
-                    ListTile(
+                itemCount: rows.length,
+                itemBuilder: (context, i) => switch (rows[i]) {
+                  (final shelf, null) => ListTile(
                       leading: const Icon(Icons.shelves),
                       title: Text(shelf.name),
-                      subtitle: Text(
-                        shelf.contentsOf(l10n),
-                      ),
-                      // One node per shelf reading exactly like the canvas
-                      // summary, so both routes say the same thing.
-                      onTap: () => Navigator.pop(sheetContext),
+                      subtitle: switch (shelf.besidesBooks(l10n)) {
+                        final String text => Text(text),
+                        null => null,
+                      },
                     ),
-                ],
+                  // The way to a single book without a pointer: the canvas has
+                  // no order to walk its spines in, this list does.
+                  (_, final book?) => ListTile(
+                      contentPadding:
+                          const EdgeInsetsDirectional.only(start: 56, end: 16),
+                      title: Text(book.book.title),
+                      selected: book.placement.id == _selectedId,
+                      onTap: () => Navigator.pop(sheetContext, book),
+                    ),
+                },
               ),
       ),
     );
+    if (picked == null || !mounted) return;
+    final foot = _footOf(picked);
+    _focusOn(picked.placement, width: foot.w, height: foot.h);
+    setState(() => _selectedId = picked.placement.id);
   }
 
   @override
@@ -2403,7 +2451,7 @@ class _EnvironmentEditorPageState extends State<EnvironmentEditorPage>
                       case 'prop':
                         await _addProp();
                       case 'contents':
-                        _showRoomContents();
+                        await _showRoomContents();
                       case 'zoom-in':
                         _zoomAt(_viewCentre(), 1.25);
                       case 'zoom-out':

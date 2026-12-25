@@ -31,6 +31,35 @@ class ShelfSpec {
   final ShelfKind kind;
 }
 
+/// The text of a field for a length in metres.
+///
+/// A third of a bookcase is 0.35333333333333333 m; what is shown is whole
+/// centimetres, or a tenth of one more where that says too little. The length
+/// itself stays what it was until someone types another, so opening a dialog
+/// and saving it moves nothing.
+class LengthController extends TextEditingController {
+  LengthController(double metres)
+      : _metres = metres,
+        super(text: _shown(metres));
+
+  double _metres;
+
+  /// Null while what is typed is no number.
+  double? get metres =>
+      text.trim() == _shown(_metres) ? _metres : parseDecimal(text);
+
+  set metres(double? value) {
+    _metres = value ?? 0;
+    text = _shown(_metres);
+  }
+
+  static String _shown(double metres) {
+    final millimetres = (metres * 1000).round();
+    return (millimetres / 1000)
+        .toStringAsFixed(millimetres % 10 == 0 ? 2 : 3);
+  }
+}
+
 /// Add/edit dialog for a shelf: left/right X, height Y (metres), and a label.
 class ShelfDialog extends StatefulWidget {
   const ShelfDialog({
@@ -65,14 +94,11 @@ class ShelfDialog extends StatefulWidget {
 }
 
 class _ShelfDialogState extends State<ShelfDialog> {
-  late final _left =
-      TextEditingController(text: (widget.initialLeft ?? 0.0).toString());
-  late final _right =
-      TextEditingController(text: (widget.initialRight ?? 1.0).toString());
-  late final _height = TextEditingController(text: widget.defaultY.toString());
-  late final _top = TextEditingController(
-    text: (widget.initialTopY ?? widget.defaultY + 0.9).toString(),
-  );
+  late final _left = LengthController(widget.initialLeft ?? 0);
+  late final _right = LengthController(widget.initialRight ?? 1);
+  late final _height = LengthController(widget.defaultY);
+  late final _top =
+      LengthController(widget.initialTopY ?? widget.defaultY + 0.9);
   late final _label = TextEditingController(text: widget.initialLabel ?? '');
   late ShelfKind _kind = widget.initialKind;
 
@@ -85,18 +111,18 @@ class _ShelfDialogState extends State<ShelfDialog> {
   /// neither.
   ShelfSpec? get _spec {
     final label = _label.text.trim().isEmpty ? null : _label.text.trim();
-    final y = parseDecimal(_height.text);
+    final y = _height.metres;
     if (y == null) return null;
     if (_isUpright) {
-      final x = parseDecimal(_left.text);
-      final top = parseDecimal(_top.text);
+      final x = _left.metres;
+      final top = _top.metres;
       if (x == null || top == null) return null;
       if ((top - y).abs() < 0.01) return null;
       return ShelfSpec(x, x, math.min(y, top), label, _kind,
           y2: math.max(y, top));
     }
-    final left = parseDecimal(_left.text);
-    final right = parseDecimal(_right.text);
+    final left = _left.metres;
+    final right = _right.metres;
     if (left == null || right == null) return null;
     if (_kind != ShelfKind.marker && right - left < 0.01) return null;
     return ShelfSpec(left, right, y, label, _kind);
@@ -490,10 +516,8 @@ class BookcaseDialog extends StatefulWidget {
 
 class _BookcaseDialogState extends State<BookcaseDialog> {
   late BookcaseStyle _style = widget.initialStyle;
-  late final _width = TextEditingController(
-      text: '${widget.initialWidth ?? _style.width}');
-  late final _height = TextEditingController(
-      text: '${widget.initialHeight ?? _style.height}');
+  late final _width = LengthController(widget.initialWidth ?? _style.width);
+  late final _height = LengthController(widget.initialHeight ?? _style.height);
   late final _shelves = TextEditingController(
       text: '${widget.initialShelves ?? _style.shelves}');
   late final _label = TextEditingController(text: widget.initialLabel ?? '');
@@ -510,14 +534,14 @@ class _BookcaseDialogState extends State<BookcaseDialog> {
   /// Switching style refills the numbers, because the numbers *are* the style.
   void _applyStyle(BookcaseStyle style) => setState(() {
         _style = style;
-        _width.text = '${style.width}';
-        _height.text = '${style.height}';
+        _width.metres = style.width;
+        _height.metres = style.height;
         _shelves.text = '${style.shelves}';
       });
 
   BookcaseSpec? get _spec {
-    final w = parseDecimal(_width.text);
-    final h = parseDecimal(_height.text);
+    final w = _width.metres;
+    final h = _height.metres;
     final n = int.tryParse(_shelves.text);
     if (w == null || h == null || n == null) return null;
     if (w < 0.1 || h < 0.1 || n < 1) return null;

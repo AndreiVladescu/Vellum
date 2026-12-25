@@ -27,7 +27,7 @@ import 'room_prop.dart';
 class ShelfSummary {
   const ShelfSummary({
     required this.name,
-    this.titles = const [],
+    this.books = const [],
     this.ornaments = const [],
   });
 
@@ -35,14 +35,16 @@ class ShelfSummary {
   /// none. Never empty: an unnamed shelf still has to be referred to somehow.
   final String name;
 
-  /// Titles left to right along the shelf.
-  final List<String> titles;
+  /// The books, left to right along the shelf.
+  final List<PlacedBook> books;
+
+  List<String> get titles => [for (final pb in books) pb.book.title];
 
   /// The decorations here, left to right. After the books, because the books
   /// are what a room is searched for.
   final List<String> ornaments;
 
-  int get count => titles.length;
+  int get count => books.length;
 
   /// "Shelf 2: 3 books — Dune, Neuromancer, Solaris".
   ///
@@ -62,13 +64,13 @@ class ShelfSummary {
         : '$books. ${l10n.roomOrnamentsHere(others)}';
   }
 
-  /// The same, for the line under [name] in the room's contents.
-  String contentsOf(L10n l10n) => titles.isEmpty && ornaments.isEmpty
-      ? l10n.roomShelfEmpty
-      : [
-          if (titles.isNotEmpty) titles.join(', '),
-          if (ornaments.isNotEmpty) l10n.roomOrnamentsHere(ornaments.join(', ')),
-        ].join('\n');
+  /// The line under [name] in the room's contents, where the books have lines
+  /// of their own.
+  String? besidesBooks(L10n l10n) => ornaments.isNotEmpty
+      ? l10n.roomOrnamentsHere(ornaments.join(', '))
+      : books.isEmpty
+          ? l10n.roomShelfEmpty
+          : null;
 }
 
 /// Groups a room's placed books by the shelf they stand on.
@@ -121,11 +123,8 @@ List<ShelfSummary> summarizeRoom(
     }
   }
 
-  List<String> titlesOf(List<PlacedBook> books) => [
-        for (final b in [...books]
-          ..sort((a, b) => a.placement.x.compareTo(b.placement.x)))
-          b.book.title,
-      ];
+  List<PlacedBook> inOrder(List<PlacedBook> books) =>
+      [...books]..sort((a, b) => a.placement.x.compareTo(b.placement.x));
 
   final ornamentsOn = <String, List<RoomProp>>{};
   final onWall = <RoomProp>[], onFloor = <RoomProp>[];
@@ -152,11 +151,11 @@ List<ShelfSummary> summarizeRoom(
     for (final shelf in ordered)
       ShelfSummary(
         name: names[shelf.id]!,
-        titles: titlesOf(byShelf[shelf.id] ?? const []),
+        books: inOrder(byShelf[shelf.id] ?? const []),
         ornaments: namesOf(ornamentsOn[shelf.id]),
       ),
     if (loose.isNotEmpty)
-      ShelfSummary(name: l10n.roomNotOnShelf, titles: titlesOf(loose)),
+      ShelfSummary(name: l10n.roomNotOnShelf, books: inOrder(loose)),
     if (onWall.isNotEmpty)
       ShelfSummary(name: l10n.roomPlaceWall, ornaments: namesOf(onWall)),
     if (onFloor.isNotEmpty)

@@ -124,6 +124,12 @@ class PhysicalService {
         );
   }
 
+  /// Who has the copy now, or null when it is at home.
+  Future<Loan?> activeLoanOf(String copyId) => (db.select(db.loans)
+        ..where((l) => l.copyId.equals(copyId) & l.returnedAt.isNull())
+        ..limit(1))
+      .getSingleOrNull();
+
   /// Lends a copy to [borrower]. `needsPush` defaults true (an insert), so the
   /// next push sends it.
   ///
@@ -141,10 +147,7 @@ class PhysicalService {
     String? notes,
     bool remind = true,
   }) async {
-    final out = await (db.select(db.loans)
-          ..where((l) => l.copyId.equals(copyId) & l.returnedAt.isNull())
-          ..limit(1))
-        .getSingleOrNull();
+    final out = await activeLoanOf(copyId);
     if (out != null) {
       throw StateError('that copy is already lent to ${out.borrower}');
     }

@@ -190,8 +190,12 @@ void main() {
       'On the wall: Framed picture',
       'On the floor: Candle, Armchair',
     ]);
-    expect(summary[1].contentsOf(L10nEn()),
-        'Dune\nDecorations: Vase, Globe, Mug');
+    expect([for (final s in summary) s.besidesBooks(L10nEn())], [
+      'Decorations: Sleeping cat',
+      'Decorations: Vase, Globe, Mug',
+      'Decorations: Framed picture',
+      'Decorations: Candle, Armchair',
+    ]);
   });
 
   test('a room with nothing but a picture is not empty', () {

@@ -153,6 +153,112 @@ void main() {
     });
   });
 
+  group('a shelf edited at its left end', () {
+    Future<void> left(RoomEditor room, String to, {String? right}) async {
+      await room.menuAt(room.at(1.7, 1), 'Edit this segment…');
+      Finder field(int i) => find
+          .descendant(
+              of: find.byType(AlertDialog), matching: find.byType(TextField))
+          .at(i);
+      await room.tester.enterText(field(0), to);
+      if (right != null) await room.tester.enterText(field(1), right);
+      await room.settle();
+      await room.tester.tap(find.byType(FilledButton).last);
+      await room.settle();
+    }
+
+    Future<void> fill(RoomEditor r) async {
+      await r.shelf();
+      await r.book(0, x: 0.1);
+      await r.book(1, x: 1);
+      await r.layout.addProp(r.env, kind: PropKind.clock, x: 1.4, y: 1);
+    }
+
+    testWidgets('leaves the books where they stand', (tester) async {
+      final room = await RoomEditor.open(tester, fill);
+      final before = await room.boxes();
+      await left(room, '-0.5');
+      expect(await room.boxes(), before);
+      expect((await room.props())['clock'], const Offset(1.4, 1));
+      await room.close();
+    });
+
+    testWidgets('lets go of what it no longer reaches', (tester) async {
+      final room = await RoomEditor.open(tester, fill);
+      await left(room, '0.5');
+      final after = await room.boxes();
+      expect(after['b0']!.topLeft, const Offset(0.1, 0));
+      expect(after['b1']!.topLeft, const Offset(1, 1));
+      await room.close();
+    });
+
+    testWidgets('and at the right takes them along', (tester) async {
+      final room = await RoomEditor.open(tester, fill);
+      await left(room, '0.2', right: '2.2');
+      final after = await room.boxes();
+      expect(after['b0']!.left, closeTo(0.3, 1e-9));
+      expect(after['b1']!.left, closeTo(1.2, 1e-9));
+      expect((await room.props())['clock']!.dx, closeTo(1.6, 1e-9));
+      await room.close();
+    });
+  });
+
+  group('a book someone has borrowed', () {
+    Future<RoomEditor> lent(WidgetTester tester) =>
+        RoomEditor.open(tester, (r) async {
+          await r.shelf(x2: 1);
+          final id = await r.book(0, x: 0.5);
+          final copy = (await r.layout.watchPlacedBooks(r.env).first)
+              .firstWhere((pb) => pb.placement.id == id)
+              .placement
+              .copyId;
+          await r.repo.physical.lendCopy(copy, 'Ana');
+          await r.book(1, x: 0.7);
+        });
+    Future<int> loans(RoomEditor room) => room.run(
+        () async => (await room.repo.db.select(room.repo.db.loans).get()).length);
+    final question = find.textContaining('lent to Ana');
+
+    testWidgets('is not taken out of the room without asking', (tester) async {
+      final room = await lent(tester);
+      final before = await room.boxes();
+      Future<void> answer(String button) async {
+        expect(question, findsOneWidget);
+        await tester.tap(find.text(button));
+        await room.settle();
+      }
+
+      await room.select(0);
+      await tester.tap(find.byIcon(Icons.delete_outline).last);
+      await room.settle();
+      await answer('Cancel');
+      // Dragged off the shelf into the air it goes back to its place.
+      final from = tester.getCenter(room.spine(0));
+      await room.drag(from, from + const Offset(300, -30));
+      expect(await room.boxes(), before);
+      expect(tester.getCenter(room.spine(0)), from, reason: 'drawn there too');
+      await answer('Cancel');
+      expect(await room.boxes(), before);
+      expect(await loans(room), 1);
+
+      await room.menuAt(tester.getCenter(room.spine(0)), 'Remove from room');
+      await answer('Remove');
+      expect((await room.boxes()).keys, ['b1']);
+      expect(await loans(room), 0);
+      await room.close();
+    });
+
+    testWidgets('one at home goes at once', (tester) async {
+      final room = await lent(tester);
+      await room.select(1);
+      await tester.tap(find.byIcon(Icons.delete_outline).last);
+      await room.settle();
+      expect(question, findsNothing);
+      expect((await room.boxes()).keys, ['b0']);
+      await room.close();
+    });
+  });
+
   group('a bookcase', () {
     Future<void> bookcase(RoomEditor r,
         {BookcaseStyle style = BookcaseStyle.low, bool locked = false}) async {

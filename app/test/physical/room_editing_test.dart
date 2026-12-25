@@ -774,7 +774,7 @@ void main() {
 
       tester.view.physicalSize = const Size(1000, 1200);
       await settle(tester);
-      await more('Put something on a shelf…');
+      await more('Add a decoration…');
       await tester.tap(find.text('Vase'));
       await settle(tester);
       expect(await props(tester), hasLength(1));

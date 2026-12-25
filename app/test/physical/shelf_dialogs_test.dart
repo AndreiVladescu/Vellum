@@ -106,6 +106,41 @@ void main() {
     expect((await result)!.metresPerPixel, closeTo(0.0025, 1e-9));
   });
 
+  testWidgets('lengths are shown round and kept as they are', (tester) async {
+    const third = 1.06 / 3, left = 1.1 - 0.3;
+    List<String> texts() => [
+          for (final f in tester.widgetList<TextField>(find.byType(TextField)))
+            f.controller!.text,
+        ];
+    Future<ShelfSpec> save(Future<void> Function() edit) async {
+      final result = await open<ShelfSpec>(
+          tester,
+          const ShelfDialog(
+              defaultY: third, initialLeft: left, initialRight: 1.2345));
+      expect(texts().take(3), ['0.80', '1.235', '0.353']);
+      await edit();
+      await tester.tap(confirm);
+      await tester.pumpAndSettle();
+      return (await result)!;
+    }
+
+    var got = await save(() async {});
+    expect((got.left, got.right, got.y), (left, 1.2345, third));
+    got = await save(() async {
+      await tester.enterText(find.byType(TextField).at(1), '1,5');
+      await tester.pumpAndSettle();
+    });
+    expect((got.left, got.right, got.y), (left, 1.5, third));
+
+    final result = await open<BookcaseSpec>(tester,
+        const BookcaseDialog(initialWidth: left, initialHeight: 3 * third));
+    expect(texts().take(2), ['0.80', '1.06']);
+    await tester.tap(confirm);
+    await tester.pumpAndSettle();
+    final spec = (await result)!;
+    expect((spec.width, spec.height), (left, 3 * third));
+  });
+
   testWidgets('the bookcase and shelf dialogs fit a narrow phone',
       (tester) async {
     tester.view.physicalSize = const Size(360, 780);

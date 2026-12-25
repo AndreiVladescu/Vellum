@@ -2280,9 +2280,12 @@
     "description": "Title of the confirmation dialog for deleting a copy."
   },
 
-  "copiesDeleteBodyOnLoan": "It's currently on loan — deleting it removes that loan, its history and its condition photos too. This can't be undone.",
+  "copiesDeleteBodyOnLoan": "It's lent to {borrower} — deleting it removes that loan, its history and its condition photos too. This can't be undone.",
   "@copiesDeleteBodyOnLoan": {
-    "description": "Body of the delete dialog when the copy is lent out."
+    "description": "Body of the delete dialog when the copy is lent out.",
+    "placeholders": {
+      "borrower": {"type": "String"}
+    }
   },
 
   "copiesDeleteBody": "Its loan history and condition photos go with it. This can't be undone.",
@@ -8555,6 +8558,22 @@
   "roomMenuProp": "Add a decoration…",
   "@roomMenuProp": {
     "description": "Overflow menu entry that opens the list of decorative objects."
+  },
+
+  "roomRemoveLentTitle": "Remove “{title}” from the room?",
+  "@roomRemoveLentTitle": {
+    "description": "Title of the question before a copy that is lent out is taken out of a room.",
+    "placeholders": {
+      "title": {"type": "String"}
+    }
+  },
+
+  "roomRemoveLentBody": "This copy is lent to {borrower}. Removing it here deletes the copy and its loan. The book stays in your library.",
+  "@roomRemoveLentBody": {
+    "description": "Body of the question before a copy that is lent out is taken out of a room.",
+    "placeholders": {
+      "borrower": {"type": "String"}
+    }
   },
 
   "roomMenuContents": "Room contents",
