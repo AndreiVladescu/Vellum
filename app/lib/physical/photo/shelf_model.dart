@@ -177,6 +177,7 @@ ${_kinds([PropPlace.wall, PropPlace.floor])}
       throw AiException('No answer in ${timeout.inMinutes} minutes.',
           localized: (l10n) => l10n.shelfModelTooSlow(timeout.inMinutes));
     } catch (e) {
+      if (await _keyRefused()) throw _refusal(401, '');
       throw AiException('Could not reach $baseUrl — $e',
           localized: (l10n) => l10n.aiErrorUnreachable(baseUrl, '$e'));
     }
@@ -185,6 +186,27 @@ ${_kinds([PropPlace.wall, PropPlace.floor])}
     final answer = _content(text);
     if (answer == null) throw _WorthAnotherTry(_unreadable);
     return answer;
+  }
+
+  /// Whether a photo that could not be sent failed because of the key. A server
+  /// that checks the key first may refuse and hang up while the photo is still
+  /// on its way, and then its answer is lost. A question this small gets one.
+  Future<bool> _keyRefused() async {
+    if (_closed) return false;
+    try {
+      final request = http.Request(
+          'GET', chatCompletionsUri(baseUrl).resolve('../models'))
+        ..followRedirects = false;
+      if (apiKey case final key? when key.isNotEmpty) {
+        request.headers['authorization'] = 'Bearer $key';
+      }
+      final response =
+          await _client.send(request).timeout(const Duration(seconds: 5));
+      unawaited(response.stream.drain<void>().catchError((Object _) {}));
+      return response.statusCode == 401 || response.statusCode == 403;
+    } catch (_) {
+      return false;
+    }
   }
 
   static ({String text, bool cutOff})? _content(String body) {

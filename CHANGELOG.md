@@ -6,6 +6,15 @@ follow [semantic versioning](https://semver.org/).
 
 ---
 
+## Unreleased
+
+### Fixed
+
+- Reading a shelf photo with a model says so when the server refuses your key,
+  instead of saying it cannot be reached.
+
+---
+
 ## v1.6.3 — 2026-12-25
 
 Shelves that fill themselves, a list of what to read next, and a room made from a

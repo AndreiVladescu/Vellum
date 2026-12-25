@@ -1,5 +1,6 @@
 // Asking a model about a photo, against a real server on this machine that
 // answers the way servers and models do: well, badly, and with intent.
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -289,6 +290,49 @@ void main() {
       };
       await expectLater(model().read(photo), throwsA(isA<AiException>()));
     });
+
+    for (final (status, said) in [
+      ('401 Unauthorized', 'refused the key'),
+      ('200 OK', 'Could not reach'),
+    ]) {
+      test('hung up while the photo was on its way, then $status', () async {
+        // Closes on the photo unread, as a server does that checks the key
+        // first; a small question it answers.
+        final paths = <String>[];
+        final rude = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+        addTearDown(rude.close);
+        rude.listen((socket) {
+          socket.done.ignore();
+          var first = true;
+          socket.listen((bytes) {
+            if (!first) return;
+            first = false;
+            final line = latin1.decode(bytes).split('\r\n').first;
+            paths.add(line);
+            if (line.startsWith('GET')) {
+              socket.write('HTTP/1.1 $status\r\n'
+                  'content-length: 2\r\nconnection: close\r\n\r\n{}');
+              unawaited(socket.close());
+            } else {
+              socket.destroy();
+            }
+          }, onError: (Object _) {});
+        });
+        final m = ShelfModel(
+            baseUrl: 'http://127.0.0.1:${rude.port}/v1', model: 'm', apiKey: 'k');
+        addTearDown(m.close);
+        await expectLater(
+            m.read((
+              jpeg: Uint8List(4 << 20),
+              jpegWidth: 1000, width: 2000, height: 1000, //
+            )),
+            failsWith(said));
+        expect(paths, [
+          'POST /v1/chat/completions HTTP/1.1',
+          'GET /v1/models HTTP/1.1',
+        ]);
+      });
+    }
 
     test('a server that never answers, and one that is not there', () async {
       reply = (r, _) => Future<void>.delayed(const Duration(seconds: 5));
