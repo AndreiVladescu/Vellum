@@ -5,6 +5,8 @@ import 'dart:typed_data';
 import 'package:http/http.dart' as http;
 
 import '../add_book/isbn.dart';
+import 'library_catalogues.dart';
+import 'title_match.dart';
 
 /// One edition/work found by an online metadata search. The same shape is
 /// produced by every source (Open Library, Google Books), so the rest of the
@@ -23,6 +25,10 @@ class BookSearchResult {
     this.subjects = const [],
     this.publisher,
     this.pageCount,
+    this.isbns = const [],
+    this.sources = const [],
+    this.otherCovers = const [],
+    this.confirmed = true,
   });
 
   /// Open Library work key, e.g. "/works/OL45883W". Empty for other sources;
@@ -49,6 +55,19 @@ class BookSearchResult {
   final String? publisher;
   final int? pageCount;
 
+  /// Every ISBN on the record, to check an answer against the one asked for.
+  final List<String> isbns;
+
+  /// The catalogues that know this book, by name.
+  final List<String> sources;
+
+  /// Covers to try after [largeCoverUrl], from the other catalogues.
+  final List<Uri> otherCovers;
+
+  /// False when a lookup by ISBN was answered with a record that does not
+  /// carry that ISBN, so the book is likely but not certain.
+  final bool confirmed;
+
   String get authorLine => authors.isEmpty ? 'Unknown author' : authors.join(', ');
 
   /// Small cover for search result lists.
@@ -56,7 +75,7 @@ class BookSearchResult {
     if (coverId != null) {
       return Uri.parse('https://covers.openlibrary.org/b/id/$coverId-M.jpg');
     }
-    return coverUrl;
+    return coverUrl ?? otherCovers.firstOrNull;
   }
 
   /// Full-size cover to store with the book, or null if none is known.
@@ -70,24 +89,6 @@ class BookSearchResult {
   /// Open Library's *books* API (`/api/books?jscmd=data`), which answers from
   /// the edition records rather than the search index — see
   /// [OpenLibraryClient.lookupEdition] for why that is a different question.
-  /// The same result under the barcode that was scanned. A lookup may have
-  /// succeeded against the ISBN-10 form, but the book is stored under the
-  /// 13-digit one — that is the key duplicate detection and search use.
-  BookSearchResult withIsbn(String isbn13) => BookSearchResult(
-        workKey: workKey,
-        title: title,
-        subtitle: subtitle,
-        authors: authors,
-        firstPublishYear: firstPublishYear,
-        isbn: isbn13,
-        coverId: coverId,
-        coverUrl: coverUrl,
-        description: description,
-        subjects: subjects,
-        publisher: publisher,
-        pageCount: pageCount,
-      );
-
   factory BookSearchResult.fromOpenLibraryData(
     Map<String, dynamic> data, {
     required String isbn,
@@ -107,13 +108,15 @@ class BookSearchResult {
       workKey: '',
       title: (data['title'] as String?) ?? '',
       subtitle: data['subtitle'] as String?,
-      authors: names(data['authors']),
+      authors: [for (final n in names(data['authors'])) givenNameFirst(n)],
       firstPublishYear: year == null ? null : int.tryParse(year.group(0)!),
       isbn: isbn,
       coverUrl: coverUrl is String ? Uri.tryParse(coverUrl) : null,
       subjects: names(data['subjects']),
       publisher: names(data['publishers']).firstOrNull,
       pageCount: (data['number_of_pages'] as num?)?.toInt(),
+      isbns: [?toIsbn13(isbn)],
+      sources: const [OpenLibraryClient.name],
     );
   }
 
@@ -124,60 +127,17 @@ class BookSearchResult {
       workKey: doc['key'] as String? ?? '',
       title: doc['title'] as String? ?? '',
       subtitle: doc['subtitle'] as String?,
-      authors: strings(doc['author_name']),
+      authors: [
+        for (final name in strings(doc['author_name'])) givenNameFirst(name),
+      ],
       firstPublishYear: doc['first_publish_year'] as int?,
       isbn: strings(doc['isbn']).firstOrNull,
       coverId: doc['cover_i'] as int?,
       subjects: strings(doc['subject']),
       publisher: strings(doc['publisher']).firstOrNull,
       pageCount: doc['number_of_pages_median'] as int?,
-    );
-  }
-
-  factory BookSearchResult.fromGoogleVolume(Map<String, dynamic> volume) {
-    final info =
-        volume['volumeInfo'] as Map<String, dynamic>? ?? const {};
-    List<String> strings(dynamic v) =>
-        v is List ? v.whereType<String>().toList() : const [];
-
-    // Published date is "2003", "2003-05" or "2003-05-17"; take the year.
-    int? year;
-    final published = info['publishedDate'] as String?;
-    if (published != null && published.length >= 4) {
-      year = int.tryParse(published.substring(0, 4));
-    }
-
-    // Prefer an ISBN-13, else whatever identifier is present.
-    String? isbn;
-    final ids = info['industryIdentifiers'] as List? ?? const [];
-    for (final id in ids.whereType<Map<String, dynamic>>()) {
-      final value = id['identifier'] as String?;
-      if (value == null) continue;
-      isbn ??= value;
-      if (id['type'] == 'ISBN_13') {
-        isbn = value;
-        break;
-      }
-    }
-
-    final links = info['imageLinks'] as Map<String, dynamic>? ?? const {};
-    final thumb = (links['thumbnail'] ?? links['smallThumbnail']) as String?;
-
-    return BookSearchResult(
-      workKey: '',
-      title: info['title'] as String? ?? '',
-      subtitle: info['subtitle'] as String?,
-      authors: strings(info['authors']),
-      firstPublishYear: year,
-      isbn: isbn,
-      // Google serves covers over http by default; force https for the CSP.
-      coverUrl: thumb == null
-          ? null
-          : Uri.parse(thumb.replaceFirst('http://', 'https://')),
-      description: info['description'] as String?,
-      subjects: strings(info['categories']),
-      publisher: info['publisher'] as String?,
-      pageCount: info['pageCount'] as int?,
+      isbns: [for (final isbn in strings(doc['isbn'])) ?toIsbn13(isbn)],
+      sources: const [OpenLibraryClient.name],
     );
   }
 }
@@ -186,6 +146,8 @@ class BookSearchResult {
 /// Free, no API key.
 class OpenLibraryClient {
   OpenLibraryClient([http.Client? client]) : _http = client ?? http.Client();
+
+  static const name = 'Open Library';
 
   final http.Client _http;
 
@@ -197,11 +159,8 @@ class OpenLibraryClient {
           'cover_i,subject,publisher,number_of_pages_median',
       'limit': '20',
     });
-    final res = await _http.get(uri);
-    if (res.statusCode != 200) {
-      throw Exception('Open Library search failed (HTTP ${res.statusCode})');
-    }
-    final docs = (jsonDecode(res.body)['docs'] as List? ?? const [])
+    final body = await catalogueGet(_http, uri);
+    final docs = (jsonDecode(body)['docs'] as List? ?? const [])
         .whereType<Map<String, dynamic>>();
     return [
       for (final doc in docs)
@@ -231,9 +190,7 @@ class OpenLibraryClient {
       'format': 'json',
       'jscmd': 'data',
     });
-    final res = await _http.get(uri);
-    if (res.statusCode != 200) return null;
-    final body = jsonDecode(res.body);
+    final body = jsonDecode(await catalogueGet(_http, uri));
     if (body is! Map) return null;
     final data = body['ISBN:$isbn'];
     if (data is! Map<String, dynamic>) return null;
@@ -244,75 +201,88 @@ class OpenLibraryClient {
   /// The work's description is not in search results; fetch it separately.
   Future<String?> fetchDescription(String workKey) async {
     if (workKey.isEmpty) return null;
-    final res = await _http.get(Uri.https('openlibrary.org', '$workKey.json'));
+    final res = await _http
+        .get(Uri.https('openlibrary.org', '$workKey.json'))
+        .timeout(MetadataService.patience);
     if (res.statusCode != 200) return null;
-    final desc = (jsonDecode(res.body) as Map<String, dynamic>)['description'];
+    final desc = (jsonDecode(utf8.decode(res.bodyBytes, allowMalformed: true))
+        as Map<String, dynamic>)['description'];
     if (desc is String) return desc;
     if (desc is Map && desc['value'] is String) return desc['value'] as String;
     return null;
   }
 }
 
-/// Client for the Google Books API (https://developers.google.com/books).
-/// Free for public volume search, no API key required for basic queries.
-class GoogleBooksClient {
-  GoogleBooksClient([http.Client? client]) : _http = client ?? http.Client();
+/// No catalogue answered: the device is offline, or everything asked was down.
+/// Not the same as a book nobody knows, and worth trying again.
+class CataloguesUnreachable implements Exception {
+  const CataloguesUnreachable();
 
-  final http.Client _http;
-
-  /// Google Books' own ISBN-qualified search — the fallback for a scan when
-  /// Open Library doesn't have the edition.
-  Future<List<BookSearchResult>> searchByIsbn(String isbn13) =>
-      search('isbn:$isbn13');
-
-  Future<List<BookSearchResult>> search(String query) async {
-    final uri = Uri.https('www.googleapis.com', '/books/v1/volumes', {
-      'q': query,
-      'maxResults': '20',
-      'printType': 'books',
-    });
-    final res = await _http.get(uri);
-    if (res.statusCode != 200) {
-      throw Exception('Google Books search failed (HTTP ${res.statusCode})');
-    }
-    final items = (jsonDecode(res.body)['items'] as List? ?? const [])
-        .whereType<Map<String, dynamic>>();
-    return [
-      for (final item in items)
-        if ((((item['volumeInfo'] as Map?)?['title']) as String?)?.isNotEmpty ??
-            false)
-          BookSearchResult.fromGoogleVolume(item),
-    ];
-  }
+  @override
+  String toString() => 'no catalogue could be reached';
 }
 
-/// Combines the metadata sources per DESIGN.md: query Open Library first
-/// (free, no key), fall back to Google Books when it has nothing (or is down).
-/// Downloading covers and resolving descriptions is source-agnostic.
+/// Asks the catalogues, checks their answers against each other, and makes one
+/// result of them.
 class MetadataService {
   MetadataService({
     OpenLibraryClient? openLibrary,
     GoogleBooksClient? googleBooks,
+    List<BookCatalogue>? libraries,
     http.Client? client,
-  })  : _openLibrary = openLibrary ?? OpenLibraryClient(client),
-        _googleBooks = googleBooks ?? GoogleBooksClient(client),
-        _http = client ?? http.Client();
+    this.grace = const Duration(milliseconds: 1200),
+  }) : _http = client ?? http.Client() {
+    _openLibrary = openLibrary ?? OpenLibraryClient(_http);
+    _googleBooks = googleBooks ?? GoogleBooksClient(_http);
+    _libraries = libraries ?? nationalLibraries(_http);
+  }
 
-  final OpenLibraryClient _openLibrary;
-  final GoogleBooksClient _googleBooks;
+  late final OpenLibraryClient _openLibrary;
+  late final GoogleBooksClient _googleBooks;
+  late final List<BookCatalogue> _libraries;
   final http.Client _http;
 
-  /// Open Library first; Google Books only if Open Library returns nothing or
-  /// errors out — so a working primary source is never blocked by the fallback.
-  Future<List<BookSearchResult>> search(String query) async {
-    List<BookSearchResult> openLibraryResults = const [];
-    try {
-      openLibraryResults = await _openLibrary.search(query);
-    } catch (_) {
-      // Fall through to Google Books below.
+  /// How long the others may still take once one catalogue has answered.
+  final Duration grace;
+
+  /// How long any one catalogue is waited for. A source that hangs must not
+  /// hold the scanner.
+  static const patience = Duration(seconds: 8);
+
+  /// Books matching [query], best match first. [author] narrows it when the
+  /// two are known apart.
+  ///
+  /// Open Library and Google Books are asked together. The national libraries
+  /// are asked only when those two have next to nothing, which is where they
+  /// help. An ISBN typed into the search box is looked up as one.
+  ///
+  /// Throws [CataloguesUnreachable] when nothing answered at all.
+  Future<List<BookSearchResult>> search(String query, {String? author}) async {
+    final isbn13 = toIsbn13(query);
+    if (isbn13 != null && !RegExp(r'\p{L}{2,}', unicode: true).hasMatch(query)) {
+      final found = await lookupByIsbn(isbn13);
+      return [?found];
     }
-    if (openLibraryResults.isNotEmpty) return openLibraryResults;
-    return _googleBooks.search(query);
+    final by = author == null || author.trim().isEmpty ? null : author.trim();
+    final words = [query, ?by].join(' ');
+    final round = _Round(grace);
+    var found = await round.ask([
+      () => _openLibrary.search(words),
+      () => _googleBooks.search(words),
+    ]);
+    if (found.length < 3) {
+      found = [
+        ...found,
+        ...await round.ask([
+          for (final library in _libraries)
+            if (library.searchesWords) () => library.byWords(query, by),
+        ]),
+      ];
+    }
+    if (found.isEmpty && !round.anyoneAnswered) {
+      throw const CataloguesUnreachable();
+    }
+    return rankResults(withoutRepeats(found), matchWords(words));
   }
 
   /// The one book behind a scanned barcode, or null if nothing knows it
@@ -321,66 +291,291 @@ class MetadataService {
   /// Reduced to a single result: a barcode identifies one edition, so a list of
   /// twenty would only be a worse confirm step. Returns null rather than
   /// throwing when nothing matches — "not found" is an ordinary outcome the
-  /// caller answers with the manual form.
+  /// caller answers with the manual form. When nothing could even be asked it
+  /// throws [CataloguesUnreachable].
   ///
-  /// **Why it asks so many times.** A book that "isn't in the database" usually
-  /// is, under a different key. Each of these finds books the others don't:
+  /// **Who is asked.** First, all at once: Open Library's edition record,
+  /// Google Books, the national library of the country the ISBN was issued in,
+  /// and Open Library's search index. They know different books, and what one
+  /// leaves blank another often has. If none of them knows it, the same again
+  /// under the **ISBN-10** form (records made before 2007 are keyed by it, and
+  /// plenty were never re-indexed), and every other library.
   ///
-  ///  * Open Library's *search* index — good coverage, but only editions that
-  ///    were folded into a work.
-  ///  * Google Books — a different catalogue entirely, and better on recent and
-  ///    non-English printings.
-  ///  * Open Library's *edition* record — the same library, a different index;
-  ///    imported and library-catalogued editions live here and nowhere else.
-  ///  * All three again against the **ISBN-10** form. Records made before 2007
-  ///    are keyed by it, and plenty were never re-indexed, so the ten-digit
-  ///    form of the barcode on the back of the book finds what the barcode
-  ///    itself does not.
-  ///
-  /// The order is cheapest-and-likeliest first, and it stops at the first hit,
-  /// so the common case is still one request.
+  /// **How the answers are checked** is [combineLookups].
   Future<BookSearchResult?> lookupByIsbn(String isbn13) async {
-    final forms = <String>[isbn13, ?isbn13To10(isbn13)];
-    for (final isbn in forms) {
-      for (final attempt in <Future<List<BookSearchResult>> Function()>[
-        () => _openLibrary.searchByIsbn(isbn),
-        () => _googleBooks.searchByIsbn(isbn),
-        () async {
-          final edition = await _openLibrary.lookupEdition(isbn);
-          return edition == null ? const [] : [edition];
-        },
-      ]) {
-        try {
-          // A source that hangs must not hold the scanner: six catalogues with
-          // no deadline is a scan that never comes back.
-          final results = await attempt().timeout(const Duration(seconds: 8));
-          // Whatever the source was asked about, record the *barcode* on the
-          // book: it is the key the rest of the app dedupes and searches by.
-          final hit = results.firstOrNull;
-          if (hit != null) return hit.withIsbn(isbn13);
-        } catch (_) {
-          // A source that is down or rate-limiting is not an answer; ask the
-          // next one rather than failing the scan.
+    final round = _Round(grace);
+    final home = [for (final l in _libraries) if (l.isHomeOf(isbn13)) l];
+    var found = await round.ask([
+      ..._byIsbn(isbn13, home),
+      () => _openLibrary.searchByIsbn(isbn13),
+    ]);
+    var result = combineLookups(found, isbn13);
+    if (result != null) return result;
+
+    final ten = isbn13To10(isbn13);
+    found = await round.ask([
+      if (ten != null) ...[
+        ..._byIsbn(ten, home),
+        () => _openLibrary.searchByIsbn(ten),
+      ],
+      for (final library in _libraries)
+        if (!home.contains(library)) () => library.byIsbn(isbn13),
+    ]);
+    result = combineLookups(found, isbn13);
+    if (result == null && !round.anyoneAnswered) {
+      throw const CataloguesUnreachable();
+    }
+    return result;
+  }
+
+  /// In the order their answers are trusted: records of the edition itself
+  /// first. The search index describes the *work*, with the publisher and
+  /// page count of whichever edition comes first.
+  List<Future<List<BookSearchResult>> Function()> _byIsbn(
+    String isbn,
+    List<BookCatalogue> home,
+  ) =>
+      [
+        () async => [?await _openLibrary.lookupEdition(isbn)],
+        () => _googleBooks.byIsbn(isbn),
+        for (final library in home) () => library.byIsbn(isbn),
+      ];
+
+  /// The description for a chosen result: inline when the source supplied one
+  /// (Google Books), otherwise fetched from Open Library by its work key.
+  ///
+  /// Null when it cannot be had: a book is not worth losing over its blurb.
+  Future<String?> descriptionOf(BookSearchResult result) async {
+    // Open Library's is whole where Google's feed gives the first sentence.
+    try {
+      final whole = await _openLibrary.fetchDescription(result.workKey);
+      if (whole != null && whole.trim().isNotEmpty) return whole;
+    } catch (_) {
+      // The short one, then.
+    }
+    return result.description;
+  }
+
+  /// Downloads the best cover there is for a result, or null if there is none.
+  ///
+  /// Tries the result's own, then the cover Open Library has under this ISBN,
+  /// then the other catalogues'. An answer that is not a picture, or is the
+  /// "no cover" card Google sends, is not a cover.
+  Future<Uint8List?> downloadCover(BookSearchResult result) async {
+    final isbn = result.isbn;
+    final urls = <Uri>{
+      ?result.largeCoverUrl,
+      if (isbn != null && toIsbn13(isbn) != null)
+        Uri.https('covers.openlibrary.org', '/b/isbn/$isbn-L.jpg',
+            {'default': 'false'}),
+      ...result.otherCovers,
+    };
+    for (final url in urls) {
+      try {
+        final res = await _http.get(url).timeout(patience);
+        if (res.statusCode == 200 && isCoverPicture(url, res.bodyBytes)) {
+          return res.bodyBytes;
         }
+      } catch (_) {
+        // The next one, or no cover.
       }
     }
     return null;
   }
+}
 
-  /// The description for a chosen result: inline when the source supplied one
-  /// (Google Books), otherwise fetched from Open Library by its work key.
-  Future<String?> descriptionOf(BookSearchResult result) async {
-    if (result.description != null) return result.description;
-    return _openLibrary.fetchDescription(result.workKey);
+/// Whether [bytes] are a picture, and not Google's grey "image not available"
+/// card: that is a PNG, and its real covers are all JPEGs.
+bool isCoverPicture(Uri from, Uint8List bytes) {
+  bool startsWith(List<int> magic) =>
+      bytes.length >= magic.length &&
+      [for (var i = 0; i < magic.length; i++) bytes[i] == magic[i]]
+          .every((same) => same);
+  final png = startsWith(const [0x89, 0x50, 0x4e, 0x47]);
+  if (png && from.host.endsWith('google.com')) return false;
+  return png ||
+      startsWith(const [0xff, 0xd8, 0xff]) ||
+      startsWith(const [0x47, 0x49, 0x46, 0x38]) ||
+      startsWith(const [0x52, 0x49, 0x46, 0x46]); // RIFF, which WebP is
+}
+
+/// Asks several catalogues at once and gathers what they say, in the order
+/// they were asked. Remembers whether any of them answered at all.
+class _Round {
+  _Round(this.grace);
+
+  final Duration grace;
+  bool anyoneAnswered = false;
+
+  Future<List<BookSearchResult>> ask(
+    List<Future<List<BookSearchResult>> Function()> catalogues,
+  ) async {
+    final answers = List<List<BookSearchResult>>.filled(
+        catalogues.length, const [],
+        growable: false);
+    final enough = Completer<void>();
+    Timer? graceOver;
+    void finish() {
+      if (!enough.isCompleted) enough.complete();
+    }
+
+    var waiting = catalogues.length;
+    if (waiting == 0) return const [];
+    for (final (i, ask) in catalogues.indexed) {
+      unawaited(() async {
+        try {
+          final answer = await ask().timeout(MetadataService.patience);
+          anyoneAnswered = true;
+          if (!enough.isCompleted) answers[i] = answer;
+          if (answer.isNotEmpty) graceOver ??= Timer(grace, finish);
+        } catch (_) {
+          // Down, slow, or talking nonsense: the others are why it is not
+          // asked alone.
+        }
+        if (--waiting == 0) finish();
+      }());
+    }
+    await enough.future;
+    graceOver?.cancel();
+    return [for (final answer in answers) ...answer];
+  }
+}
+
+/// One result out of everything the catalogues said about [isbn13], or null.
+///
+/// [found] is in order of trust. The checks:
+///
+///  * A record that carries other ISBNs and not this one is another book, and
+///    is dropped.
+///  * Records that carry this ISBN beat records that carry none.
+///  * Where the titles disagree, the title most catalogues give wins.
+///  * Where only the spelling differs, the one with its accents wins.
+///  * The winner's blanks are filled from the records that agree with it, and
+///    from no others.
+BookSearchResult? combineLookups(List<BookSearchResult> found, String isbn13) {
+  bool carries(BookSearchResult r) => r.isbns.contains(isbn13);
+  final certain = [for (final r in found) if (carries(r)) r];
+  final likely = [for (final r in found) if (r.isbns.isEmpty) r];
+  final candidates = certain.isEmpty ? likely : certain;
+  if (candidates.isEmpty) return null;
+
+  // One vote for each catalogue, however many records it holds.
+  int votes(BookSearchResult r) => {
+        for (final other in found)
+          if (titlesAgree(r.title, other.title)) ...other.sources,
+      }.length;
+  // A title in the book's own alphabet beats a transliteration of it.
+  num weight(BookSearchResult r) => votes(r) - (_isTransliterated(r) ? 0.5 : 0);
+  var best = candidates.first;
+  for (final r in candidates.skip(1)) {
+    if (weight(r) > weight(best)) best = r;
   }
 
-  /// Downloads the full-size cover for a result, or null if there is none /
-  /// it fails.
-  Future<Uint8List?> downloadCover(BookSearchResult result) async {
-    final url = result.largeCoverUrl;
-    if (url == null) return null;
-    final res = await _http.get(url);
-    if (res.statusCode != 200 || res.bodyBytes.isEmpty) return null;
-    return res.bodyBytes;
+  final agreeing = [
+    best,
+    for (final r in [...certain, ...likely])
+      if (!identical(r, best) && titlesAgree(r.title, best.title)) r,
+  ];
+  T? firstOf<T extends Object>(T? Function(BookSearchResult) field) =>
+      agreeing.map(field).nonNulls.firstOrNull;
+
+  // The edition's own cover, if Open Library has one; [downloadCover] then
+  // asks for one by ISBN before settling for these.
+  final covers = [
+    for (final r in agreeing) ?r.coverUrl,
+    for (final r in agreeing)
+      if (r.coverId != null) ?r.largeCoverUrl,
+  ];
+  final own = [for (final r in agreeing) ?r.coverUrl]
+      .where((c) => c.host == 'covers.openlibrary.org')
+      .firstOrNull;
+  return BookSearchResult(
+    workKey: firstOf((r) => r.workKey.isEmpty ? null : r.workKey) ?? '',
+    title: _bestSpelling(best.title, [for (final r in agreeing) r.title]),
+    subtitle: firstOf((r) => r.subtitle),
+    authors: [
+      for (final name
+          in firstOf((r) => r.authors.isEmpty ? null : r.authors) ??
+              const <String>[])
+        _bestSpelling(name, [for (final r in agreeing) ...r.authors]),
+    ],
+    firstPublishYear: firstOf((r) => r.firstPublishYear),
+    // The barcode, whatever form it was found under: it is the key the rest of
+    // the app dedupes and searches by.
+    isbn: isbn13,
+    coverUrl: own,
+    description: firstOf((r) => r.description),
+    subjects: firstOf((r) => r.subjects.isEmpty ? null : r.subjects) ?? const [],
+    publisher: firstOf((r) => r.publisher),
+    pageCount: firstOf((r) => r.pageCount),
+    isbns: [isbn13],
+    sources: {for (final r in agreeing) ...r.sources}.toList(),
+    otherCovers: [for (final c in covers) if (c != own) c],
+    confirmed: certain.isNotEmpty,
+  );
+}
+
+/// Whether a record was written in Latin letters for a book that is not: the
+/// libraries' transliteration joins letters with a mark nothing else uses.
+bool _isTransliterated(BookSearchResult r) =>
+    [r.title, ...r.authors, r.publisher ?? '']
+        .any((text) => text.contains(RegExp('[\uFE20\uFE21]')));
+
+/// [text] as the most careful of [others] spells it: with its accents, and not
+/// all in capitals. Only the same words count.
+String _bestSpelling(String text, List<String> others) {
+  int care(String s) =>
+      s.runes.where((r) => r > 0x7f && r != 0x2019).length -
+      (s.length > 4 && s == s.toUpperCase() ? 100 : 0);
+  final words = matchWords(text).join(' ');
+  var best = text;
+  for (final other in others) {
+    if (care(other) > care(best) && matchWords(other).join(' ') == words) {
+      best = other;
+    }
   }
+  return best;
+}
+
+/// [found] with the same edition listed once: the same ISBN, or the same
+/// title, author and year.
+List<BookSearchResult> withoutRepeats(List<BookSearchResult> found) {
+  final seen = <String>{};
+  final kept = <BookSearchResult>[];
+  for (final r in found) {
+    final author = matchWords(r.authors.firstOrNull ?? '')..sort();
+    final isbn = r.isbn;
+    final keys = [
+      if (isbn != null) 'isbn ${toIsbn13(isbn) ?? isbn}',
+      '${titleKey(r.title)}|${author.join(' ')}|${r.firstPublishYear}',
+    ];
+    if (keys.any(seen.contains)) continue;
+    seen.addAll(keys);
+    kept.add(r);
+  }
+  return kept;
+}
+
+/// [found] with the closest matches for [wanted] words first. Results that
+/// match equally well keep the catalogues' own order.
+List<BookSearchResult> rankResults(
+    List<BookSearchResult> found, List<String> wanted) {
+  double score(BookSearchResult r) {
+    final title = matchWords(r.title);
+    final all = [
+      ...title,
+      ...matchWords(r.subtitle ?? ''),
+      for (final a in r.authors) ...matchWords(a),
+    ];
+    // Mostly: is everything asked for there? Then: is the title about
+    // that, or does it only mention it ("A companion to Dune")?
+    return wordsFound(wanted, all) + 0.5 * wordsFound(title, wanted);
+  }
+
+  final scored = [for (final (i, r) in found.indexed) (i, score(r), r)];
+  scored.sort((a, b) {
+    final byScore = b.$2.compareTo(a.$2);
+    return byScore != 0 ? byScore : a.$1.compareTo(b.$1);
+  });
+  return [for (final (_, _, r) in scored) r];
 }

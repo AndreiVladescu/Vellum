@@ -12,6 +12,10 @@ follow [semantic versioning](https://semver.org/).
 
 - **A menu that can stay.** On a wide window ☰ stands the menu beside the shelf,
   and a small button at its top hides it again. Vellum remembers which you chose.
+- **Books from more countries are found.** A scan or a search now also asks the
+  national libraries of Germany, France, Spain, Italy, Poland, the Netherlands,
+  Sweden and Norway, plus swisscovery and Japan's openBD. The answers are checked
+  against each other, and what one leaves blank another fills in.
 
 ### Changed
 
@@ -25,6 +29,12 @@ follow [semantic versioning](https://semver.org/).
 
 ### Fixed
 
+- Google Books had stopped answering, so most books Open Library does not have
+  were "not found", many Romanian ones among them.
+- A book scanned while offline can be scanned again, instead of counting as
+  not found.
+- Old nine-digit numbers (SBN) are accepted.
+- Google's grey "image not available" card is no longer saved as a cover.
 - An audiobook in several files counts as one book in that list, not one per
   file.
 - The mouse's forward button, and Alt+Right, return to a book you just left.

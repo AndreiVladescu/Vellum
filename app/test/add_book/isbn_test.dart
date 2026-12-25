@@ -99,6 +99,12 @@ void main() {
 // The 10-digit form, for catalogues that were never re-indexed (8/23 note:
 // "some of the books I scan are not found by the database of the isbns").
 void _isbn13To10() {
+  test('a nine-digit SBN from before 1970 is an ISBN-10 without its zero', () {
+    expect(toIsbn13('575 01864 X'), toIsbn13('0-575-01864-X'));
+    expect(toIsbn13('575 01864 X'), isNotNull);
+    expect(toIsbn13('575 01864 1'), isNull);
+  });
+
   group('the ISBN-10 form of a barcode', () {
     test('round-trips through the 13-digit form', () {
       for (final isbn13 in [

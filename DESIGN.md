@@ -31,7 +31,7 @@ where you browse **spines**, not cover grids.
 | Server | Rust — `axum` + `sqlx` | Single static binary, easy self-hosting |
 | Server database | SQLite | One binary + one `.db` file; trivial backup |
 | Book files & images | Filesystem | DB stores paths + hashes, not blobs |
-| Metadata sources | Open Library, Google Books | Lookup by ISBN or title/author |
+| Metadata sources | Open Library, Google Books, national libraries | Lookup by ISBN or title/author |
 
 ## Architecture: local-first
 
@@ -1133,7 +1133,28 @@ that stays intentionally simple and data-driven so it's easy to extend.
 
 ## Metadata fetching
 
-On add: query Open Library first (free, no key), fall back to Google Books.
+The app asks several free catalogues at once, none of which needs a key
+(`app/lib/data/metadata.dart`, `library_catalogues.dart`):
+
+- **By ISBN**, first round: Open Library's edition record and search index,
+  Google Books, and the national library of the country the ISBN was issued in
+  (Germany, France, Spain, Italy, Poland, the Netherlands, Sweden, Norway,
+  Japan; swisscovery for Romania and Moldova). If none knows it, the ISBN-10
+  form and every other library. Once one has answered, the rest get 1.2 s more.
+- **The answers are checked against each other** (`combineLookups`): a record of
+  another ISBN is dropped, the title most catalogues give wins, and blanks are
+  filled only from records that agree. A match whose record carries no ISBN is
+  marked unconfirmed, and the scanner says so.
+- **By words**: Open Library and Google Books together, the closest match first;
+  the libraries only when those two have next to nothing.
+- **No answer at all is an error, not "not found"**, so a scan made offline can
+  be tried again.
+
+Google Books is read through its older public feed: the JSON API's daily
+allowance without a key is zero now. The Library of Congress (plain http only)
+and the libraries behind a "prove you are human" page, Romania's among them, are
+left out.
+
 Match by ISBN when available (Android gets barcode scanning), otherwise
 title/author search with a user-facing "pick the right edition" step. Both the
 app and the server run this search (the server exposes it at

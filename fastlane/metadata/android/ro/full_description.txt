@@ -29,7 +29,7 @@ Totul rulează pe dispozitivul tău. Nu-ți faci niciun cont și nu se încarcă
 
 <b>Biblioteca pe care o ai deja</b>
 
-Caută în Open Library și Google Books, iar coperta, autorul și descrierea se completează singure. Sau importă un dosar de fișiere, o bibliotecă Calibre, un export Goodreads sau StoryGraph (cu evaluările, rafturile și recenziile tale) ori un catalog OPDS. Orice import îți arată ce a găsit înainte să scrie ceva.
+Caută în Open Library, Google Books și cataloagele bibliotecilor naționale, iar coperta, autorul și descrierea se completează singure. Sau importă un dosar de fișiere, o bibliotecă Calibre, un export Goodreads sau StoryGraph (cu evaluările, rafturile și recenziile tale) ori un catalog OPDS. Orice import îți arată ce a găsit înainte să scrie ceva.
 
 <b>Opțional: un server găzduit de tine</b>
 
@@ -37,7 +37,7 @@ Nu ai nevoie de el. Pornește serverul doar dacă vrei aceeași bibliotecă pe c
 
 <b>Privat din start</b>
 
-Vellum funcționează complet offline, fără cont și fără telemetrie. Singurele căutări pe internet sunt în Open Library și Google Books, când cauți o carte de adăugat. Copiile de rezervă, criptate dacă vrei, pot rula automat.
+Vellum funcționează complet offline, fără cont și fără telemetrie. Singurele căutări pe internet sunt în cataloage de cărți (Open Library, Google Books și biblioteci naționale), când cauți o carte sau o scanezi. Copiile de rezervă, criptate dacă vrei, pot rula automat.
 
 În română și engleză. Liber și open source, sub licența AGPL-3.0, și pentru Linux, Windows și macOS.
 

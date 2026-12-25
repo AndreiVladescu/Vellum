@@ -86,7 +86,9 @@ String? isbn13To10(String value) {
 String? toIsbn13(String raw) {
   final digits = normalizeIsbnInput(raw);
   if (isValidIsbn13(digits)) return digits;
-  return isbn10To13(digits);
+  // Books printed before 1970 carry nine digits, the SBN: an ISBN-10 without
+  // its leading zero.
+  return isbn10To13(digits.length == 9 ? '0$digits' : digits);
 }
 
 /// Formats an ISBN-13 for display in the conventional 978-x-xxx-xxxxx-x shape.

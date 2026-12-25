@@ -19,6 +19,7 @@ import '../add_book/isbn.dart';
 import 'database.dart';
 import 'metadata.dart';
 import 'sync_clock.dart';
+import 'title_match.dart';
 
 /// What a lookup changed, so the caller can say so.
 enum EnrichOutcome {
@@ -133,11 +134,10 @@ class CatalogueEnrich {
     final title = book.title.trim();
     if (title.isEmpty) return null;
     final authors = await _authorsOf(book.id);
-    final query = [title, ...authors.take(1)].join(' ');
-    final results = await metadata.search(query);
-    final wanted = _loose(title);
+    final results = await metadata.search(title, author: authors.firstOrNull);
+    final wanted = titleKey(title);
     for (final result in results) {
-      if (_loose(result.title) == wanted) return result;
+      if (titleKey(result.title) == wanted) return result;
     }
     return null;
   }
@@ -153,13 +153,4 @@ class CatalogueEnrich {
   }
 
   static bool _blank(String? value) => value == null || value.trim().isEmpty;
-
-  /// Case, punctuation and articles removed: "The Dispossessed" and
-  /// "Dispossessed, The" are the same book with different cataloguers.
-  static String _loose(String title) => title
-      .toLowerCase()
-      .replaceAll(RegExp(r'[^a-z0-9 ]'), '')
-      .replaceAll(RegExp(r'^(the|a|an) '), '')
-      .replaceAll(RegExp(r'\s+'), ' ')
-      .trim();
 }
