@@ -22,6 +22,10 @@ follow [semantic versioning](https://semver.org/).
   redrawn.
 - Every decoration can have its own colour and size.
 - Rooms shared with you show their decorations.
+- **Undo and redo in rooms**, with buttons or Ctrl+Z and Ctrl+Y. A removed book
+  comes back with its loans and photos.
+- *Room contents* lists every book and decoration. Choose a book to select it,
+  with the keyboard too.
 - **All your highlights and notes on one page**, from every book, with search and
   filters by kind and colour. Copy them, or export what is shown.
 - **Export your books to a CSV file**: all of them, the ones you selected, or the
@@ -33,6 +37,14 @@ follow [semantic versioning](https://semver.org/).
 
 ### Fixed
 
+- **Rooms:** books and shelves can be dragged by finger, and pinching over a
+  selected book no longer moves or deletes it. Piles stay together when a shelf
+  is moved, edited or tidied. Editing a bookcase keeps its shelves, names and
+  printed labels.
+- Rooms: removing a lent book asks first and says who has it, shelf names are
+  readable on dark walls, sizes are round numbers, making a shelf longer at its
+  left end leaves the books where they are, and large rooms zoom more smoothly.
+- Rooms fetched from the server keep their bookcases together.
 - The console's CSV export no longer lets a title that starts with `=` run as a
   formula in a spreadsheet.
 - PDFs read page by page: keys, page jumps, bookmarks and search results go to the
