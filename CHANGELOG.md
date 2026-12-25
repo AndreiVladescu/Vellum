@@ -6,6 +6,25 @@ follow [semantic versioning](https://semver.org/).
 
 ---
 
+## Unreleased
+
+### Added
+
+- **Up next.** A list of the books you want to read, in your own order. The first
+  ones stand on the first shelf, after *Continue reading*; press *Up next* to see
+  them all and move them about. Add a book from its page or from a selection.
+  Finishing a book takes it off, and you can undo that. The list follows you
+  between devices, once the server is updated too, and in a shared library
+  everyone has their own.
+- **18 new decorations for your rooms**: a sleeping cat, lamps, a globe, a radio
+  and more for the shelves, pictures, bunting and a clock for the wall, an
+  armchair, a step stool and a tall plant for the floor. The first six are
+  redrawn.
+- Every decoration can have its own colour and size.
+- Rooms shared with you show their decorations.
+
+---
+
 ## v1.6.2 — 2026-12-25
 
 Far more books are found when you scan or search, a cover can stand in for a
