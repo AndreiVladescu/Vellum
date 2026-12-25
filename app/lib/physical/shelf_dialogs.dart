@@ -148,6 +148,7 @@ class _ShelfDialogState extends State<ShelfDialog> {
             // Furniture reuses this dialog because it *is* the same geometry —
             // the only difference is whether books rest on it (plan 5 #29).
             DropdownButtonFormField<ShelfKind>(
+              isExpanded: true, // or a long name runs off a phone
               initialValue: _kind,
               isDense: true,
               decoration: InputDecoration(
@@ -564,6 +565,7 @@ class _BookcaseDialogState extends State<BookcaseDialog> {
             ),
             const SizedBox(height: 8),
             DropdownButtonFormField<BookcaseStyle>(
+              isExpanded: true, // or a long name runs off a phone
               initialValue: _style,
               isDense: true,
               decoration: InputDecoration(

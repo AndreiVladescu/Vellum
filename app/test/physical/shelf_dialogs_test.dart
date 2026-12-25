@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:vellum/l10n/delegates.dart';
 import 'package:vellum/l10n/gen/app_localizations.dart';
+import 'package:vellum/physical/bookcase_template.dart';
 import 'package:vellum/physical/room_backdrop.dart';
 import 'package:vellum/physical/room_measure.dart';
 import 'package:vellum/physical/shelf_dialogs.dart';
@@ -103,5 +104,24 @@ void main() {
     await tester.tap(confirm);
     await tester.pumpAndSettle();
     expect((await result)!.metresPerPixel, closeTo(0.0025, 1e-9));
+  });
+
+  testWidgets('the bookcase and shelf dialogs fit a narrow phone',
+      (tester) async {
+    tester.view.physicalSize = const Size(360, 780);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    for (final locale in ['en', 'ro']) {
+      for (final dialog in [
+        const BookcaseDialog(),
+        const BookcaseDialog(initialStyle: BookcaseStyle.floating),
+        const ShelfDialog(defaultY: 0.3),
+      ]) {
+        await open<Object>(tester, dialog, locale: locale);
+        expect(tester.takeException(), isNull, reason: '$locale $dialog');
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+      }
+    }
   });
 }
