@@ -55,6 +55,8 @@ a two-row home widget. Flutter 3.50 is still held back.
 `v1.6.1` (2026-12-24) — three themes and new layouts for the main window, book
 page, Insights and web console, security updates for the server, and Flutter
 3.50.1 (v1.4.0a). Not the v1.6.1 planned below.
+`v1.6.2` (2026-12-25) — lookups in national library catalogues, reading a book's
+cover, the bar moved to the top, and a long round of fixes.
 
 ---
 

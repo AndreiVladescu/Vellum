@@ -6,7 +6,10 @@ follow [semantic versioning](https://semver.org/).
 
 ---
 
-## Unreleased
+## v1.6.2 — 2026-12-25
+
+Far more books are found when you scan or search, a cover can stand in for a
+barcode, and about fifty bugs are gone.
 
 ### Added
 
@@ -51,8 +54,8 @@ follow [semantic versioning](https://semver.org/).
 - The server downloads covers only from the book catalogues, never from an
   address a client sends.
 - Google's grey "image not available" card is no longer saved as a cover.
-- An audiobook in several files counts as one book in that list, not one per
-  file.
+- An audiobook in several files counts as one book in *On paper or on screen*,
+  not one per file.
 - The mouse's forward button, and Alt+Right, return to a book you just left.
 - The year card shows its bar per month again, and the player's play button its
   icon: both were drawn in the colour behind them.
