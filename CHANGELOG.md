@@ -22,6 +22,17 @@ follow [semantic versioning](https://semver.org/).
   redrawn.
 - Every decoration can have its own colour and size.
 - Rooms shared with you show their decorations.
+- **All your highlights and notes on one page**, from every book, with search and
+  filters by kind and colour. Copy them, or export what is shown.
+- **Export your books to a CSV file**: all of them, the ones you selected, or the
+  ones on screen. Vellum can import the file again.
+- **Your own fonts for reading EPUBs.** Add .ttf or .otf files in the reader's
+  options. Backups include them.
+
+### Fixed
+
+- The console's CSV export no longer lets a title that starts with `=` run as a
+  formula in a spreadsheet.
 
 ---
 
