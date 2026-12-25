@@ -11,6 +11,7 @@ import '../data/database.dart';
 import '../data/file_hash.dart';
 import '../data/library_repository.dart';
 import '../data/reading_status.dart';
+import '../data/shelf_service.dart';
 import '../shelf/spine_style.dart';
 import 'server_client.dart';
 import 'sync_scope.dart';
@@ -812,6 +813,10 @@ class SyncService {
       for (final s in localShelves)
         if (s.needsPush) s.id,
     };
+    final localSmart = {
+      for (final s in localShelves)
+        if (s.isSmart) s.id,
+    };
     final localBookIds = {
       for (final b in await db.select(db.books).get()) b.id,
     };
@@ -820,6 +825,9 @@ class SyncService {
     await db.transaction(() async {
       for (final s in listed.shelves) {
         if (localTombstoned.contains(s.id)) continue;
+        // A server that has never heard of rules can only hold an empty husk
+        // of a smart shelf. Ours is the real one.
+        if (!s.knowsRules && localSmart.contains(s.id)) continue;
 
         final local = localUpdatedAt[s.id];
         final server = s.updatedAt;
@@ -848,6 +856,7 @@ class SyncService {
                     : Value(server),
                 isPersonal: Value(s.personal),
                 ownerId: Value(s.ownerId),
+                rules: Value(s.rules),
               ),
             );
 
@@ -2264,8 +2273,14 @@ class SyncService {
     final dirty = await (db.select(
       db.shelves,
     )..where((s) => s.needsPush.equals(true))).get();
+    // An older server would take a smart shelf's name, drop its rules and hand
+    // every other device an empty shelf. It stays here, still dirty, until the
+    // server knows better.
+    final sendSmart =
+        dirty.any((s) => s.isSmart) && await _supportsSmartShelves(client);
     var pushed = 0;
     for (final s in dirty) {
+      if (s.isSmart && !sendSmart) continue;
       try {
         final members =
             await (db.select(db.shelfBooks)
@@ -2279,6 +2294,7 @@ class SyncService {
           bookIds: [for (final m in members) m.bookId],
           updatedAt: s.updatedAt,
           personal: s.isPersonal,
+          rules: s.rules,
         );
         await _sentUnlessEdited(db.shelves, s, (x) => x.id.equals(s.id),
             const ShelvesCompanion(needsPush: Value(false)));
@@ -2539,6 +2555,23 @@ class SyncService {
       published++;
     }
     return (published: published, cached: listed.entries.length);
+  }
+
+  /// Whether [client]'s server keeps a shelf's rules (server migration 0049).
+  /// Memoized per base URL, like the other handshakes.
+  Future<bool> _supportsSmartShelves(VellumServerClient client) async {
+    if (_capsBaseUrl != client.baseUrl) {
+      try {
+        _caps = await client.capabilities();
+        _capsBaseUrl = client.baseUrl;
+      } on ServerException {
+        _caps = null;
+        _capsBaseUrl = client.baseUrl;
+      } catch (_) {
+        return false;
+      }
+    }
+    return _caps?.hasFeature('smart_shelves') ?? false;
   }
 
   /// Whether [client]'s server takes audiobook parts (server migration

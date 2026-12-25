@@ -49,6 +49,27 @@ String foldAccents(String text) {
   return out.toString();
 }
 
+/// Every way [char] is written with or without an accent, small and capital:
+/// "s" gives s, S, ș, Ș and the rest. Just itself for anything but a letter,
+/// and nothing for a combining mark, which is an accent and no letter.
+Set<String> letterForms(String char) {
+  final folded = foldAccents(char);
+  if (folded.isEmpty) return const {};
+  final small = {
+    char.toLowerCase(),
+    if (folded.length == 1) ...[
+      folded,
+      for (final rune in (_folds[folded] ?? '').runes) String.fromCharCode(rune),
+    ],
+  };
+  return {
+    ...small,
+    // "ß" has a two-letter capital, which is no form of one letter.
+    for (final c in small)
+      if (c.toUpperCase().length == c.length) c.toUpperCase(),
+  };
+}
+
 /// The words of [text], folded, without punctuation.
 List<String> matchWords(String text) => [
       for (final word in foldAccents(text)

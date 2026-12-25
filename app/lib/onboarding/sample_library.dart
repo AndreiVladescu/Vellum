@@ -181,7 +181,7 @@ class SampleLibrary {
   Future<String> _shelfId() async {
     final db = repository.db;
     final existing = await (db.select(db.shelves)
-          ..where((s) => s.name.equals(shelfName))
+          ..where((s) => s.name.equals(shelfName) & s.rules.isNull())
           ..limit(1))
         .getSingleOrNull();
     return existing?.id ?? await repository.createShelf(shelfName);
@@ -230,7 +230,7 @@ class SampleLibrary {
     }
     final db = repository.db;
     final shelf = await (db.select(db.shelves)
-          ..where((s) => s.name.equals(shelfName))
+          ..where((s) => s.name.equals(shelfName) & s.rules.isNull())
           ..limit(1))
         .getSingleOrNull();
     if (shelf != null) {

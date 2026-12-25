@@ -415,6 +415,38 @@ slow one now blocks every other writer rather than just racing them.
   `app/lib/data/shelf_service.dart` is the one place that rule lives;
   Preferences → *Shelves from others* is where it is exercised.
 
+  **Smart shelves** (migration 0049 / app `shelves.rules`, schema 46). A shelf
+  with `rules` fills itself; null is a shelf filled by hand. The rules are one
+  JSON document (`app/lib/data/smart_rules.dart`), and
+  `app/lib/data/book_predicates.dart` turns both them and the library's filters
+  into SQL, so a filter and the rule saved from it cannot disagree. Matches are
+  never stored: `shelf_book` stays empty and the app asks its own database.
+
+  - *Always personal.* Rules read status, rating and finish dates, which differ
+    per person, so a shared smart shelf would either show other books to each
+    reader or give away whose rating filled it. App and server both force
+    `personal`, and the server lists a smart shelf to its owner only.
+  - *The server never evaluates rules.* It checks that they are a JSON object of
+    at most 64 KiB and hands them back untouched. Any future list of shelves on
+    the console, OPDS or KOReader must leave smart ones out rather than show
+    them empty (none lists shelves today).
+  - *Older apps never see them.* `/api/shelves` lists them only for `?smart=1`,
+    and then all of them whatever the cursor, so an app that has just learned
+    about them catches up. A push without a `rules` key leaves the stored rules
+    alone. *Older servers never get them:* without the `smart_shelves`
+    capability the app keeps the shelf unsent, and a pulled shelf without a
+    `rules` key never replaces a smart one.
+  - *Rules from a newer version* are kept word for word and written back. A shelf
+    shows only the books that belong on it whatever the unknown rule means: with
+    "all rules" that is none, and the shelf says it needs a newer Vellum; with
+    "any rule" it is what the known rules find, with a note. A limit, or a `v`
+    other than 1, together with something unknown shows none.
+  - *Missing details.* A book without a page count is neither under nor over 300
+    pages; a book in no series does pass "series is not Dune". A rule can name
+    only shelves filled by hand, so rules cannot go in circles.
+  - *No language rule yet:* the library stores no language for a book. The format
+    can take one later without a new `v`.
+
 **Who added a book** (both). `book.owner_id` has always been server-side; what
 was missing was a readable form of it, so a shared library's books all looked
 alike. `BookDto.owner_name` is derived in SQL from `app_user` (display name,

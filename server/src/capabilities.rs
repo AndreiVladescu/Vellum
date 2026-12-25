@@ -103,6 +103,10 @@ const FEATURES: &[&str] = &[
     // the app can tell a server without it from a book the server does not
     // have: both answer a push with 404.
     "up_next",
+    // Smart shelves (migration 0049): `rules` on a shelf, listed with
+    // `?smart=1`. A server without it would drop the rules and keep an empty
+    // shelf, so the app holds smart shelves back until it sees this.
+    "smart_shelves",
 ];
 
 pub async fn get(State(state): State<AppState>) -> Json<Capabilities> {

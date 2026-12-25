@@ -10,6 +10,7 @@ import 'package:vellum/data/backup_schedule.dart';
 import 'package:vellum/data/backup_service.dart';
 import 'package:vellum/data/database.dart';
 import 'package:vellum/data/library_repository.dart';
+import 'package:vellum/data/smart_rules.dart';
 import 'package:vellum/settings/app_settings.dart';
 
 /// An on-disk database that never waits for the disk.
@@ -346,6 +347,8 @@ void main() {
     // Source library: one custom book plus a fake cover blob.
     final source = await _repo(dir, 'source.sqlite');
     final id = await source.createCustomBook(title: 'Kept', author: 'Someone');
+    const rules = SmartRules(limit: 20, sort: SmartSort.addedNewest);
+    await source.createShelf('Newest', rules: rules);
     final cover = File(p.join(dir.path, 'covers', 'x.jpg'));
     await cover.writeAsBytes([1, 2, 3, 4]);
 
@@ -372,6 +375,7 @@ void main() {
     final books = await reopened.watchAllBooks().first;
     expect([for (final b in books) b.title], ['Kept']);
     expect((await reopened.detailsFor(id)).authors, ['Someone']);
+    expect((await reopened.watchShelves().first).single.rules, rules.encode());
     expect(
       File(p.join(destDir.path, 'covers', 'x.jpg')).readAsBytesSync(),
       [1, 2, 3, 4],

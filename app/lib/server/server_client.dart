@@ -1087,12 +1087,15 @@ class VellumServerClient {
   /// convention as [listBooks], minus that method's bare-array fallback:
   /// `/api/shelves` has no pre-cursor history to be backward compatible with,
   /// so a server that has this endpoint at all always sends the envelope.
+  ///
+  /// `smart=1`: this app fills smart shelves, so the server includes yours.
+  /// One from before migration 0049 has none and ignores the parameter.
   Future<({String? serverNow, List<ServerShelf> shelves})> listShelves({
     String? cursor,
   }) async {
     final uri = _uri(
       '/api/shelves',
-    ).replace(queryParameters: {'cursor': cursor ?? ''});
+    ).replace(queryParameters: {'cursor': cursor ?? '', 'smart': '1'});
     final res = await _http.get(uri, headers: _headers);
     final map = _body(res) as Map<String, dynamic>;
     return (
@@ -1114,6 +1117,7 @@ class VellumServerClient {
     required List<String> bookIds,
     DateTime? updatedAt,
     bool personal = false,
+    String? rules,
   }) async {
     final res = await _http.put(
       _uri('/api/shelves/$id'),
@@ -1126,6 +1130,9 @@ class VellumServerClient {
         // A server older than migration 0029 ignores this and keeps the shelf
         // public, which is the only thing it can do.
         'personal': personal,
+        // Null is sent, not left out: it says the shelf is filled by hand,
+        // where saying nothing says "I don't know about rules".
+        'rules': rules,
       }),
     );
     _body(res);
@@ -1826,6 +1833,8 @@ class ServerShelf {
     this.updatedAt,
     this.ownerId,
     this.personal = false,
+    this.rules,
+    this.knowsRules = false,
   });
 
   final String id;
@@ -1843,6 +1852,12 @@ class ServerShelf {
   /// at all — but it round-trips so the flag survives a pull and a push back.
   final bool personal;
 
+  /// What fills a smart shelf (`SmartRules`), or null for one filled by hand —
+  /// but only when [knowsRules]. A server older than migration 0049 has no such
+  /// column, and its silence says nothing about the shelf.
+  final String? rules;
+  final bool knowsRules;
+
   factory ServerShelf.fromJson(Map<String, dynamic> j) => ServerShelf(
     id: j['id'] as String,
     name: j['name'] as String? ?? '',
@@ -1852,6 +1867,8 @@ class ServerShelf {
     ownerId: j['owner_id'] as String?,
     // Absent on a server older than 0029, where every shelf is public.
     personal: j['personal'] as bool? ?? false,
+    rules: j['rules'] as String?,
+    knowsRules: j.containsKey('rules'),
   );
 }
 

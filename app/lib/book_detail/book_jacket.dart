@@ -35,25 +35,24 @@ class BookJacket extends StatelessWidget {
         width: widthAt(height),
         height: height,
         borderRadius: const BorderRadius.vertical(top: Radius.circular(3)),
-        placeholder: _BlankCover(
-          book: book,
-          style: SpineStyle.fromJson(book.spineStyle, title: book.title),
-        ),
+        placeholder: BlankCover(book: book),
       );
 }
 
 /// The front of a book with no cover art: its spine's cloth, with the title.
-class _BlankCover extends StatelessWidget {
-  const _BlankCover({required this.book, required this.style});
+class BlankCover extends StatelessWidget {
+  const BlankCover({super.key, required this.book});
 
   final Book book;
-  final SpineStyle style;
 
   @override
   Widget build(BuildContext context) {
+    final style = SpineStyle.fromJson(book.spineStyle, title: book.title);
     return MediaQuery.withNoTextScaling(
-      child: LayoutBuilder(
-        builder: (context, constraints) => Container(
+      child: LayoutBuilder(builder: (context, constraints) {
+        // A thumbnail has room for the title and nothing else.
+        final small = constraints.maxWidth < 80;
+        return Container(
           color: Color.lerp(style.color, Colors.black, 0.08),
           padding: EdgeInsets.all(constraints.maxWidth * 0.1),
           child: Column(
@@ -67,20 +66,21 @@ class _BlankCover extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       color: style.textColor,
-                      fontSize: constraints.maxWidth * 0.1,
+                      fontSize: constraints.maxWidth * (small ? 0.16 : 0.1),
                       fontWeight: FontWeight.w700,
                     ),
                   ),
                 ),
               ),
-              Text(
-                L10n.of(context).coverNone,
-                style: TextStyle(color: style.textColor, fontSize: 12),
-              ),
+              if (!small)
+                Text(
+                  L10n.of(context).coverNone,
+                  style: TextStyle(color: style.textColor, fontSize: 12),
+                ),
             ],
           ),
-        ),
-      ),
+        );
+      }),
     );
   }
 }

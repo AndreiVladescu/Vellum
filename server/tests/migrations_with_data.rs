@@ -671,3 +671,37 @@ async fn existing_epub_text_is_queued_again_and_pdf_text_is_not() {
     );
     let _ = std::fs::remove_file(&path);
 }
+
+/// 0049 adds the rules column to shelves that already hold books: every one of
+/// them stays a shelf filled by hand, with its books on it.
+#[tokio::test]
+async fn existing_shelves_stay_filled_by_hand() {
+    let path = std::env::temp_dir().join(format!("vellum_popmig_{}.db", uuid::Uuid::new_v4()));
+    let path = path.to_str().unwrap().to_string();
+    {
+        let pool = migrate_partially(&path, 47).await;
+        for sql in [
+            "INSERT INTO app_user (id, email, display_name, password_hash, is_master) \
+             VALUES ('u1', 'someone@lib.test', 'Someone', 'x', 1)",
+            "INSERT INTO book (id, title, updated_at) VALUES ('b1', 'Dune', datetime('now'))",
+            "INSERT INTO shelf (id, owner_id, name) VALUES ('s1', 'u1', 'Favourites')",
+            "INSERT INTO shelf_book (shelf_id, book_id, position) VALUES ('s1', 'b1', 0)",
+        ] {
+            sqlx::query(sql).execute(&pool).await.unwrap();
+        }
+        pool.close().await;
+    }
+
+    let db = connect_db(&path).await.expect("must migrate");
+    let shelf: (String, Option<String>, bool) =
+        sqlx::query_as("SELECT name, rules, personal FROM shelf WHERE id = 's1'")
+            .fetch_one(&db)
+            .await
+            .unwrap();
+    assert_eq!(shelf, ("Favourites".to_string(), None, false));
+    let books: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM shelf_book")
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    assert_eq!(books, 1);
+}

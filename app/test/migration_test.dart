@@ -315,6 +315,20 @@ void main() {
     expect(unrated.ratingUpdatedAt, isNull);
   });
 
+  test('upgrading keeps every shelf one filled by hand', () async {
+    final verifier = verify.SchemaVerifier(versions.GeneratedHelper());
+    final schema = await verifier.schemaAt(43);
+    addTearDown(schema.close);
+    schema.rawDatabase.execute(
+        "INSERT INTO shelves (id, name) VALUES ('s', 'Favourites')");
+    final db = VellumDatabase(schema.newConnection());
+    addTearDown(db.close);
+    final shelf = await db.select(db.shelves).getSingle();
+    expect(shelf.name, 'Favourites');
+    expect(shelf.rules, isNull);
+    expect(shelf.isPersonal, isFalse);
+  });
+
   // v40 adds audio columns to a table that already has rows: an existing PDF
   // must come out as an ordinary present file with no audio fields.
   test('upgrading a library with files keeps them present and text', () async {

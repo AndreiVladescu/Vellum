@@ -2,10 +2,10 @@ import 'dart:async';
 
 import 'package:drift/drift.dart';
 
-import '../audio/audio_formats.dart';
 import '../settings/shelf_sort.dart';
+import 'book_predicates.dart';
 import 'database.dart';
-import 'search_index.dart';
+import 'smart_rules.dart';
 import 'up_next_service.dart';
 
 /// One shelf row's worth of data, denormalised once in the data layer so the
@@ -71,23 +71,21 @@ class LibraryView {
   );
 }
 
-/// `book_files.format` values that are audio, as an SQL list. Built from
-/// [audioFormats] so the two cannot drift; the values are our own constants.
-final _audioFormatsSql = audioFormats.map((f) => "'$f'").join(', ');
-
 /// The library's read/watch side — the multi-table streams the shelf UI
 /// consumes. Split out of `LibraryRepository` (plan 5 §A10) so it can be
 /// tested and extended (§A1's view-model, §A2's search) in isolation from the
 /// write-side services.
 class LibraryQueries {
   LibraryQueries(this.db)
-      : _authorsByBook = _Cached(() => _rawAuthorsByBook(db)),
+      : _where = BookPredicates(db),
+        _authorsByBook = _Cached(() => _rawAuthorsByBook(db)),
         _genresByBook = _Cached(() => _rawGenresByBook(db)),
         _shelvesOrdered = _Cached(() => _rawShelvesOrdered(db)),
         _allGenreNames = _Cached(() => _rawAllGenreNames(db)),
         _upNext = _Cached(() => UpNextService(db).watchIds());
 
   final VellumDatabase db;
+  final BookPredicates _where;
 
   // watchLibrary() is called fresh in main.dart's build() (a new stream
   // object per debounced keystroke) — these four don't depend on
@@ -110,7 +108,7 @@ class LibraryQueries {
       .customSelect(
         'SELECT EXISTS(SELECT 1 FROM book_files af JOIN books b '
         'ON b.id = af.book_id WHERE b.deleted_at IS NULL '
-        'AND af.format IN ($_audioFormatsSql)) AS has',
+        'AND af.format IN ($audioFormatsSql)) AS has',
         readsFrom: {db.bookFiles, db.books},
       )
       .watchSingle()
@@ -302,27 +300,34 @@ class LibraryQueries {
   /// library — see docs/PERFORMANCE.md. Splitting means a page turn now only
   /// re-runs the filtered/sorted books query (~28ms at that scale), not the
   /// joins.
+  ///
+  /// [rules] is a smart shelf's, in place of [shelfId]. The other filters then
+  /// narrow what the rules found. [order] is a smart shelf's own order and goes
+  /// before [sort].
   Stream<LibraryView> watchLibrary({
     String? shelfId,
+    SmartRules? rules,
     String query = '',
     String? genre,
     String? status,
     bool audioOnly = false,
     ShelfSort sort = ShelfSort.title,
+    SmartSort? order,
   }) {
     return _combine7(
       _watchFilteredSortedBooks(
           shelfId: shelfId,
+          rules: rules,
           query: query,
           genre: genre,
           status: status,
           audioOnly: audioOnly,
-          sort: sort),
+          order: order ?? SmartSort.values.byName(sort.name)),
       _authorsByBook.stream,
       _genresByBook.stream,
       _shelvesOrdered.stream,
       _allGenreNames.stream,
-      _watchScopeEmpty(shelfId),
+      _watchScopeEmpty(shelfId, rules),
       _upNext.stream,
       (books, authorsByBook, genresByBook, shelves, allGenres, scopeEmpty,
           upNext) {
@@ -348,142 +353,115 @@ class LibraryQueries {
     );
   }
 
-  /// True when [shelfId] (or the whole library, if null) has zero books —
-  /// independent of any search/genre filter, so a page turn or a genre edit
-  /// never invalidates it, only a book actually entering/leaving the scope.
-  Stream<bool> _watchScopeEmpty(String? shelfId) {
+  /// How many books [rules] find, and the first [preview] of them in the
+  /// shelf's order: what the rule editor shows while a shelf is being made.
+  Stream<({int count, List<Book> first})> watchMatches(
+    SmartRules rules, {
+    int preview = 20,
+  }) {
+    final found = _where.rules(rules);
+    return db
+        .customSelect(
+          // The window function counts before the LIMIT cuts.
+          'SELECT books.*, COUNT(*) OVER () AS found FROM books '
+          'WHERE ${found.sql} ORDER BY ${BookPredicates.orderBy(rules.sort)} '
+          'LIMIT $preview',
+          variables: found.vars,
+          readsFrom: {
+            db.books,
+            db.bookAuthors,
+            db.authors,
+            db.series,
+            ...found.tables,
+          },
+        )
+        .watch()
+        .map((rows) => (
+              count: rows.isEmpty ? 0 : rows.first.read<int>('found'),
+              first: [for (final row in rows) db.books.map(row.data)],
+            ));
+  }
+
+  /// True when [shelfId] or [rules] (or the whole library, with neither) has
+  /// zero books — independent of any search/genre filter, so a page turn or a
+  /// genre edit never invalidates it, only a book actually entering/leaving
+  /// the scope.
+  Stream<bool> _watchScopeEmpty(String? shelfId, SmartRules? rules) {
     // Trashed books (plan 5 #52) aren't in the scope either — a library whose
     // every book is in the trash reads as empty, and gets the "add your first
     // book" invitation rather than "nothing matched".
-    final sql = shelfId == null
-        ? "SELECT NOT EXISTS(SELECT 1 FROM books WHERE deleted_at IS NULL "
-            "AND status <> 'wishlist') AS empty"
-        : "SELECT NOT EXISTS(SELECT 1 FROM shelf_books sb "
-            "JOIN books b ON b.id = sb.book_id "
-            "WHERE sb.shelf_id = ? AND b.deleted_at IS NULL "
-            "AND b.status <> 'wishlist') AS empty";
+    final scope = _scope(shelfId, rules);
     return db
         .customSelect(
-          sql,
-          variables: shelfId == null ? [] : [Variable.withString(shelfId)],
-          readsFrom: shelfId == null
-              ? {db.books}
-              : {db.shelfBooks, db.books},
+          'SELECT NOT EXISTS(SELECT 1 FROM books WHERE ${BookPredicates.owned}'
+          '${scope == null ? '' : ' AND (${scope.sql})'}) AS empty',
+          variables: scope?.vars ?? const [],
+          readsFrom: {db.books, ...?scope?.tables},
         )
         .watchSingle()
         .map((row) => row.read<bool>('empty'));
   }
 
+  /// The shelf being looked at, or null for the whole library.
+  BookPredicate? _scope(String? shelfId, SmartRules? rules) => rules != null
+      ? _where.rules(rules)
+      : shelfId != null
+          ? _where.onShelf([shelfId])
+          : null;
+
   Stream<List<({Book book, bool hasFile, String? seriesName, int? audioMs})>>
       _watchFilteredSortedBooks({
-    String? shelfId,
-    String query = '',
-    String? genre,
-    String? status,
-    bool audioOnly = false,
-    ShelfSort sort = ShelfSort.title,
+    required String? shelfId,
+    required SmartRules? rules,
+    required String query,
+    required String? genre,
+    required String? status,
+    required bool audioOnly,
+    required SmartSort order,
   }) {
-    // Trash (plan 5 #52) is filtered here, once, for every caller of the
-    // view-model — the shelf, the header strip, and the facet counts all read
-    // this one query, so a trashed book disappears from all of them together.
-    final where = <String>['books.deleted_at IS NULL'];
-    final vars = <Variable>[];
-
-    if (shelfId != null) {
-      where.add(
-        'books.id IN (SELECT book_id FROM shelf_books WHERE shelf_id = ?)',
-      );
-      vars.add(Variable.withString(shelfId));
-    }
-    if (status != null && status.isNotEmpty) {
+    final where = <BookPredicate>[
+      // Trash (plan 5 #52) is filtered here, once, for every caller of the
+      // view-model — the shelf, the header strip, and the facet counts all read
+      // this one query, so a trashed book disappears from all of them together.
+      const BookPredicate('books.deleted_at IS NULL'),
+      ?_scope(shelfId, rules),
       // Reading status facet (plan 5 #18) — another predicate on the existing
       // query rather than a second one, so the shelf still costs one stream.
-      where.add('books.status = ?');
-      vars.add(Variable.withString(status));
-    } else {
-      // Wishlist entries (plan 5 #21a) are books you don't own, so they're not
-      // on the shelf. Excluded here rather than by every caller, and only when
-      // no status was asked for — a caller that explicitly wants
-      // `status = 'wishlist'` gets exactly that.
-      where.add("books.status <> 'wishlist'");
-    }
-    if (audioOnly) {
-      // The Audiobooks facet (v1.5.2): anything with an audio part, whether or
-      // not it also has text. Another predicate on the one query.
-      where.add('EXISTS (SELECT 1 FROM book_files af WHERE '
-          'af.book_id = books.id AND af.format IN ($_audioFormatsSql))');
-    }
-    if (genre != null && genre.isNotEmpty) {
-      where.add(
-        'EXISTS (SELECT 1 FROM book_genres bg JOIN genres g '
-        'ON g.id = bg.genre_id WHERE bg.book_id = books.id AND g.name = ?)',
-      );
-      vars.add(Variable.withString(genre));
-    }
-    final q = query.trim();
-    if (q.isNotEmpty) {
-      final lower = q.toLowerCase();
-      if (lower.startsWith('genre:')) {
-        final wanted = lower.substring('genre:'.length).trim();
-        final match = ftsMatchQuery(wanted, column: 'genres');
-        if (match != null) {
-          where.add(
-            'books.id IN (SELECT book_id FROM book_search WHERE book_search MATCH ?)',
-          );
-          vars.add(Variable.withString(match));
-        }
-      } else {
-        final match = ftsMatchQuery(q);
-        if (match != null) {
-          where.add(
-            'books.id IN (SELECT book_id FROM book_search WHERE book_search MATCH ?)',
-          );
-          vars.add(Variable.withString(match));
-        }
-      }
-    }
+      if (status != null && status.isNotEmpty)
+        _where.status([status])
+      else
+        // Wishlist entries (plan 5 #21a) are books you don't own, so they're
+        // not on the shelf. Excluded here rather than by every caller, and only
+        // when no status was asked for — a caller that explicitly wants
+        // `status = 'wishlist'` gets exactly that.
+        const BookPredicate("books.status <> 'wishlist'"),
+      if (audioOnly) _where.hasAudio,
+      if (genre != null && genre.isNotEmpty) _where.genre([genre]),
+      ?_where.search(query),
+    ];
 
-    // The first author's name (by position), for the author sort — exposed as
-    // a select-list alias so ORDER BY can reference it without repeating the
-    // subquery.
-    const authorSortExpr = '(SELECT LOWER(a.name) FROM book_authors ba '
-        'JOIN authors a ON a.id = ba.author_id '
-        'WHERE ba.book_id = books.id ORDER BY ba.position LIMIT 1)';
-
-    // Same trick for the series name (plan 5 #17): aliased in the select list so
-    // ORDER BY can reference it without repeating the subquery.
-    const seriesSortExpr =
-        '(SELECT LOWER(s.name) FROM series s WHERE s.id = books.series_id)';
-
-    final orderBy = switch (sort) {
-      ShelfSort.title => 'LOWER(books.title)',
-      // Series-less books sort last: a shelf sorted by series shouldn't open on
-      // everything that has none.
-      ShelfSort.series => 'sort_series IS NULL, sort_series, '
-          'books.series_index IS NULL, books.series_index, LOWER(books.title)',
-      ShelfSort.author =>
-        'sort_author IS NULL, sort_author, LOWER(books.title)',
-      ShelfSort.year =>
-        'books.published_year IS NULL, books.published_year, '
-            'LOWER(books.title)',
-    };
-
+    // The first author's name and the series' are select-list aliases, so
+    // ORDER BY can reference them without repeating the subqueries.
     final sql =
-        'SELECT books.*, $authorSortExpr AS sort_author, '
-        '$seriesSortExpr AS sort_series, '
+        'SELECT books.*, ${BookPredicates.firstAuthor} AS sort_author, '
+        '${BookPredicates.seriesName} AS sort_series, '
         '(SELECT s.name FROM series s WHERE s.id = books.series_id) '
         'AS series_name, '
         // NULL when there is no audio part; otherwise the summed length (0 if
         // no part knows its duration yet).
         '(SELECT CASE WHEN COUNT(*) = 0 THEN NULL '
         'ELSE COALESCE(SUM(af.duration_ms), 0) END FROM book_files af '
-        'WHERE af.book_id = books.id AND af.format IN ($_audioFormatsSql)) '
+        'WHERE af.book_id = books.id AND af.format IN ($audioFormatsSql)) '
         'AS audio_ms, '
         'EXISTS(SELECT 1 FROM book_files bf WHERE bf.book_id = books.id) '
         'AS has_file '
         'FROM books '
-        '${where.isEmpty ? '' : 'WHERE ${where.join(' AND ')}'} '
-        'ORDER BY $orderBy';
+        'WHERE ${where.map((p) => '(${p.sql})').join(' AND ')} '
+        'ORDER BY ${BookPredicates.orderBy(
+          order,
+          author: 'sort_author',
+          series: 'sort_series',
+        )}';
 
     // genre/text filtering reads book_authors/authors/book_genres/genres too
     // (via EXISTS), so this must stay in readsFrom even though a plain
@@ -491,7 +469,7 @@ class LibraryQueries {
     return db
         .customSelect(
           sql,
-          variables: vars,
+          variables: [for (final p in where) ...p.vars],
           readsFrom: {
             db.books,
             db.bookAuthors,
@@ -503,6 +481,8 @@ class LibraryQueries {
             // The series sort reads `series` via a subquery, so a rename has to
             // invalidate this stream too (plan 5 #17).
             db.series,
+            // Loans and copies, when a smart shelf's rules ask about them.
+            for (final p in where) ...p.tables,
           },
         )
         .watch()

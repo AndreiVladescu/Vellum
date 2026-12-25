@@ -20,6 +20,7 @@ import 'reading_position_service.dart';
 import 'reading_status.dart';
 import 'series_service.dart';
 import 'shelf_service.dart';
+import 'smart_rules.dart';
 import 'trash_service.dart';
 import 'up_next_service.dart';
 import 'wishlist_service.dart';
@@ -237,8 +238,18 @@ class LibraryRepository {
 
   // ---- Shelves ----------------------------------------------------------
   Stream<List<Shelf>> watchShelves() => shelves.watchShelves();
-  Future<String> createShelf(String name, {bool personal = false}) =>
-      shelves.createShelf(name, personal: personal);
+  Future<String> createShelf(
+    String name, {
+    bool personal = false,
+    SmartRules? rules,
+  }) =>
+      shelves.createShelf(name, personal: personal, rules: rules);
+  Future<void> updateSmartShelf(
+    String id, {
+    required String name,
+    required SmartRules rules,
+  }) =>
+      shelves.updateSmartShelf(id, name: name, rules: rules);
   Future<void> setShelfPersonal(String id, bool personal) =>
       shelves.setShelfPersonal(id, personal);
   Future<void> setShelfAccepted(String id, bool? accepted) =>

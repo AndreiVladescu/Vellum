@@ -70,8 +70,11 @@ import 'up_next/up_next_actions.dart';
 import 'up_next/up_next_page.dart';
 import 'wishlist/wishlist_page.dart';
 import 'data/shelf_service.dart';
+import 'data/smart_rules.dart';
 import 'notifications/notifications_button.dart';
 import 'shelf/new_shelf_dialog.dart';
+import 'shelf/smart_shelf_editor.dart';
+import 'l10n/smart_shelf_labels.dart' show smartShelfIcon;
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -284,6 +287,12 @@ class _LibraryPageState extends State<LibraryPage> {
   // The Audiobooks facet (v1.5.2): only books with an audio part. A chip in the
   // shelf row, off for every launch like the other facets.
   bool _audioOnly = false;
+  /// The smart shelf that was taken out of its own order with the sort menu, for
+  /// this session. Opening another shelf forgets it.
+  String? _otherOrderOn;
+
+  /// The shelf the bar shows, for the palette.
+  Shelf? _activeShelf;
   late final Stream<bool> _hasAudio = repository.queries.watchHasAudio();
 
   // What the bar's menus list. Kept here, not made in build, so that typing in
@@ -749,13 +758,35 @@ class _LibraryPageState extends State<LibraryPage> {
   }
 
   /// The shelf a newly added book should join: whichever chip is selected, or
-  /// null on "All". The name comes back too, because a book quietly joining a
-  /// shelf is invisible unless the confirmation says which one.
+  /// null on "All" — and on a smart shelf, which picks its own books. The name
+  /// comes back too, because a book quietly joining a shelf is invisible unless
+  /// the confirmation says which one.
   Future<Shelf?> _openShelf() async {
+    final shelf = await _shelfOnScreen();
+    return shelf == null || shelf.isSmart ? null : shelf;
+  }
+
+  /// The shelf being looked at, of either kind. Null on "All".
+  Future<Shelf?> _shelfOnScreen() async {
     final id = widget.settings.selectedShelfId;
     if (id == null) return null;
     final shelves = await repository.watchShelves().first;
     return shelves.where((s) => s.id == id).firstOrNull;
+  }
+
+  /// What the main screen shows of [shelf], with the filters in use.
+  Stream<LibraryView> _watchView(Shelf? shelf) {
+    final rules = shelf?.smartRules;
+    return repository.queries.watchLibrary(
+      shelfId: shelf?.id,
+      rules: rules,
+      order: _otherOrderOn == shelf?.id ? null : rules?.sort,
+      query: _query,
+      genre: _genreFilter,
+      status: _statusFilter?.name,
+      audioOnly: _audioOnly,
+      sort: widget.settings.shelfSort,
+    );
   }
 
   Future<void> _openAddBook(BuildContext context) async {
@@ -911,7 +942,8 @@ class _LibraryPageState extends State<LibraryPage> {
   /// Everything the shelf can do, localized (plan 5 #38): the palette searches
   /// these by name, so they have to be in the reader's language or the search
   /// box is useless to them.
-  List<LibraryCommand> _commands() {
+  /// [saveFilters] makes a shelf of the filters in use, if there are any.
+  List<LibraryCommand> _commands({VoidCallback? saveFilters}) {
     final l10n = L10n.of(context);
     return [
         LibraryCommand(
@@ -953,6 +985,13 @@ class _LibraryPageState extends State<LibraryPage> {
             ));
           },
         ),
+        if (saveFilters != null)
+          LibraryCommand(
+            id: 'save-filters',
+            label: l10n.smartShelfSaveFilters,
+            icon: smartShelfIcon,
+            run: saveFilters,
+          ),
         LibraryCommand(
           id: 'scan',
           label: l10n.scanBarcode,
@@ -1139,7 +1178,7 @@ class _LibraryPageState extends State<LibraryPage> {
   /// library.
   Future<void> _exportCsv() async {
     Set<String>? selected, shown;
-    final shelf = await _openShelf();
+    final shelf = await _shelfOnScreen();
     if (_selection.isNotEmpty) {
       selected = {..._selection};
     } else if (_tab == 0 &&
@@ -1148,15 +1187,7 @@ class _LibraryPageState extends State<LibraryPage> {
             _genreFilter != null ||
             _statusFilter != null ||
             _audioOnly)) {
-      final view = await repository.queries
-          .watchLibrary(
-            shelfId: shelf?.id,
-            query: _query,
-            genre: _genreFilter,
-            status: _statusFilter?.name,
-            audioOnly: _audioOnly,
-          )
-          .first;
+      final view = await _watchView(shelf).first;
       shown = {for (final e in view.entries) e.book.id};
     }
     if (!mounted) return;
@@ -1207,8 +1238,13 @@ class _LibraryPageState extends State<LibraryPage> {
   /// leave. Decided in next features #4.
   Future<void> _moveSelectionToShelf() async {
     final l10n = L10n.of(context);
-    final fromShelfId = widget.settings.selectedShelfId;
-    final shelves = _shown(await repository.watchShelves().first);
+    final shelves =
+        shelvesByHand(_shown(await repository.watchShelves().first));
+    // A smart shelf can't be left by hand, any more than joined.
+    final fromShelfId = shelves
+        .where((s) => s.id == widget.settings.selectedShelfId)
+        .firstOrNull
+        ?.id;
     if (!mounted) return;
     if (shelves.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(appSnackBar(
@@ -1319,10 +1355,13 @@ class _LibraryPageState extends State<LibraryPage> {
   }
 
   void _openCommandPalette() {
+    final rules = _filtersAsRules(_activeShelf);
     showDialog<void>(
       context: context,
       builder: (_) => CommandPalette(
-        commands: _commands(),
+        commands: _commands(
+          saveFilters: rules == null ? null : () => _newSmartShelf(rules),
+        ),
         books: repository.watchAllBooks(),
         onOpenBook: _openBook,
       ),
@@ -1547,18 +1586,23 @@ class _LibraryPageState extends State<LibraryPage> {
   }) {
     final l10n = L10n.of(context);
     final settings = widget.settings;
+    // The stored choice can point at a shelf deleted since.
+    final active = _activeShelf =
+        shelves.where((s) => s.id == settings.selectedShelfId).firstOrNull;
+    final asRules = _filtersAsRules(active);
     return LibraryBar(
       onMenu: _menuDocked(context) ? null : _showMenu,
       tab: _tab,
       onTab: _goToTab,
       shelves: shelves,
-      // The stored choice can point at a shelf deleted since.
-      activeShelf: shelves
-          .where((s) => s.id == settings.selectedShelfId)
-          .firstOrNull,
-      onShelf: (shelf) => settings.setSelectedShelfId(shelf?.id),
+      activeShelf: active,
+      onShelf: (shelf) {
+        _otherOrderOn = null;
+        settings.setSelectedShelfId(shelf?.id);
+      },
       onShelfOptions: _shelfMenu,
       onNewShelf: _promptNewShelf,
+      onSaveFilters: asRules == null ? null : () => _newSmartShelf(asRules),
       searchController: _searchController,
       searchFocus: _searchFocus,
       searchOpen: _searchOpen || _query.isNotEmpty,
@@ -1578,7 +1622,14 @@ class _LibraryPageState extends State<LibraryPage> {
       audioOnly: _audioOnly,
       onAudioOnly: (v) => setState(() => _audioOnly = v),
       sort: settings.shelfSort,
-      onSort: settings.setShelfSort,
+      onSort: (sort) {
+        setState(() => _otherOrderOn = active?.id);
+        settings.setShelfSort(sort);
+      },
+      ownOrder: active == null || !active.isSmart
+          ? null
+          : _otherOrderOn != active.id,
+      onOwnOrder: () => setState(() => _otherOrderOn = null),
       groupBy: settings.shelfGroupBy,
       onGroupBy: settings.setShelfGroupBy,
       notifications: NotificationsButton(connection: widget.connection),
@@ -1626,8 +1677,8 @@ class _LibraryPageState extends State<LibraryPage> {
             // The stored selection may point at a deleted shelf: fall back to
             // "All" when it no longer exists.
             final storedId = widget.settings.selectedShelfId;
-            final active =
-                shelves.any((s) => s.id == storedId) ? storedId : null;
+            final active = shelves.where((s) => s.id == storedId).firstOrNull;
+            final rules = active?.smartRules;
             return Column(
               children: [
                 if (_genreFilter != null) _activeGenreBar(),
@@ -1664,15 +1715,8 @@ class _LibraryPageState extends State<LibraryPage> {
                 else
                 Expanded(
                   child: StreamBuilder<LibraryView>(
-                    stream: widget.libraryStreamForTesting ??
-                        repository.queries.watchLibrary(
-                          shelfId: active,
-                          query: _query,
-                          genre: _genreFilter,
-                          status: _statusFilter?.name,
-                          audioOnly: _audioOnly,
-                          sort: widget.settings.shelfSort,
-                        ),
+                    stream:
+                        widget.libraryStreamForTesting ?? _watchView(active),
                     builder: (context, snapshot) {
                       // Until the stream's first answer the library is
                       // *unknown*, not empty: showing the empty-library page
@@ -1695,14 +1739,11 @@ class _LibraryPageState extends State<LibraryPage> {
                               onDismiss: () =>
                                   setState(() => _headerDismissed = true),
                             ),
-                          Expanded(
-                            child: _shelfBody(
-                              view,
-                              shelves
-                                  .where((s) => s.id == active)
-                                  .firstOrNull,
-                            ),
-                          ),
+                          if (rules != null &&
+                              rules.canFill &&
+                              !rules.understood)
+                            const _PartlyFilledNote(),
+                          Expanded(child: _shelfBody(view, active)),
                         ],
                       );
                     },
@@ -1780,6 +1821,9 @@ class _LibraryPageState extends State<LibraryPage> {
             ],
           ),
         );
+      }
+      if (shelf?.smartRules case final rules?) {
+        return _emptySmartShelf(shelf!, rules);
       }
       // Scrollable: at large text scales the extra sample-books button pushes
       // this past a small screen (test/widgets/large_text_test.dart).
@@ -1902,6 +1946,49 @@ class _LibraryPageState extends State<LibraryPage> {
     );
   }
 
+  /// A smart shelf with nothing on it: either nothing matches yet, or its
+  /// rules come from a newer Vellum and nothing can be said to match.
+  Widget _emptySmartShelf(Shelf shelf, SmartRules rules) {
+    final theme = Theme.of(context);
+    final l10n = L10n.of(context);
+    return Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              rules.canFill ? smartShelfIcon : Icons.update,
+              size: 56,
+              color: theme.colorScheme.primary.withValues(alpha: 0.7),
+            ),
+            const SizedBox(height: 16),
+            Text(
+              rules.canFill
+                  ? l10n.smartShelfEmptyTitle
+                  : l10n.smartShelfTooNewTitle,
+              textAlign: TextAlign.center,
+              style: theme.textTheme.titleMedium,
+            ),
+            const SizedBox(height: 6),
+            Text(
+              rules.canFill
+                  ? l10n.smartShelfEmptyBody
+                  : l10n.smartShelfTooNewBody,
+              textAlign: TextAlign.center,
+              style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
+            ),
+            const SizedBox(height: 16),
+            OutlinedButton(
+              onPressed: () => editSmartShelf(context, repository, shelf),
+              child: Text(l10n.smartShelfEditRules),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   /// Explains why the shelf is empty given the active filters and/or
   /// search text, so the message matches whichever controls are in effect.
   String _noMatchMessage(L10n l10n) {
@@ -1938,8 +2025,45 @@ class _LibraryPageState extends State<LibraryPage> {
       context,
       hasServer: widget.connection.isConnected,
     );
-    if (made == null) return;
+    if (made == null || !mounted) return;
+    if (made.byRules) {
+      return _newSmartShelf(const SmartRules(), name: made.name);
+    }
     final id = await repository.createShelf(made.name, personal: made.personal);
+    await widget.settings.setSelectedShelfId(id);
+  }
+
+  /// The filters in use, as the rules of a smart shelf. Null when there are
+  /// none, or when they are on top of a shelf whose rules can't take more.
+  SmartRules? _filtersAsRules(Shelf? shelf) {
+    final filtered = _statusFilter != null ||
+        _genreFilter != null ||
+        _audioOnly ||
+        _query.trim().isNotEmpty;
+    // What is inside books is another search, with no rule for it.
+    if (!filtered || _searchInsideBooks) return null;
+    final within = shelf?.smartRules;
+    return SmartRules.fromFilters(
+      status: _statusFilter,
+      genre: _genreFilter,
+      audioOnly: _audioOnly,
+      query: _query,
+      shelfId: within == null ? shelf?.id : null,
+      within: within,
+      sort: within != null && _otherOrderOn != shelf?.id
+          ? within.sort
+          : SmartSort.values.byName(widget.settings.shelfSort.name),
+    );
+  }
+
+  /// Opens the rules of a new smart shelf, and then the shelf. The filters it
+  /// was made from are cleared: the shelf has them now.
+  Future<void> _newSmartShelf(SmartRules rules, {String name = ''}) async {
+    final id =
+        await createSmartShelf(context, repository, name: name, rules: rules);
+    if (id == null || !mounted) return;
+    _otherOrderOn = null;
+    _clearSearchAndFilters();
     await widget.settings.setSelectedShelfId(id);
   }
 
@@ -1956,10 +2080,17 @@ class _LibraryPageState extends State<LibraryPage> {
               title: Text(L10n.of(context).renameShelf),
               onTap: () => Navigator.pop(context, 'rename'),
             ),
+            if (shelf.isSmart)
+              ListTile(
+                leading: const Icon(smartShelfIcon),
+                title: Text(L10n.of(context).smartShelfEditRules),
+                onTap: () => Navigator.pop(context, 'rules'),
+              ),
             // Only on a shared library, and only for a shelf that is yours:
             // there is nothing to withhold from nobody, and someone else's
-            // shelf is not yours to reclassify.
+            // shelf is not yours to reclassify. A smart shelf is never shared.
             if (widget.connection.isConnected &&
+                !shelf.isSmart &&
                 !shelfMadeByAnother(shelf, widget.connection.userId))
               ListTile(
                 leading: Icon(shelf.isPersonal
@@ -1988,6 +2119,8 @@ class _LibraryPageState extends State<LibraryPage> {
       if (name != null && name.isNotEmpty) {
         await repository.renameShelf(shelf.id, name);
       }
+    } else if (action == 'rules') {
+      if (mounted) await editSmartShelf(context, repository, shelf);
     } else if (action == 'visibility') {
       await repository.setShelfPersonal(shelf.id, !shelf.isPersonal);
     } else if (action == 'delete') {
@@ -2024,4 +2157,22 @@ class _LibraryPageState extends State<LibraryPage> {
       ),
     );
   }
+}
+
+/// Above a smart shelf that can only partly be filled, because some of its
+/// rules come from a newer Vellum.
+class _PartlyFilledNote extends StatelessWidget {
+  const _PartlyFilledNote();
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+        child: Row(
+          children: [
+            const Icon(Icons.update, size: 18),
+            const SizedBox(width: 8),
+            Expanded(child: Text(L10n.of(context).smartShelfPartly)),
+          ],
+        ),
+      );
 }

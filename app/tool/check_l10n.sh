@@ -76,6 +76,7 @@ MIGRATED=(
   lib/data/copy_photo_service.dart
   lib/data/cover_service.dart
   lib/data/cover_thumbnails.dart
+  lib/data/book_predicates.dart
   lib/data/database.dart
   lib/data/database.g.dart
   lib/data/external_open.dart
@@ -97,6 +98,7 @@ MIGRATED=(
   lib/data/seed_profiling.dart
   lib/data/series_service.dart
   lib/data/shelf_service.dart
+  lib/data/smart_rules.dart
   lib/data/sync_clock.dart
   lib/data/sort_key.dart
   lib/data/trash_service.dart
@@ -274,6 +276,8 @@ MIGRATED=(
   lib/shelf/shelf_filter.dart
   lib/shelf/shelf_target_sheet.dart
   lib/shelf/shelf_view.dart
+  lib/shelf/smart_rule_sheet.dart
+  lib/shelf/smart_shelf_editor.dart
   lib/shelf/spine_style.dart
   lib/stats/book_reading_stats.dart
   lib/stats/day_detail_sheet.dart

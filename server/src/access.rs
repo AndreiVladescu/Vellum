@@ -149,17 +149,31 @@ pub async fn loan_access(state: &AppState, user: &AuthUser, loan_id: &str) -> Ap
 /// all-scoped share (the whole library) grants `Viewer` — unlike books and
 /// groups, there is no shelf-scoped share type, so this reduces to just
 /// ownership vs. an all-scope grant.
+///
+/// A personal shelf is kept from shares here too, and a smart one (migration
+/// 0049) is its owner's alone. The live-sync hints ask this, so nobody is told
+/// that a shelf they cannot see has changed.
 pub async fn shelf_access(state: &AppState, user: &AuthUser, shelf_id: &str) -> AppResult<Access> {
-    let owner: Option<String> = sqlx::query_scalar("SELECT owner_id FROM shelf WHERE id = ?")
-        .bind(shelf_id)
-        .fetch_optional(&state.db)
-        .await?;
-    let Some(owner_id) = owner else {
+    let shelf: Option<(String, bool, bool)> =
+        sqlx::query_as("SELECT owner_id, personal, rules IS NOT NULL FROM shelf WHERE id = ?")
+            .bind(shelf_id)
+            .fetch_optional(&state.db)
+            .await?;
+    let Some((owner_id, personal, smart)) = shelf else {
         return Ok(Access::None);
     };
 
-    if user.is_master || owner_id == user.id {
+    if owner_id == user.id {
         return Ok(Access::Editor);
+    }
+    if smart {
+        return Ok(Access::None);
+    }
+    if user.is_master {
+        return Ok(Access::Editor);
+    }
+    if personal {
+        return Ok(Access::None);
     }
 
     let shared: bool = sqlx::query_scalar(

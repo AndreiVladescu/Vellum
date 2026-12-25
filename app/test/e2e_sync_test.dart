@@ -10,6 +10,8 @@ import 'package:http/http.dart' as http;
 import 'package:image/image.dart' as img;
 import 'package:vellum/data/database.dart';
 import 'package:vellum/data/library_repository.dart';
+import 'package:vellum/data/shelf_service.dart';
+import 'package:vellum/data/smart_rules.dart';
 import 'package:vellum/data/sync_clock.dart';
 import 'package:vellum/server/server_client.dart';
 import 'package:vellum/server/sync_service.dart';
@@ -302,6 +304,56 @@ void main() {
     final onShelfA = await repoA.watchBooksOnShelf(shelfId).first;
     expect([for (final book in onShelfA) book.id], [aId, b, c],
         reason: "A's pull adopts B's reordered shelf");
+  }, skip: skip);
+
+  test('a smart shelf fills itself on the other device', () async {
+    final dirA = Directory.systemTemp.createTempSync('vellum_e2e_smart_a');
+    final dirB = Directory.systemTemp.createTempSync('vellum_e2e_smart_b');
+    addTearDown(() {
+      dirA.deleteSync(recursive: true);
+      dirB.deleteSync(recursive: true);
+    });
+    final repoA = await LibraryRepository.forTesting(
+        VellumDatabase(NativeDatabase.memory()), dirA);
+    final repoB = await LibraryRepository.forTesting(
+        VellumDatabase(NativeDatabase.memory()), dirB);
+
+    await repoA.createCustomBook(title: 'Smart one');
+    await repoA.createCustomBook(title: 'Another');
+    const rules = SmartRules(rules: [
+      SmartRule.text(RuleKind.title, 'smart'),
+    ]);
+    final id = await repoA.createShelf('Smart', rules: rules);
+    expect((await SyncService(repoA).sync(client)).issues, isEmpty);
+
+    expect((await SyncService(repoB).sync(client)).issues, isEmpty);
+    Future<Shelf> on(LibraryRepository repo) =>
+        (repo.db.select(repo.db.shelves)..where((s) => s.id.equals(id)))
+            .getSingle();
+    final there = await on(repoB);
+    expect(there.rules, rules.encode());
+    expect(there.isPersonal, isTrue);
+    final view =
+        await repoB.queries.watchLibrary(rules: there.smartRules).first;
+    expect([for (final e in view.entries) e.book.title], ['Smart one']);
+
+    // An app that has never heard of rules renames the shelf and shares it with
+    // a book on it. The rules survive, and the shelf stays its owner's.
+    await Future<void>.delayed(const Duration(seconds: 2));
+    final res = await http.put(
+      Uri.parse('$url/api/shelves/$id'),
+      headers: {
+        'authorization': 'Bearer $token',
+        'content-type': 'application/json',
+      },
+      body: '{"name":"Renamed","book_ids":["${view.entries.single.book.id}"]}',
+    );
+    expect(res.statusCode, 200);
+    await SyncService(repoB).sync(client);
+    expect((await on(repoB)).name, 'Renamed');
+    expect((await on(repoB)).rules, rules.encode());
+    expect((await on(repoB)).isPersonal, isTrue);
+    expect(await repoB.watchBooksOnShelf(id).first, isEmpty);
   }, skip: skip);
 
   // Plan 5 #4, second of three: physical copies sync too now, over the real

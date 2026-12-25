@@ -456,6 +456,10 @@ class Shelves extends Table {
   /// one" would be the same value, and turning the default back on would undo
   /// every individual no.
   BoolColumn get accepted => boolean().nullable()();
+  /// What fills a smart shelf, as JSON (`SmartRules`), or null for a shelf
+  /// filled by hand. Synced (server migration 0049). A smart shelf has no
+  /// [ShelfBooks] rows and is always [isPersonal].
+  TextColumn get rules => text().nullable()();
   // Sync bookkeeping, same convention as Books.needsPush: set on every write
   // (rename, reorder, or a membership change via ShelfBooks), cleared once a
   // push succeeds. Membership itself dirties the parent shelf; ShelfBooks
@@ -901,7 +905,7 @@ class VellumDatabase extends _$VellumDatabase {
       : super(executor ?? _openConnection());
 
   @override
-  int get schemaVersion => 45;
+  int get schemaVersion => 46;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -1478,6 +1482,13 @@ class VellumDatabase extends _$VellumDatabase {
             // which is how every decoration was drawn before this.
             if (!(await columnsOf('room_props')).contains('color')) {
               await m.addColumn(roomProps, roomProps.color);
+            }
+          }
+          if (from < 46) {
+            // Smart shelves (server migration 0049): null says "filled by
+            // hand", which is true of every shelf there is.
+            if (!(await columnsOf('shelves')).contains('rules')) {
+              await m.addColumn(shelves, shelves.rules);
             }
           }
         },

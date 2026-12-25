@@ -311,3 +311,70 @@ async fn a_deletion_reaches_subscribers() {
     assert!(seen.contains("delete"), "no delete event in: {seen:?}");
     assert!(seen.contains("goner"));
 }
+
+#[tokio::test]
+async fn nobody_hears_about_a_shelf_kept_from_them() {
+    // The library is shared, so an ordinary shelf is announced. A personal one
+    // is not, and neither is a smart one, not even to the master.
+    let app = app().await;
+    let master = register(&app, "owner@lib.test").await;
+    let friend = add_member(&app, &master, "member@lib.test").await;
+    let (status, _) = call(
+        &app,
+        "POST",
+        "/api/shares",
+        Some(&master),
+        Some(serde_json::json!({
+            "scope": "all",
+            "grantee_email": "member@lib.test",
+            "permission": "viewer",
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+
+    let put = |token: &str, id: &str, extra: serde_json::Value| {
+        let (app, token) = (app.clone(), token.to_string());
+        let uri = format!("/api/shelves/{id}");
+        let mut body = extra;
+        body["name"] = serde_json::json!("A shelf");
+        async move {
+            let (status, _) = call(&app, "PUT", &uri, Some(&token), Some(body)).await;
+            assert_eq!(status, StatusCode::OK);
+        }
+    };
+
+    let window = std::time::Duration::from_millis(600);
+    let seen = listen(&app, &friend, window, async {
+        put(
+            &master,
+            "personal-one",
+            serde_json::json!({ "personal": true }),
+        )
+        .await;
+        put(
+            &master,
+            "smart-one",
+            serde_json::json!({ "rules": "{\"v\":1}" }),
+        )
+        .await;
+        put(&master, "shared-one", serde_json::json!({})).await;
+    })
+    .await;
+    assert!(seen.contains("shared-one"), "{seen:?}");
+    assert!(!seen.contains("personal-one"), "{seen:?}");
+    assert!(!seen.contains("smart-one"), "{seen:?}");
+
+    let seen = listen(&app, &master, window, async {
+        put(
+            &friend,
+            "friends-smart-one",
+            serde_json::json!({ "rules": "{\"v\":1}" }),
+        )
+        .await;
+        put(&friend, "friends-own", serde_json::json!({})).await;
+    })
+    .await;
+    assert!(seen.contains("friends-own"), "{seen:?}");
+    assert!(!seen.contains("friends-smart-one"), "{seen:?}");
+}

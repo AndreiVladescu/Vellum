@@ -2,7 +2,25 @@ import 'package:drift/drift.dart';
 import 'package:uuid/uuid.dart';
 
 import 'database.dart';
+import 'smart_rules.dart';
 import 'sync_clock.dart';
+
+extension SmartShelf on Shelf {
+  /// Whether the shelf fills itself, and so has no books to add or take off.
+  bool get isSmart => rules != null;
+
+  /// What fills it, or null for a shelf filled by hand.
+  SmartRules? get smartRules {
+    final json = rules;
+    return json == null ? null : SmartRules.parse(json);
+  }
+}
+
+/// The ones of [shelves] a book can be put on.
+List<Shelf> shelvesByHand(Iterable<Shelf> shelves) => [
+      for (final s in shelves)
+        if (!s.isSmart) s,
+    ];
 
 /// Custom shelves — manual panes, distinct from genres and from the
 /// physical-layout "shelves". They order books explicitly and never delete
@@ -59,22 +77,58 @@ class ShelfService {
   /// Creates a shelf. [personal] keeps it to its owner: it still syncs (it is
   /// yours on every device you use) but the server withholds it from shares,
   /// so it never appears in anyone else's chip row.
-  Future<String> createShelf(String name, {bool personal = false}) async {
+  ///
+  /// With [rules] the shelf fills itself, and is always personal: "unread" and
+  /// "five stars" are one reader's, so on anybody else's screen it would be a
+  /// different shelf under the same name.
+  Future<String> createShelf(
+    String name, {
+    bool personal = false,
+    SmartRules? rules,
+  }) async {
     final id = _uuid.v4();
     final existing = await db.select(db.shelves).get();
     await db.into(db.shelves).insert(ShelvesCompanion.insert(
           id: id,
           name: name.trim(),
           sortOrder: Value(existing.length),
-          isPersonal: Value(personal),
+          isPersonal: Value(personal || rules != null),
+          rules: Value(rules?.encode()),
         ));
     return id;
+  }
+
+  /// Changes a smart shelf's rules, and its name with them.
+  Future<void> updateSmartShelf(
+    String id, {
+    required String name,
+    required SmartRules rules,
+  }) async {
+    final changed = await (db.update(db.shelves)
+          ..where((s) => s.id.equals(id) & s.rules.isNotNull()))
+        .write(ShelvesCompanion(
+      name: Value(name.trim()),
+      rules: Value(rules.encode()),
+    ));
+    if (changed > 0) await _touch(id);
+  }
+
+  /// A smart shelf's books are whatever its rules find. The app never offers to
+  /// change them by hand; this catches a caller that forgot.
+  Future<void> _requireByHand(String shelfId) async {
+    final shelf = await (db.select(db.shelves)
+          ..where((s) => s.id.equals(shelfId)))
+        .getSingleOrNull();
+    if (shelf?.isSmart ?? false) {
+      throw StateError('Shelf $shelfId fills itself');
+    }
   }
 
   /// Moves a shelf between personal and shared. Dirties it, so the server
   /// hears about it on the next push — until then the shelf is still visible
   /// to whoever it was already visible to.
   Future<void> setShelfPersonal(String id, bool personal) async {
+    if (!personal) await _requireByHand(id);
     await (db.update(db.shelves)..where((s) => s.id.equals(id)))
         .write(ShelvesCompanion(isPersonal: Value(personal)));
     await _touch(id);
@@ -121,6 +175,7 @@ class ShelfService {
 
   /// Appends [bookId] to [shelfId] (no-op if already present).
   Future<void> addToShelf(String bookId, String shelfId) async {
+    await _requireByHand(shelfId);
     final existing = await (db.select(db.shelfBooks)
           ..where((sb) => sb.shelfId.equals(shelfId)))
         .get();
@@ -134,6 +189,7 @@ class ShelfService {
   }
 
   Future<void> removeFromShelf(String bookId, String shelfId) async {
+    await _requireByHand(shelfId);
     await db.transaction(() async {
       await (db.delete(db.shelfBooks)
             ..where((sb) => sb.shelfId.equals(shelfId) & sb.bookId.equals(bookId)))

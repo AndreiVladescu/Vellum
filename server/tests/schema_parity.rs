@@ -121,6 +121,10 @@ async fn synced_tables_have_the_expected_columns() {
                 // statement about one device's willingness to show someone
                 // else's shelf, so it does not appear here.
                 "personal",
+                // Smart shelves (migration 0049): the rules a shelf fills
+                // itself from, or null for one filled by hand. The app's
+                // `shelves.rules`.
+                "rules",
             ],
         ),
         ("shelf_book", &["shelf_id", "book_id", "position"]),

@@ -34,3 +34,8 @@ EdgeInsets pageInsets(BuildContext context, EdgeInsets base) =>
 /// twice and leave a gap above the keyboard.
 double sheetBottomInset(BuildContext context) =>
     MediaQuery.viewInsetsOf(context).bottom + MediaQuery.paddingOf(context).bottom;
+
+/// Whether the on-screen keyboard is up. Ask from above the page's [Scaffold]:
+/// inside its body the keyboard is already taken off, and this is always false.
+bool keyboardIsUp(BuildContext context) =>
+    MediaQuery.viewInsetsOf(context).bottom > 0;

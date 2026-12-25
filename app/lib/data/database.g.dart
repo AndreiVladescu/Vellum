@@ -6204,6 +6204,15 @@ class $ShelvesTable extends Shelves with TableInfo<$ShelvesTable, Shelf> {
       'CHECK ("accepted" IN (0, 1))',
     ),
   );
+  static const VerificationMeta _rulesMeta = const VerificationMeta('rules');
+  @override
+  late final GeneratedColumn<String> rules = GeneratedColumn<String>(
+    'rules',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _needsPushMeta = const VerificationMeta(
     'needsPush',
   );
@@ -6228,6 +6237,7 @@ class $ShelvesTable extends Shelves with TableInfo<$ShelvesTable, Shelf> {
     isPersonal,
     ownerId,
     accepted,
+    rules,
     needsPush,
   ];
   @override
@@ -6285,6 +6295,12 @@ class $ShelvesTable extends Shelves with TableInfo<$ShelvesTable, Shelf> {
         accepted.isAcceptableOrUnknown(data['accepted']!, _acceptedMeta),
       );
     }
+    if (data.containsKey('rules')) {
+      context.handle(
+        _rulesMeta,
+        rules.isAcceptableOrUnknown(data['rules']!, _rulesMeta),
+      );
+    }
     if (data.containsKey('needs_push')) {
       context.handle(
         _needsPushMeta,
@@ -6328,6 +6344,10 @@ class $ShelvesTable extends Shelves with TableInfo<$ShelvesTable, Shelf> {
         DriftSqlType.bool,
         data['${effectivePrefix}accepted'],
       ),
+      rules: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}rules'],
+      ),
       needsPush: attachedDatabase.typeMapping.read(
         DriftSqlType.bool,
         data['${effectivePrefix}needs_push'],
@@ -6369,6 +6389,11 @@ class Shelf extends DataClass implements Insertable<Shelf> {
   /// one" would be the same value, and turning the default back on would undo
   /// every individual no.
   final bool? accepted;
+
+  /// What fills a smart shelf, as JSON (`SmartRules`), or null for a shelf
+  /// filled by hand. Synced (server migration 0049). A smart shelf has no
+  /// [ShelfBooks] rows and is always [isPersonal].
+  final String? rules;
   final bool needsPush;
   const Shelf({
     required this.id,
@@ -6378,6 +6403,7 @@ class Shelf extends DataClass implements Insertable<Shelf> {
     required this.isPersonal,
     this.ownerId,
     this.accepted,
+    this.rules,
     required this.needsPush,
   });
   @override
@@ -6393,6 +6419,9 @@ class Shelf extends DataClass implements Insertable<Shelf> {
     }
     if (!nullToAbsent || accepted != null) {
       map['accepted'] = Variable<bool>(accepted);
+    }
+    if (!nullToAbsent || rules != null) {
+      map['rules'] = Variable<String>(rules);
     }
     map['needs_push'] = Variable<bool>(needsPush);
     return map;
@@ -6411,6 +6440,9 @@ class Shelf extends DataClass implements Insertable<Shelf> {
       accepted: accepted == null && nullToAbsent
           ? const Value.absent()
           : Value(accepted),
+      rules: rules == null && nullToAbsent
+          ? const Value.absent()
+          : Value(rules),
       needsPush: Value(needsPush),
     );
   }
@@ -6428,6 +6460,7 @@ class Shelf extends DataClass implements Insertable<Shelf> {
       isPersonal: serializer.fromJson<bool>(json['isPersonal']),
       ownerId: serializer.fromJson<String?>(json['ownerId']),
       accepted: serializer.fromJson<bool?>(json['accepted']),
+      rules: serializer.fromJson<String?>(json['rules']),
       needsPush: serializer.fromJson<bool>(json['needsPush']),
     );
   }
@@ -6442,6 +6475,7 @@ class Shelf extends DataClass implements Insertable<Shelf> {
       'isPersonal': serializer.toJson<bool>(isPersonal),
       'ownerId': serializer.toJson<String?>(ownerId),
       'accepted': serializer.toJson<bool?>(accepted),
+      'rules': serializer.toJson<String?>(rules),
       'needsPush': serializer.toJson<bool>(needsPush),
     };
   }
@@ -6454,6 +6488,7 @@ class Shelf extends DataClass implements Insertable<Shelf> {
     bool? isPersonal,
     Value<String?> ownerId = const Value.absent(),
     Value<bool?> accepted = const Value.absent(),
+    Value<String?> rules = const Value.absent(),
     bool? needsPush,
   }) => Shelf(
     id: id ?? this.id,
@@ -6463,6 +6498,7 @@ class Shelf extends DataClass implements Insertable<Shelf> {
     isPersonal: isPersonal ?? this.isPersonal,
     ownerId: ownerId.present ? ownerId.value : this.ownerId,
     accepted: accepted.present ? accepted.value : this.accepted,
+    rules: rules.present ? rules.value : this.rules,
     needsPush: needsPush ?? this.needsPush,
   );
   Shelf copyWithCompanion(ShelvesCompanion data) {
@@ -6476,6 +6512,7 @@ class Shelf extends DataClass implements Insertable<Shelf> {
           : this.isPersonal,
       ownerId: data.ownerId.present ? data.ownerId.value : this.ownerId,
       accepted: data.accepted.present ? data.accepted.value : this.accepted,
+      rules: data.rules.present ? data.rules.value : this.rules,
       needsPush: data.needsPush.present ? data.needsPush.value : this.needsPush,
     );
   }
@@ -6490,6 +6527,7 @@ class Shelf extends DataClass implements Insertable<Shelf> {
           ..write('isPersonal: $isPersonal, ')
           ..write('ownerId: $ownerId, ')
           ..write('accepted: $accepted, ')
+          ..write('rules: $rules, ')
           ..write('needsPush: $needsPush')
           ..write(')'))
         .toString();
@@ -6504,6 +6542,7 @@ class Shelf extends DataClass implements Insertable<Shelf> {
     isPersonal,
     ownerId,
     accepted,
+    rules,
     needsPush,
   );
   @override
@@ -6517,6 +6556,7 @@ class Shelf extends DataClass implements Insertable<Shelf> {
           other.isPersonal == this.isPersonal &&
           other.ownerId == this.ownerId &&
           other.accepted == this.accepted &&
+          other.rules == this.rules &&
           other.needsPush == this.needsPush);
 }
 
@@ -6528,6 +6568,7 @@ class ShelvesCompanion extends UpdateCompanion<Shelf> {
   final Value<bool> isPersonal;
   final Value<String?> ownerId;
   final Value<bool?> accepted;
+  final Value<String?> rules;
   final Value<bool> needsPush;
   final Value<int> rowid;
   const ShelvesCompanion({
@@ -6538,6 +6579,7 @@ class ShelvesCompanion extends UpdateCompanion<Shelf> {
     this.isPersonal = const Value.absent(),
     this.ownerId = const Value.absent(),
     this.accepted = const Value.absent(),
+    this.rules = const Value.absent(),
     this.needsPush = const Value.absent(),
     this.rowid = const Value.absent(),
   });
@@ -6549,6 +6591,7 @@ class ShelvesCompanion extends UpdateCompanion<Shelf> {
     this.isPersonal = const Value.absent(),
     this.ownerId = const Value.absent(),
     this.accepted = const Value.absent(),
+    this.rules = const Value.absent(),
     this.needsPush = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
@@ -6561,6 +6604,7 @@ class ShelvesCompanion extends UpdateCompanion<Shelf> {
     Expression<bool>? isPersonal,
     Expression<String>? ownerId,
     Expression<bool>? accepted,
+    Expression<String>? rules,
     Expression<bool>? needsPush,
     Expression<int>? rowid,
   }) {
@@ -6572,6 +6616,7 @@ class ShelvesCompanion extends UpdateCompanion<Shelf> {
       if (isPersonal != null) 'is_personal': isPersonal,
       if (ownerId != null) 'owner_id': ownerId,
       if (accepted != null) 'accepted': accepted,
+      if (rules != null) 'rules': rules,
       if (needsPush != null) 'needs_push': needsPush,
       if (rowid != null) 'rowid': rowid,
     });
@@ -6585,6 +6630,7 @@ class ShelvesCompanion extends UpdateCompanion<Shelf> {
     Value<bool>? isPersonal,
     Value<String?>? ownerId,
     Value<bool?>? accepted,
+    Value<String?>? rules,
     Value<bool>? needsPush,
     Value<int>? rowid,
   }) {
@@ -6596,6 +6642,7 @@ class ShelvesCompanion extends UpdateCompanion<Shelf> {
       isPersonal: isPersonal ?? this.isPersonal,
       ownerId: ownerId ?? this.ownerId,
       accepted: accepted ?? this.accepted,
+      rules: rules ?? this.rules,
       needsPush: needsPush ?? this.needsPush,
       rowid: rowid ?? this.rowid,
     );
@@ -6625,6 +6672,9 @@ class ShelvesCompanion extends UpdateCompanion<Shelf> {
     if (accepted.present) {
       map['accepted'] = Variable<bool>(accepted.value);
     }
+    if (rules.present) {
+      map['rules'] = Variable<String>(rules.value);
+    }
     if (needsPush.present) {
       map['needs_push'] = Variable<bool>(needsPush.value);
     }
@@ -6644,6 +6694,7 @@ class ShelvesCompanion extends UpdateCompanion<Shelf> {
           ..write('isPersonal: $isPersonal, ')
           ..write('ownerId: $ownerId, ')
           ..write('accepted: $accepted, ')
+          ..write('rules: $rules, ')
           ..write('needsPush: $needsPush, ')
           ..write('rowid: $rowid')
           ..write(')'))
@@ -19288,6 +19339,7 @@ typedef $$ShelvesTableCreateCompanionBuilder = ShelvesCompanion Function({
   Value<bool> isPersonal,
   Value<String?> ownerId,
   Value<bool?> accepted,
+  Value<String?> rules,
   Value<bool> needsPush,
   Value<int> rowid,
 });
@@ -19299,6 +19351,7 @@ typedef $$ShelvesTableUpdateCompanionBuilder = ShelvesCompanion Function({
   Value<bool> isPersonal,
   Value<String?> ownerId,
   Value<bool?> accepted,
+  Value<String?> rules,
   Value<bool> needsPush,
   Value<int> rowid,
 });
@@ -19367,6 +19420,11 @@ class $$ShelvesTableFilterComposer
 
   ColumnFilters<bool> get accepted => $composableBuilder(
     column: $table.accepted,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get rules => $composableBuilder(
+    column: $table.rules,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -19445,6 +19503,11 @@ class $$ShelvesTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get rules => $composableBuilder(
+    column: $table.rules,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<bool> get needsPush => $composableBuilder(
     column: $table.needsPush,
     builder: (column) => ColumnOrderings(column),
@@ -19482,6 +19545,9 @@ class $$ShelvesTableAnnotationComposer
 
   GeneratedColumn<bool> get accepted =>
       $composableBuilder(column: $table.accepted, builder: (column) => column);
+
+  GeneratedColumn<String> get rules =>
+      $composableBuilder(column: $table.rules, builder: (column) => column);
 
   GeneratedColumn<bool> get needsPush =>
       $composableBuilder(column: $table.needsPush, builder: (column) => column);
@@ -19547,6 +19613,7 @@ class $$ShelvesTableTableManager
                 Value<bool> isPersonal = const Value.absent(),
                 Value<String?> ownerId = const Value.absent(),
                 Value<bool?> accepted = const Value.absent(),
+                Value<String?> rules = const Value.absent(),
                 Value<bool> needsPush = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => ShelvesCompanion(
@@ -19557,6 +19624,7 @@ class $$ShelvesTableTableManager
                 isPersonal: isPersonal,
                 ownerId: ownerId,
                 accepted: accepted,
+                rules: rules,
                 needsPush: needsPush,
                 rowid: rowid,
               ),
@@ -19569,6 +19637,7 @@ class $$ShelvesTableTableManager
                 Value<bool> isPersonal = const Value.absent(),
                 Value<String?> ownerId = const Value.absent(),
                 Value<bool?> accepted = const Value.absent(),
+                Value<String?> rules = const Value.absent(),
                 Value<bool> needsPush = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => ShelvesCompanion.insert(
@@ -19579,6 +19648,7 @@ class $$ShelvesTableTableManager
                 isPersonal: isPersonal,
                 ownerId: ownerId,
                 accepted: accepted,
+                rules: rules,
                 needsPush: needsPush,
                 rowid: rowid,
               ),

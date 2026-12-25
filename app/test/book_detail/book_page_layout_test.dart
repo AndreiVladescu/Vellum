@@ -19,6 +19,7 @@ import 'package:vellum/book_detail/reader_notes_section.dart';
 import 'package:vellum/book_detail/reading_stats_section.dart';
 import 'package:vellum/data/database.dart';
 import 'package:vellum/data/library_repository.dart';
+import 'package:vellum/data/smart_rules.dart';
 import 'package:vellum/l10n/delegates.dart';
 import 'package:vellum/l10n/gen/app_localizations.dart';
 import 'package:vellum/reader/annotations/annotation_locator.dart';
@@ -137,6 +138,10 @@ void main() {
         await repo.addPhysicalCopy('b', location: 'Living room');
         await repo.addGenre('b', 'Fantasy');
         await repo.setAuthors('b', ['Susanna Clarke', 'A. N. Other']);
+      }
+      if (shelves > 0) {
+        await repo.createShelf('Fills itself',
+            rules: const SmartRules(limit: 5));
       }
       for (var i = 1; i <= shelves; i++) {
         await repo.createShelf('Shelf $i');
@@ -541,6 +546,8 @@ void main() {
       expect(tester.takeException(), isNull);
       expect(find.text('New shelf…').hitTestable(), findsOneWidget);
 
+      // The first in the list, if it were there: it picks its own books.
+      expect(find.text('Fills itself'), findsNothing);
       final last = find.text('Shelf 12');
       await tester.scrollUntilVisible(last, 100,
           scrollable: find.descendant(

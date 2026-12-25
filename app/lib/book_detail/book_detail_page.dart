@@ -345,10 +345,10 @@ class _BookDetailBodyState extends State<_BookDetailBody> {
         stream: repository.watchShelves(),
         builder: (context, shelvesSnap) {
           // Same rule as the library's chip row: a shelf you declined is not
-          // one you can add a book to.
+          // one you can add a book to. Nor is one that fills itself.
           final settings = widget.settings;
           final shelves = [
-            for (final s in shelvesSnap.data ?? const <Shelf>[])
+            for (final s in shelvesByHand(shelvesSnap.data ?? const []))
               if (shelfIsShown(
                 s,
                 myUserId: widget.connection?.userId ?? '',

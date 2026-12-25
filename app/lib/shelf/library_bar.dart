@@ -2,8 +2,10 @@ import 'package:material_ui/material_ui.dart';
 
 import '../data/database.dart';
 import '../data/reading_status.dart';
+import '../data/shelf_service.dart';
 import '../l10n/gen/app_localizations.dart';
 import '../l10n/labels.dart';
+import '../l10n/smart_shelf_labels.dart';
 import '../settings/shelf_group_by.dart';
 import '../settings/shelf_sort.dart';
 import '../widgets/page_bar.dart';
@@ -24,6 +26,7 @@ class LibraryBar extends StatelessWidget {
     required this.onShelf,
     required this.onShelfOptions,
     required this.onNewShelf,
+    this.onSaveFilters,
     required this.searchController,
     required this.searchFocus,
     required this.searchOpen,
@@ -42,6 +45,8 @@ class LibraryBar extends StatelessWidget {
     required this.onAudioOnly,
     required this.sort,
     required this.onSort,
+    this.ownOrder,
+    this.onOwnOrder,
     required this.groupBy,
     required this.onGroupBy,
     required this.notifications,
@@ -67,6 +72,9 @@ class LibraryBar extends StatelessWidget {
   /// Rename, share or delete a shelf.
   final ValueChanged<Shelf> onShelfOptions;
   final VoidCallback onNewShelf;
+
+  /// Makes a smart shelf of the filters in use. Null while there are none.
+  final VoidCallback? onSaveFilters;
 
   final TextEditingController searchController;
   final FocusNode searchFocus;
@@ -94,6 +102,11 @@ class LibraryBar extends StatelessWidget {
 
   final ShelfSort sort;
   final ValueChanged<ShelfSort> onSort;
+
+  /// Whether the books stand in the smart shelf's own order rather than in
+  /// [sort]. Null on every other shelf, which has none.
+  final bool? ownOrder;
+  final VoidCallback? onOwnOrder;
   final ShelfGroupBy groupBy;
   final ValueChanged<ShelfGroupBy> onGroupBy;
 
@@ -330,7 +343,7 @@ class LibraryBar extends StatelessWidget {
   }
 
   Widget _shelfMenu(L10n l10n) => _BarMenu(
-        icon: Icons.shelves,
+        icon: activeShelf?.isSmart ?? false ? smartShelfIcon : Icons.shelves,
         label: activeShelf?.name ?? l10n.shelfAllBooks,
         tooltip: l10n.shelfMenuTooltip,
         items: [
@@ -340,7 +353,8 @@ class LibraryBar extends StatelessWidget {
               children: [
                 Expanded(
                   child: _choice<String>(shelf.name, shelf.id, activeShelf?.id,
-                      (_) => onShelf(shelf)),
+                      (_) => onShelf(shelf),
+                      mark: shelf.isSmart ? l10n.smartShelfMark : null),
                 ),
                 Builder(
                   builder: (context) => IconButton(
@@ -360,8 +374,21 @@ class LibraryBar extends StatelessWidget {
             onPressed: onNewShelf,
             child: Text(l10n.shelfNew),
           ),
+          ..._saveFilters(l10n),
         ],
       );
+
+  /// At the foot of the menus that filter, and of the one with the shelves.
+  List<Widget> _saveFilters(L10n l10n, {bool divided = false}) => [
+        if (onSaveFilters != null) ...[
+          if (divided) const Divider(height: 8),
+          MenuItemButton(
+            leadingIcon: const Icon(smartShelfIcon, size: 20),
+            onPressed: onSaveFilters,
+            child: Text(l10n.smartShelfSaveFilters),
+          ),
+        ],
+      ];
 
   Widget _statusMenu(L10n l10n, {required bool compact}) => _BarMenu(
         icon: status == null ? Icons.bookmark_border : Icons.bookmark,
@@ -375,6 +402,7 @@ class LibraryBar extends StatelessWidget {
           // own view (plan 5 #21a).
           for (final s in ReadingStatus.ownedStates)
             _choice(s.labelOf(l10n), s, status, onStatus),
+          ..._saveFilters(l10n, divided: true),
         ],
       );
 
@@ -405,6 +433,7 @@ class LibraryBar extends StatelessWidget {
             _choice<String>(l10n.allGenres, null, genre, onGenre),
             for (final g in genres) _choice(g, g, genre, onGenre),
           ],
+          ..._saveFilters(l10n, divided: true),
         ],
       );
 
@@ -416,14 +445,19 @@ class LibraryBar extends StatelessWidget {
   }) =>
       _BarMenu(
         icon: Icons.sort,
-        label: sort.labelOf(l10n),
+        label: ownOrder ?? false
+            ? l10n.smartShelfOrder
+            : sort.labelOf(l10n),
         tooltip: withGroups ? l10n.barSortAndGroup : l10n.sort,
         compact: compact,
         selected: withGroups && groupBy != ShelfGroupBy.none,
         items: [
+          if (ownOrder != null)
+            _choice<bool>(
+                l10n.smartShelfOwnOrder, true, ownOrder, (_) => onOwnOrder?.call()),
           for (final s in ShelfSort.values)
-            _choice(l10n.sortBy(s.labelOf(l10n).toLowerCase()), s, sort,
-                (v) => onSort(v!)),
+            _choice(l10n.sortBy(s.labelOf(l10n).toLowerCase()), s,
+                ownOrder ?? false ? null : sort, (v) => onSort(v!)),
           if (withGroups) ...[
             const Divider(height: 8),
             Builder(
@@ -451,17 +485,47 @@ class LibraryBar extends StatelessWidget {
     String label,
     T? value,
     T? current,
-    ValueChanged<T?> onChanged,
-  ) =>
+    ValueChanged<T?> onChanged, {
+    String? mark,
+  }) =>
       RadioMenuButton<T?>(
         value: value,
         groupValue: current,
         onChanged: onChanged,
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 280),
-          child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
+          child: _Marked(
+            mark: mark,
+            child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
+          ),
         ),
       );
+}
+
+/// A shelf's name, and after it the small icon of one that fills itself.
+class _Marked extends StatelessWidget {
+  const _Marked({required this.mark, required this.child});
+
+  /// What the icon says to a screen reader. Null for no icon.
+  final String? mark;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => mark == null
+      ? child
+      : Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Flexible(child: child),
+            const SizedBox(width: 6),
+            Icon(
+              smartShelfIcon,
+              size: 16,
+              semanticLabel: mark,
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
+          ],
+        );
 }
 
 /// A button on the bar that opens a menu below it.
