@@ -308,6 +308,17 @@ class SpineMatcher {
   /// Every word of every author's name in the library.
   final Set<String> _allNames;
 
+  /// How many titles each word is in: "cookbook" says little about which.
+  late final Map<String, int> _titlesWith = () {
+    final out = <String, int>{};
+    for (final b in library) {
+      for (final w in b._title.words.toSet()) {
+        out[w] = (out[w] ?? 0) + 1;
+      }
+    }
+    return out;
+  }();
+
   /// Looks up every book in [photo].
   MatchedPhoto matchPhoto(SeenPhoto photo) {
     final matches = <SeenBook, SpineMatch>{};
@@ -397,6 +408,142 @@ class SpineMatcher {
       best.sure && !close ? MatchCertainty.sure : MatchCertainty.unsure,
     );
   }
+
+  /// What the spines in [leftovers] may be, given that the books in [expected]
+  /// should stand on this shelf and none of them was seen.
+  ///
+  /// Knowing what to look for, half a title or the author's name is enough to
+  /// ask about, though never to settle anything. A spine gets a book only when
+  /// what was read points at that one, and a book gets only the spine that fits
+  /// it best.
+  Map<SeenBook, String> askAbout(
+      Iterable<SeenBook> leftovers, Set<String> expected) {
+    final books = [for (final b in library) if (expected.contains(b.id)) b];
+    final claims = <String, (SeenBook, double)>{};
+    if (books.isEmpty) return const {};
+    for (final seen in leftovers) {
+      final prints = _printsOf(seen);
+      if (prints.isEmpty) continue;
+      LibraryTitle? best;
+      var most = 0.0, second = 0.0;
+      for (final book in books) {
+        final score = _hint(book, prints);
+        if (score > most) {
+          second = most;
+          most = score;
+          best = book;
+        } else {
+          second = math.max(second, score);
+        }
+      }
+      if (best == null || second > most - 2) continue;
+      if (most > (claims[best.id]?.$2 ?? 0)) claims[best.id] = (seen, most);
+    }
+    return {
+      for (final MapEntry(key: id, value: (seen, _)) in claims.entries) seen: id,
+    };
+  }
+
+  /// How strongly [prints] hint at [book], in letters; 0 for not at all.
+  double _hint(LibraryTitle book, List<_Print> prints) {
+    final title = book._title;
+    final words = [
+      for (final (i, w) in title.words.indexed)
+        if (title.meaningful[i] && w.length >= 4) _Phrase(w),
+    ];
+    // Clear words that belong to neither title nor author: another book's title,
+    // most likely.
+    int strange(_Print print, Set<int> used) {
+      var sum = 0;
+      for (final (i, w) in print.words.indexed) {
+        if (w.length < 4 || print.sure[i] < 0.6 || used.contains(i)) continue;
+        if (_printer.contains(w) || w.contains(RegExp(r'\d'))) continue;
+        if (_isNameOf(book, w)) continue;
+        if (book._rest.any((n) => n == w || oneLetterOff(n, w))) continue;
+        sum += w.length;
+      }
+      return sum;
+    }
+
+    var best = 0.0;
+    int? overall;
+    for (final print in prints) {
+      final used = <int>{};
+      double lookFor(_Phrase what) {
+        final f = print.find(what);
+        if (f.score < (what.letters.length < 6 ? 0.9 : 0.74)) return 0;
+        for (var i = f.first; i <= f.last; i++) {
+          if (print.sure[i] < 0.4) return 0;
+        }
+        used.addAll([for (var i = f.first; i <= f.last; i++) i]);
+        return f.letters;
+      }
+
+      var inTitle = 0.0, byAuthor = 0.0;
+      var telling = false;
+      for (final w in words) {
+        final letters = lookFor(w);
+        inTitle += letters;
+        if (letters > 0 && _titlesWith[w.letters] == 1) telling = true;
+      }
+      for (final name in book._surnames) {
+        if (name.letters.length >= 4) {
+          byAuthor = math.max(byAuthor, lookFor(name));
+        }
+      }
+      if (inTitle == 0 && byAuthor == 0) continue;
+      var against = strange(print, used);
+      final half = inTitle >= 0.5 * title.weight;
+      final bool enough;
+      if (inTitle > 0 && byAuthor > 0) {
+        enough = half || against < 6;
+      } else {
+        // One line of a spine may be the author alone; the others count too.
+        against = math.max(
+            against, overall ??= strange(prints.first, const {}) - inTitle.ceil());
+        enough = inTitle > 0
+            ? half && telling && inTitle >= 5 && against < inTitle
+            : against < 4;
+      }
+      if (enough) best = math.max(best, inTitle + byAuthor - 0.5 * against);
+    }
+    return best;
+  }
+
+  /// Whether [seen] was read well enough to say it is a book the library does
+  /// not have. Not when all there is to it is an author of the library's, whose
+  /// book it may well be, or a few letters, a number or a publisher's name.
+  bool saysEnough(SeenBook seen) {
+    if (!seen.isReadable) return false;
+    final prints = _printsOf(seen);
+    if (prints.isEmpty) return false;
+    final print = prints.first;
+    // What a model took for a title counts however short it is.
+    final named = seen.title.isNotEmpty;
+    final words = [
+      for (final (i, w) in print.words.indexed)
+        if (named ||
+            w.length >= 3 &&
+                print.sure[i] >= 0.5 &&
+                !_printer.contains(w) &&
+                !w.contains(RegExp(r'\d')))
+          w,
+    ];
+    if (!named && words.fold(0, (n, w) => n + w.length) < 5) return false;
+    return !library.any((b) =>
+        words.every((w) => _isNameOf(b, w)) &&
+        words.any((w) => b._surnames.any((s) =>
+            s.letters == w || s.letters.length > 3 && oneLetterOff(s.letters, w))));
+  }
+
+  /// Whether [word] is a name of one of [book]'s authors, give or take what a
+  /// recogniser does to it: "ichaet" is Michael.
+  static bool _isNameOf(LibraryTitle book, String word) => book._names.any((n) =>
+      n == word ||
+      n.length > 3 && oneLetterOff(n, word) ||
+      n.length > 5 &&
+          (n.length - word.length).abs() <= 1 &&
+          _Print([word], const [1]).find(_Phrase(n)).score >= 0.7);
 
   List<_Print> _printsOf(SeenBook seen) {
     final out = <_Print>[];

@@ -239,6 +239,39 @@ void main() {
     await close(tester);
   });
 
+  testWidgets('a spine that half fits a book of the room is asked about',
+      (tester) async {
+    await start(tester);
+    late String room;
+    await tester.runAsync(() async {
+      room = await repo.layout.createEnvironment('Study');
+      await repo.layout.placeBook(room, 'dune', x: 0.1, y: 0);
+      await repo.layout.placeBook(room, 'lolita', x: 0.2, y: 0);
+    });
+    final source = _Source(path, ai)
+      ..photo = SeenPhoto(width: 600, height: 300, by: SeenBy.device, shelves: [
+        SeenShelf(box: const PhotoBox(0, 20, 600, 280), books: [
+          spine('LOLITA NABOKOV', 60),
+          spine('FRANK HERBERT', 100),
+        ]),
+      ]);
+    await show(tester, ShelfPhotoPage(
+      repository: repo, settings: settings, source: source, //
+      environmentId: room, environmentName: 'Study',
+    ));
+    await tap(tester, find.text('Choose a photo'));
+    final before = await state(tester);
+    await tap(tester, find.text('Read it on this device'));
+    expect(find.text('Is this “Dune”? The room has it here.'), findsOneWidget);
+    expect(find.textContaining('Not seen in the photo'), findsNothing);
+    expect(find.text('1 of your books recognised.'), findsOneWidget);
+    await tap(tester, find.text('Yes'));
+    expect(find.text('2 of your books recognised.'), findsOneWidget);
+    expect(find.textContaining('Is this “Dune”'), findsNothing);
+    expect(await state(tester), before);
+    await close(tester);
+  });
+
   testWidgets('the model: names the host, sends on the button, no library words',
       (tester) async {
     await start(tester, aiUrl: 'https://api.example.com/v1');

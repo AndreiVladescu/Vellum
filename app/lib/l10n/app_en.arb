@@ -9641,6 +9641,24 @@
     }
   },
 
+  "shelfPhotoIsThis": "Is this “{title}”? The room has it here.",
+  "@shelfPhotoIsThis": {
+    "description": "Question about one spine whose text only partly fits a book the room has on this shelf. Answered with shelfPhotoYes or shelfPhotoNo.",
+    "placeholders": {
+      "title": {"type": "String"}
+    }
+  },
+
+  "shelfPhotoYes": "Yes",
+  "@shelfPhotoYes": {
+    "description": "Answer to shelfPhotoIsThis."
+  },
+
+  "shelfPhotoNo": "No",
+  "@shelfPhotoNo": {
+    "description": "Answer to shelfPhotoIsThis."
+  },
+
   "photoRoomLeftOut": "No space at this width for: {titles}",
   "@photoRoomLeftOut": {
     "description": "Books that do not fit on their shelf.",

@@ -247,7 +247,8 @@ class _ShelfPhotoPageState extends State<ShelfPhotoPage> {
       final library = await repo.watchAllBooks().first;
       final authors = await repo.watchAuthorsByBook().first;
       final placed = await _scope();
-      final check = ShelfCheck.of(photo, library, authors);
+      final check = ShelfCheck.of(photo, library, authors,
+          expected: {for (final p in placed) p.book.id});
       if (stale()) return;
       setState(() {
         _busy = null;
@@ -751,16 +752,24 @@ class _ShelfPhotoPageState extends State<ShelfPhotoPage> {
 
   Widget _question(BuildContext context, SeenBook seen) {
     final l10n = L10n.of(context);
+    final expected = _check!.expectedFor(seen);
+    final books = _check!.candidatesFor(seen);
     return _spine(
       seen,
-      title: seen.isReadable
-          ? Text(l10n.shelfPhotoReads(seen.label),
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: Theme.of(context).textTheme.bodySmall)
-          : null,
+      title: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (seen.isReadable)
+            Text(l10n.shelfPhotoReads(seen.label),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.bodySmall),
+          if (expected != null) Text(l10n.shelfPhotoIsThis(expected.title)),
+        ],
+      ),
       trailing: _Choices(
-        books: _check!.candidatesFor(seen),
+        books: books,
+        yesNo: expected != null && books.length == 1,
         onBook: (book) => _settle(seen, book),
         onNone: () => _settle(seen, null),
         onOther: () => _choose(seen),
@@ -822,9 +831,13 @@ class _Choices extends StatelessWidget {
     required this.onBook,
     required this.onNone,
     required this.onOther,
+    this.yesNo = false,
   });
 
   final List<Book> books;
+
+  /// The one book was named in the question above.
+  final bool yesNo;
   final void Function(Book book) onBook;
   final VoidCallback onNone;
   final VoidCallback onOther;
@@ -840,12 +853,15 @@ class _Choices extends StatelessWidget {
             padding: const EdgeInsets.only(top: 6),
             child: OutlinedButton(
               onPressed: () => onBook(book),
-              child: Text(book.title),
+              child: Text(yesNo ? l10n.shelfPhotoYes : book.title),
             ),
           ),
         Wrap(
           children: [
-            TextButton(onPressed: onNone, child: Text(l10n.shelfPhotoNone)),
+            TextButton(
+              onPressed: onNone,
+              child: Text(yesNo ? l10n.shelfPhotoNo : l10n.shelfPhotoNone),
+            ),
             TextButton(onPressed: onOther, child: Text(l10n.shelfPhotoOther)),
           ],
         ),
