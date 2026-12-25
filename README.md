@@ -81,18 +81,20 @@ proxy.
 **The shelf**
 - Your books spine-out, with spines drawn from their covers, or face-out, or as
   a plain list. Group them by author, series or genre.
-- Your own shelves, filters by genre, reading status and audiobooks, a
-  wishlist, a series page that shows which volumes you are missing, and a
-  duplicate finder.
+- Your own shelves, and smart shelves that fill themselves by rules, such as
+  unread, in Romanian and under 300 pages.
+- *Up next*, the books you want to read, in your order.
+- Filters by genre, language, reading status and audiobooks, a wishlist, a
+  series page that shows which volumes you are missing, and a duplicate finder.
 - `Ctrl+K` opens a command palette that finds any book or action.
 - Light and dark themes, spine styles and shelf wallpapers.
 
 **Reading**
 - Built-in EPUB and PDF readers that remember your place. EPUBs read in pages
   or as one long scroll, with your choice of typeface, size, spacing and line
-  width.
+  width, and your own font files. PDFs can show two pages side by side.
 - Highlights in four colours, notes and bookmarks, search inside the book, and
-  night mode.
+  night mode. One page lists everything you marked, across all your books.
 - Read aloud with your device's voices. Translate a passage on the device: no
   text leaves it.
 - Reading insights: time read, pages, streaks, goals, a heat map, a month by
@@ -108,7 +110,10 @@ proxy.
 
 **Physical books and loans**
 - Draw your room and its bookcases, then place each paper copy where it really
-  stands. A photo of your actual shelves can sit behind them.
+  stands. Add lamps, pictures, plants or a sleeping cat, and undo what you
+  don't like. A photo of your actual shelves can sit behind them.
+- Photograph a shelf to see which of its books are in your library, or to have
+  the room laid out from the picture.
 - Lend a book and record who has it and when it is due back. Overdue loans
   show up, and the lending history is kept after a book comes back.
 - Scan an ISBN barcode to add a book. Take photos of a copy's condition. Do a
@@ -120,6 +125,7 @@ proxy.
 - Import a folder of files, a Calibre library, a Goodreads or StoryGraph export
   (with your ratings, shelves and reviews), or an OPDS catalogue. Every import
   shows you what it found before it writes anything.
+- Export your books to a CSV file.
 
 **The optional server**
 - A small Rust server that you host yourself. It keeps a desktop and a phone in
@@ -411,7 +417,17 @@ shelf as a backdrop, so you can place books on the picture of your actual room.
 ![A room with two bookcases: books standing and stacked, a vase, a clock and a plant](img/physical_view.png)
 
 Books stand, stack or lie flat, and a shelf takes ornaments as well — the point
-is that it ends up looking like the shelf you actually own.
+is that it ends up looking like the shelf you actually own. `Ctrl+Z` undoes the
+last change.
+
+**Photograph a shelf.** In the list of rooms, or in a room's menu, take or choose
+a picture of a shelf. Vellum reads the spines and shows which books are in your
+library and which are not, and can make a room from what it read. You see it
+beside the photo and can correct it first. Read on the device, it finds some of
+the titles, not all: in our tests about a third, as many spines are too small or
+blurred. A model that can look at pictures can read the photo instead, if you
+have set one up under *Ask a model*. On a computer, reading on the device needs
+Tesseract, as for covers.
 
 When you lend a book, record who has it and when it is due back. ☰ → *Loans*
 counts the overdue ones. Loans are kept as history, so returning a book
