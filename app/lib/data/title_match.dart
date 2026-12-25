@@ -82,6 +82,20 @@ bool titlesAgree(String a, String b) {
   return shared >= 2 && shared / xs.union(ys).length >= 0.6;
 }
 
+/// Whether two words differ by one letter: changed, missing or extra.
+bool oneLetterOff(String a, String b) {
+  if (a == b) return false;
+  final (short, long) = a.length <= b.length ? (a, b) : (b, a);
+  if (long.length - short.length > 1) return false;
+  var i = 0;
+  while (i < short.length && short[i] == long[i]) {
+    i++;
+  }
+  return long.length == short.length
+      ? short.substring(i + 1) == long.substring(i + 1)
+      : short.substring(i) == long.substring(i + 1);
+}
+
 /// How much of what was asked for is in a result, from 0 to 1.
 double wordsFound(List<String> wanted, List<String> inResult) {
   final words = wanted.toSet();

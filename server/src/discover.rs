@@ -204,10 +204,11 @@ pub async fn add_from_search(
 
 /// Fill a book's *empty* fields from an online metadata lookup: by its ISBN when
 /// it has one, else by its title (plus its first author, if it already has one),
-/// where only a match with the same title counts. Never overwrites values the user set — every column uses COALESCE and authors /
-/// genres are only added when the book has none. Used when a book is created by
-/// title alone or gets a file uploaded, so the shelf fills itself in. A missing
-/// match or a source error leaves the book untouched (returns it unchanged).
+/// where only a match with the same title counts. Never overwrites values the
+/// user set — every column uses COALESCE and authors / genres are only added when
+/// the book has none. Used when a book is created by title alone or gets a file
+/// uploaded, so the shelf fills itself in. A missing match or a source error
+/// leaves the book untouched (returns it unchanged).
 pub async fn enrich(
     State(state): State<AppState>,
     user: AuthUser,

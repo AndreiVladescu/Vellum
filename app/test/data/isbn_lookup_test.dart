@@ -390,6 +390,72 @@ void main() {
     });
   });
 
+  group('from a photographed cover', () {
+    /// Open Library, knowing only the titles it is given.
+    MockClient shop(Map<String, String> authorOf, {List<String>? asked}) =>
+        MockClient((req) async {
+          if (req.url.path != '/search.json') {
+            return http.Response('not found', 404);
+          }
+          final q = req.url.queryParameters['q']!.toLowerCase();
+          asked?.add(q);
+          return http.Response(
+              jsonEncode({
+                'docs': [
+                  for (final MapEntry(:key, :value) in authorOf.entries)
+                    // Every word asked for has to be in the record.
+                    if (q.split(' ').every(
+                        '$key $value'.toLowerCase().split(' ').contains))
+                      {
+                        'key': '/works/$key',
+                        'title': key,
+                        'author_name': [value],
+                      },
+                ],
+              }),
+              200);
+        });
+
+    test('a wrong author does not hide the book', () async {
+      // "Polirom" is the publisher, and the line that looked like a name.
+      final found = await service(shop({'Orbitor': 'Mircea Cartarescu'}))
+          .searchByCover(
+              title: 'Orbitor',
+              author: 'Polirom',
+              printed: ['MIRCEA CARTARESCU', 'Orbitor', 'Polirom']);
+      expect(found.first.title, 'Orbitor');
+    });
+
+    test('a right first answer is the only question', () async {
+      final asked = <String>[];
+      await service(shop({'Dune': 'Frank Herbert'}, asked: asked)).searchByCover(
+          title: 'Dune', author: 'Frank Herbert', printed: ['DUNE']);
+      expect(asked, ['dune frank herbert']);
+    });
+
+    test('books that are not on the cover are left out', () async {
+      final found = await service(shop({
+        'Dune': 'Frank Herbert',
+        'Herbert Hoover Dune Frank Sand': 'Somebody Else',
+      })).searchByCover(
+          title: 'Dune', author: 'Frank Herbert', printed: const []);
+      expect(found.first.title, 'Dune');
+    });
+
+    test('a misread letter still counts', () {
+      const book = BookSearchResult(
+          workKey: '', title: 'Solenoid', authors: ['Mircea Cărtărescu']);
+      expect(coverScore(book, ['solenold', 'mircea', 'cartarescu']), 2);
+      expect(coverScore(book, ['dune']), 0);
+    });
+
+    test('offline is still an error', () {
+      final offline = MockClient((_) async => throw const _DeadSocket());
+      expect(service(offline).searchByCover(title: 'Dune'),
+          throwsA(isA<CataloguesUnreachable>()));
+    });
+  });
+
   group('covers', () {
     final jpeg = Uint8List.fromList([0xff, 0xd8, 0xff, 0xe0, 1, 2]);
     final png = Uint8List.fromList([0x89, 0x50, 0x4e, 0x47, 1, 2]);

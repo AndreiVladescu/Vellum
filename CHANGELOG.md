@@ -15,7 +15,8 @@ follow [semantic versioning](https://semver.org/).
 - **Books from more countries are found.** A scan or a search now also asks the
   national libraries of Germany, France, Spain, Italy, Poland, the Netherlands,
   Sweden and Norway, plus swisscovery and Japan's openBD. The answers are checked
-  against each other, and what one leaves blank another fills in.
+  against each other, and what one leaves blank another fills in. The
+  server's own lookup does the same.
 
 ### Changed
 
@@ -34,6 +35,12 @@ follow [semantic versioning](https://semver.org/).
 - A book scanned while offline can be scanned again, instead of counting as
   not found.
 - Old nine-digit numbers (SBN) are accepted.
+- *Fetch metadata* in the console uses a book's ISBN when it has one, and no
+  longer takes details from a book with another title.
+- The console shows covers beside search results, and says when no catalogue
+  could be reached.
+- The server downloads covers only from the book catalogues, never from an
+  address a client sends.
 - Google's grey "image not available" card is no longer saved as a cover.
 - An audiobook in several files counts as one book in that list, not one per
   file.

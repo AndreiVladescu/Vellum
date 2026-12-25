@@ -46,6 +46,7 @@ class WishlistService {
     required String title,
     String? author,
     int? publishedYear,
+    String? isbn,
     String? note,
     String? series,
     double? seriesIndex,
@@ -54,6 +55,7 @@ class WishlistService {
       title: title,
       author: author,
       publishedYear: publishedYear,
+      isbn: isbn,
     );
     await _markWanted(id, note);
     if (series != null && series.trim().isNotEmpty) {
