@@ -389,6 +389,34 @@ void main() {
       expect(await db.select(db.loans).get(), hasLength(1));
     });
   });
+
+  test('writes that belong together are one step, however many', () async {
+    final layout = repo.layout;
+    final prop = await layout.addProp(env, kind: PropKind.plant, x: 0, y: 0);
+    final start = await room();
+    Future<void> slide(Object token, List<double> to) async {
+      for (final x in to) {
+        await layout.recordStep(
+            env, () => layout.moveProp(prop, x: x, y: 0), joining: token);
+      }
+    }
+
+    await slide(Object(), [0.1, 0.2, 0.3]);
+    final first = await room();
+    await slide(Object(), [0.4, 0.5]);
+    final second = await room();
+    // There and back again is nothing to undo.
+    await slide(Object(), [0.9, 0.5]);
+
+    await layout.undo(env);
+    expect(await room(), first);
+    await layout.undo(env);
+    expect(await room(), start);
+    expect(history.canUndo, isFalse);
+    await layout.redo(env);
+    await layout.redo(env);
+    expect(await room(), second);
+  });
 }
 
 /// The part of the server this needs: copies and loans kept by id, a tombstone

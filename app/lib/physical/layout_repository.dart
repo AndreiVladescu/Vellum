@@ -62,8 +62,16 @@ class LayoutRepository {
   /// It runs in a database transaction, so [change] should do its writes and
   /// nothing slow: ask, fetch and compute first. If it throws, nothing it did
   /// is kept. Outside an open room it simply runs.
-  Future<T> recordStep<T>(String environmentId, Future<T> Function() change) =>
-      _histories.record(environmentId, change);
+  ///
+  /// Something that writes as it goes, a slider say, passes the same [joining]
+  /// for as long as it lasts (`Object()` when it starts): those steps are then
+  /// one, from the first "before" to the last "after".
+  Future<T> recordStep<T>(
+    String environmentId,
+    Future<T> Function() change, {
+    Object? joining,
+  }) =>
+      _histories.record(environmentId, change, joining: joining);
 
   /// Takes back the last step, or puts back the last one taken back. False when
   /// there was nothing to do.

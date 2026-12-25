@@ -55,6 +55,38 @@ class _Step {
   /// By copy id.
   final Map<String, _LostCopy> copies;
 
+  /// See `joining` in `LayoutRepository.recordStep`.
+  Object? joining;
+
+  /// This step and the [later] one as a single one; null when the second took
+  /// back all the first did.
+  _Step? and(_Step later) {
+    final rows = <(_RoomTable, String), _RowChange>{
+      for (final row in this.rows) (row.table, row.id): row,
+    };
+    for (final row in later.rows) {
+      final key = (row.table, row.id);
+      final first = rows[key];
+      if (first == null) {
+        rows[key] = row;
+      } else if (mapEquals(first.was, row.now)) {
+        rows.remove(key);
+      } else {
+        rows[key] =
+            (table: row.table, id: row.id, was: first.was, now: row.now);
+      }
+    }
+    final was = look?.was ?? later.look?.was;
+    final now = later.look?.now ?? look?.now;
+    final changed = was != null && now != null && !mapEquals(was, now);
+    if (rows.isEmpty && !changed) return null;
+    return _Step(
+      changed ? (was: was, now: now) : null,
+      rows.values.toList(),
+      {...later.copies, ...copies},
+    );
+  }
+
   Iterable<String> get photoPaths => [
         for (final copy in copies.values)
           for (final photo in copy.photos) photo['path']! as String,
@@ -142,7 +174,11 @@ class RoomHistories {
     history.dispose();
   }
 
-  Future<T> record<T>(String environmentId, Future<T> Function() change) {
+  Future<T> record<T>(
+    String environmentId,
+    Future<T> Function() change, {
+    Object? joining,
+  }) {
     if (recording) return change();
     return _inStep((dropped) async {
       final before = await _read(environmentId);
@@ -153,7 +189,16 @@ class RoomHistories {
         if (history == null) {
           dropped.add(step);
         } else {
-          history._undo.add(step);
+          final last = history._undo.lastOrNull;
+          if (joining != null &&
+              last?.joining == joining &&
+              history._redo.isEmpty) {
+            history._undo.removeLast();
+            final both = last!.and(step);
+            if (both != null) history._undo.add(both..joining = joining);
+          } else {
+            history._undo.add(step..joining = joining);
+          }
           dropped.addAll(history._redo);
           history._redo.clear();
           if (history._undo.length > RoomHistory._most) {
