@@ -89,6 +89,7 @@ class EpubReaderPage extends StatefulWidget {
     required this.file,
     this.bookFile,
     required this.repository,
+    this.openAt,
   });
 
   /// The book to read, carrying the place to open at (`lastReadPage` and
@@ -100,6 +101,11 @@ class EpubReaderPage extends StatefulWidget {
   final BookFile? bookFile;
 
   final LibraryRepository repository;
+
+  /// Open at this highlight, note or bookmark instead of where you left off.
+  /// As with [ReaderPage.initialPage], the saved place is left alone until the
+  /// reader moves on from there.
+  final AnnotationLocator? openAt;
 
   @override
   State<EpubReaderPage> createState() => _EpubReaderPageState();
@@ -113,6 +119,12 @@ class _EpubReaderPageState extends State<EpubReaderPage>
   int _chapter = 0; // set from the saved position once the book loads
   int _count = 0;
   bool _restored = false;
+
+  /// Looking at [EpubReaderPage.openAt]: nothing is saved while this holds.
+  late bool _looking = widget.openAt != null;
+
+  /// Where the scroll view landed for that look, to tell a real move from it.
+  double? _lookedAt;
   Timer? _saveDebounce;
 
   /// The longest a moved position waits to be saved. The debounce alone never
@@ -1103,6 +1115,37 @@ class _EpubReaderPageState extends State<EpubReaderPage>
     }
   }
 
+  /// The chapter and height a locator points at, or null for a PDF one.
+  ({int chapter, double fraction})? _placeOf(
+          AnnotationLocator locator, EpubBook epub) =>
+      switch (locator) {
+        EpubScrollLocator(:final chapter, :final fraction) =>
+          (chapter: chapter, fraction: fraction),
+        EpubTextLocator(:final chapter, :final start)
+            when chapter < epub.chapters.length =>
+          (
+            chapter: chapter,
+            // Approximate: scroll to where that character sits in the
+            // chapter's text. Good enough to land on the passage.
+            fraction: epub.chapters[chapter].plainText.isEmpty
+                ? 0.0
+                : start / epub.chapters[chapter].plainText.length,
+          ),
+        _ => null,
+      };
+
+  /// Opens at [EpubReaderPage.openAt] without writing anything down.
+  void _lookAt(({int chapter, double fraction}) place, int count) {
+    _chapter = place.chapter.clamp(0, count - 1);
+    final fraction = place.fraction.clamp(0.0, 1.0).toDouble();
+    _anchor = AtScrollFraction(fraction);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_scroll.hasClients) return;
+      _scroll.jumpTo(fraction * _scroll.position.maxScrollExtent);
+      _lookedAt = _scroll.offset;
+    });
+  }
+
   void _openPanel(EpubBook epub) {
     showModalBottomSheet<void>(
       context: context,
@@ -1114,19 +1157,7 @@ class _EpubReaderPageState extends State<EpubReaderPage>
           book: widget.book,
           store: _annotations,
           onJump: (locator) {
-            final target = switch (locator) {
-              EpubScrollLocator(:final chapter, :final fraction) =>
-                (chapter: chapter, fraction: fraction),
-              EpubTextLocator(:final chapter, :final start) => (
-                  chapter: chapter,
-                  // Approximate: scroll to where that character sits in the
-                  // chapter's text. Good enough to land on the passage.
-                  fraction: epub.chapters[chapter].plainText.isEmpty
-                      ? 0.0
-                      : start / epub.chapters[chapter].plainText.length,
-                ),
-              _ => null,
-            };
+            final target = _placeOf(locator, epub);
             Navigator.of(context).pop();
             if (target == null) return;
             _goTo(target.chapter, epub.chapters.length);
@@ -1147,6 +1178,13 @@ class _EpubReaderPageState extends State<EpubReaderPage>
   // storm. The chapter itself is saved eagerly on navigation in [_goTo].
   void _onScroll() {
     _sitting.active();
+    final landed = _lookedAt;
+    if (_looking &&
+        landed != null &&
+        (_scroll.offset - landed).abs() >
+            _scroll.position.viewportDimension / 2) {
+      _looking = false;
+    }
     if (!_paged) _savePositionSoon();
   }
 
@@ -1165,6 +1203,7 @@ class _EpubReaderPageState extends State<EpubReaderPage>
 
   void _savePosition() {
     _cancelSave();
+    if (_looking) return;
     final fraction = _positionFraction;
     widget.repository.saveEpubPosition(
       widget.book.id,
@@ -1276,6 +1315,7 @@ class _EpubReaderPageState extends State<EpubReaderPage>
   void _turnTo(ChapterPages pages, int page) {
     // A page turned by hand gives the next timed turn a fresh interval.
     if (_autoPageTimer?.isActive ?? false) _scheduleAutoPage();
+    _looking = false;
     setState(() => _anchor = AtContentFraction(pages.contentFractionOf(page)));
     _sitting.active();
     _savePositionSoon();
@@ -1286,6 +1326,7 @@ class _EpubReaderPageState extends State<EpubReaderPage>
   void _goTo(int index, int count, {double fraction = 0}) {
     final target = index.clamp(0, count - 1);
     final changed = target != _chapter;
+    _looking = false;
     setState(() {
       _chapter = target;
       _anchor = AtScrollFraction(fraction);
@@ -1381,13 +1422,20 @@ class _EpubReaderPageState extends State<EpubReaderPage>
         if (!_restored) {
           // Saved position is 1-based (like PDF pages); clamp for safety.
           _restored = true;
-          _chapter = epubPositionFrom(
-            progress: widget.book.readingProgress,
-            lastReadPage: widget.book.lastReadPage,
-            chapterCount: count,
-          ).chapter;
-          // Restore the in-chapter scroll once this chapter has laid out.
-          _restoreScroll(count);
+          final openAt = widget.openAt;
+          final place = openAt == null ? null : _placeOf(openAt, epub);
+          if (place != null) {
+            _lookAt(place, count);
+          } else {
+            _looking = false;
+            _chapter = epubPositionFrom(
+              progress: widget.book.readingProgress,
+              lastReadPage: widget.book.lastReadPage,
+              chapterCount: count,
+            ).chapter;
+            // Restore the in-chapter scroll once this chapter has laid out.
+            _restoreScroll(count);
+          }
           _refreshBookmark();
         }
         final chapter = epub.chapters[_chapter];

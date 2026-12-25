@@ -20,6 +20,7 @@ import 'server/sync_service.dart';
 import 'settings/app_settings.dart';
 import 'settings/preferences_page.dart';
 import 'loans/due_dates.dart';
+import 'reader/annotations/highlights_page.dart';
 import 'shelf/series_page.dart';
 import 'wishlist/wishlist_page.dart';
 
@@ -94,6 +95,17 @@ class AppDrawer extends StatelessWidget {
     Navigator.of(context).push(MaterialPageRoute(
       builder: (_) =>
           LoansPage(repository: repository, connection: connection),
+    ));
+  }
+
+  void _openHighlights(BuildContext context) {
+    _leave(context);
+    Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (_) => HighlightsPage(
+        repository: repository,
+        settings: settings,
+        connection: connection,
+      ),
     ));
   }
 
@@ -284,6 +296,11 @@ class AppDrawer extends StatelessWidget {
               },
             ),
             onTap: () => _openLoans(context),
+          ),
+          ListTile(
+            leading: const Icon(Icons.format_color_text),
+            title: Text(L10n.of(context).highlightsTitle),
+            onTap: () => _openHighlights(context),
           ),
           ListTile(
             leading: const Icon(Icons.folder_open),

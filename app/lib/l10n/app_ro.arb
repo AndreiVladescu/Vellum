@@ -2053,5 +2053,27 @@
   "exportTrash": "Include cărțile din coș",
   "exportAction": "Exportă",
   "exportSaved": "Salvat în {path}",
-  "exportFailed": "Nu s-a putut exporta: {error}"
+  "exportFailed": "Nu s-a putut exporta: {error}",
+
+  "highlightsTitle": "Evidențieri și notițe",
+  "highlightsSearch": "Caută în evidențieri, notițe, cărți",
+  "highlightsOrder": "Ordinea",
+  "highlightsNewest": "Cele mai noi întâi",
+  "highlightsByBook": "După carte",
+  "highlightsKindHighlights": "Evidențieri",
+  "highlightsKindNotes": "Notițe",
+  "highlightsKindBookmarks": "Semne de carte",
+  "highlightsKindPrivate": "Notițe private",
+  "highlightsPrivateNote": "Notiță privată",
+  "highlightsColour": "Doar evidențierile: {colour}",
+  "highlightsCount": "{count, plural, =0{Nimic de arătat} =1{1 însemnare} few{{count} însemnări} other{{count} de însemnări}}",
+  "highlightsCopyShown": "Copiază ce se vede",
+  "highlightsExportShown": "Exportă ce se vede",
+  "highlightsShareShown": "Partajează ce se vede",
+  "highlightsShare": "Partajează",
+  "highlightsBookPage": "Mergi la pagina cărții",
+  "highlightsEmpty": "Încă nu ai evidențieri sau notițe. Selectează text în timp ce citești.",
+  "highlightsNoMatch": "Nimic nu se potrivește. Schimbă căutarea sau filtrele.",
+  "highlightsNoFile": "Fișierul {format} al acestei cărți nu este pe dispozitiv.",
+  "highlightsTooMuchToCopy": "Prea mult de copiat odată. Exportă în schimb."
 }

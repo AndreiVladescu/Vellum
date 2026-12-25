@@ -1,13 +1,7 @@
-import 'dart:io';
-
-import 'package:file_selector/file_selector.dart';
-import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:path/path.dart' as p;
-import 'package:path_provider/path_provider.dart';
 
-import '../data/external_open.dart';
 import '../data/library_repository.dart';
+import '../data/save_export.dart';
 import '../l10n/gen/app_localizations.dart';
 import '../snack_bars.dart';
 import 'csv_export.dart';
@@ -43,7 +37,7 @@ Future<void> exportCsv(
       includeTrash: choice.trash,
       includePrivateNotes: choice.notes,
     );
-    await saveTextExport(
+    await saveExport(
       messenger,
       l10n,
       bytes: bytes,
@@ -55,37 +49,6 @@ Future<void> exportCsv(
   } catch (e) {
     messenger.showSnackBar(appSnackBar(content: Text(l10n.exportFailed('$e'))));
   }
-}
-
-/// A file the app made, handed over the way backups are: a save dialog on
-/// desktop, the share sheet on a phone, which has no save dialog.
-Future<void> saveTextExport(
-  ScaffoldMessengerState messenger,
-  L10n l10n, {
-  required List<int> bytes,
-  required String fileName,
-  required String typeLabel,
-  required String extension,
-  required String mimeType,
-}) async {
-  if (defaultTargetPlatform == TargetPlatform.android ||
-      defaultTargetPlatform == TargetPlatform.iOS) {
-    final file = File(p.join((await getTemporaryDirectory()).path, fileName));
-    await file.writeAsBytes(bytes);
-    await openOrShare(file, mimeType: mimeType);
-    return;
-  }
-  final location = await getSaveLocation(
-    suggestedName: fileName,
-    acceptedTypeGroups: [
-      XTypeGroup(label: typeLabel, extensions: [extension]),
-    ],
-  );
-  if (location == null) return;
-  await File(location.path).writeAsBytes(bytes);
-  messenger.showSnackBar(
-    appSnackBar(content: Text(l10n.exportSaved(location.path))),
-  );
 }
 
 enum _Which { all, selected, shown }

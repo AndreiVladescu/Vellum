@@ -13,6 +13,7 @@ import 'package:vellum/data/database.dart';
 import 'package:vellum/data/library_repository.dart';
 import 'package:vellum/l10n/delegates.dart';
 import 'package:vellum/l10n/gen/app_localizations.dart';
+import 'package:vellum/reader/annotations/annotation_locator.dart';
 import 'package:vellum/reader/epub_book.dart';
 import 'package:vellum/reader/epub_reader_page.dart';
 
@@ -36,7 +37,8 @@ void main() {
     }
   }
 
-  Future<ScrollPosition> open(WidgetTester tester) async {
+  Future<ScrollPosition> open(WidgetTester tester,
+      {AnnotationLocator? openAt}) async {
     SharedPreferences.setMockInitialValues({});
     // Wide enough for every action to be on the bar.
     tester.view.physicalSize = const Size(1600, 800);
@@ -59,7 +61,8 @@ void main() {
     await tester.pumpWidget(MaterialApp(
       localizationsDelegates: appLocalizationsDelegates,
       supportedLocales: L10n.supportedLocales,
-      home: EpubReaderPage(book: book, file: file, repository: repo),
+      home: EpubReaderPage(
+          book: book, file: file, repository: repo, openAt: openAt),
     ));
     await settle(tester);
     return tester
@@ -79,6 +82,27 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     await settle(tester, 10);
   }
+
+  testWidgets('a look at a highlight leaves the saved place alone',
+      (tester) async {
+    final position = await open(tester,
+        openAt: const EpubScrollLocator(chapter: 0, fraction: 0.5));
+    expect(position.pixels, closeTo(position.maxScrollExtent / 2, 1));
+    // A nudge to read around it is still a look.
+    position.jumpTo(position.pixels + 40);
+    await tester.pump(const Duration(seconds: 1));
+    await leave(tester);
+    expect(await saved(tester), 0);
+  });
+
+  testWidgets('reading on from a highlight saves again', (tester) async {
+    final position = await open(tester,
+        openAt: const EpubScrollLocator(chapter: 0, fraction: 0.2));
+    position.jumpTo(position.maxScrollExtent * 0.8);
+    await tester.pump(const Duration(milliseconds: 300));
+    await leave(tester);
+    expect(await saved(tester), closeTo(0.8, 0.01));
+  });
 
   testWidgets('leaving right after a scroll keeps the place', (tester) async {
     final position = await open(tester);

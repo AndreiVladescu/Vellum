@@ -50,6 +50,7 @@ import 'settings/font_licences.dart';
 import 'settings/book_face.dart';
 import 'settings/preferences_page.dart';
 import 'settings/wallpaper.dart';
+import 'reader/annotations/highlights_page.dart';
 import 'shelf/shelf_target_sheet.dart';
 import 'shelf/book_list_view.dart';
 import 'shelf/command_palette.dart';
@@ -975,6 +976,18 @@ class _LibraryPageState extends State<LibraryPage> {
           label: l10n.upNextTitle,
           icon: Icons.low_priority,
           run: _openUpNext,
+        ),
+        LibraryCommand(
+          id: 'highlights',
+          label: l10n.highlightsTitle,
+          icon: Icons.format_color_text,
+          run: () => Navigator.of(context).push(MaterialPageRoute<void>(
+            builder: (_) => HighlightsPage(
+              repository: repository,
+              settings: widget.settings,
+              connection: widget.connection,
+            ),
+          )),
         ),
         LibraryCommand(
           id: 'export-csv',

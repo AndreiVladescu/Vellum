@@ -1498,6 +1498,15 @@ Two rules make export then import lossless, and the importer knows both:
   spreadsheet does not run it, and the importer takes it off again. The
   console's export does not do this.
 
+## All highlights and notes
+
+One page lists every highlight, note, bookmark and private book note
+(`reader/annotations/highlights_page.dart`); pen marks have no words and stay
+with their book. Trashed books are left out, bookmarks start switched off. The
+books are read apart from the annotations and compared, so a page turn does not
+rebuild the list. Opening a mark is a look, not reading: both readers leave the
+saved place alone until you move on from there.
+
 ## Build order & status
 
 1. ✅ Flutter desktop app: add a book (online search **or** a hand-made custom

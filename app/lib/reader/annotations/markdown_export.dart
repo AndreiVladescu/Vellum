@@ -22,6 +22,7 @@ class MarkdownExport {
     required Book book,
     required List<Annotation> annotations,
     List<String> authors = const [],
+    String? privateNote,
   }) {
     final out = StringBuffer()
       ..writeln('# ${book.title}')
@@ -31,7 +32,14 @@ class MarkdownExport {
         ..writeln('*${authors.join(', ')}*')
         ..writeln();
     }
-    if (annotations.isEmpty) {
+    if (privateNote != null) {
+      out
+        ..writeln('## ${l10n.highlightsPrivateNote}')
+        ..writeln()
+        ..writeln(privateNote.trim())
+        ..writeln();
+    }
+    if (annotations.isEmpty && privateNote == null) {
       out.writeln(l10n.markdownNothingYet);
       return out.toString();
     }
@@ -85,16 +93,19 @@ class MarkdownExport {
     required List<Book> books,
     required Map<String, List<Annotation>> byBook,
     Map<String, List<String>> authorsByBook = const {},
+    Map<String, String> privateNotes = const {},
   }) {
     final sections = <String>[];
     for (final book in books) {
       final annotations = byBook[book.id] ?? const [];
-      if (annotations.isEmpty) continue;
+      final privateNote = privateNotes[book.id];
+      if (annotations.isEmpty && privateNote == null) continue;
       sections.add(forBook(
         l10n: l10n,
         book: book,
         annotations: annotations,
         authors: authorsByBook[book.id] ?? const [],
+        privateNote: privateNote,
       ).trim());
     }
     final out = StringBuffer()
