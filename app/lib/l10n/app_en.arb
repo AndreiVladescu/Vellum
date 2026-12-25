@@ -9337,6 +9337,34 @@
     }
   },
 
+  "shelfModelTooSlow": "{minutes, plural, =1{No answer in 1 minute.} other{No answer in {minutes} minutes.}} The model may be too slow for a photo.",
+  "@shelfModelTooSlow": {
+    "description": "The model did not answer in time.",
+    "placeholders": {
+      "minutes": {"type": "int", "format": "decimalPattern"}
+    }
+  },
+
+  "shelfModelTooLarge": "The server doesn’t take photos this large.",
+  "@shelfModelTooLarge": {
+    "description": "HTTP 413."
+  },
+
+  "shelfModelBlind": "This model can’t look at pictures. Choose one that can.",
+  "@shelfModelBlind": {
+    "description": "The model has no vision."
+  },
+
+  "shelfModelUnreadable": "The model’s answer could not be understood. Another model may do better.",
+  "@shelfModelUnreadable": {
+    "description": "The answer had no usable list of books."
+  },
+
+  "shelfModelCutOff": "The model’s answer stopped before the first book. The server may limit how long answers can be.",
+  "@shelfModelCutOff": {
+    "description": "The answer was cut off by a length limit."
+  },
+
   "sharedRoomViewOnly": "Shared with you · view only",
   "@sharedRoomViewOnly": {
     "description": "Line in the app bar of a room someone shared with the user."
