@@ -63,6 +63,21 @@ allowed to read.
       "height_m": 0.203,
       "format": "b5soft"       // optional size preset key, for re-editing
     }
+  ],
+  "props": [                   // optional: ornaments standing on shelves
+    {
+      "id": "77aa…",
+      "kind": "globe",         // a PropKind name, plain English
+      "x": 1.10, "y": 1.20,    // metres, bottom-left of the drawing
+      "width_m": 0.20,
+      "height_m": 0.28,
+      "in_front": false,       // optional: drawn over the books
+      "color": "#3e8386"       // optional: null matches the reader's theme
+    }
+  ],
+  "decor": [                   // optional: on the wall or the floor
+    { "id": "91bc…", "kind": "framedPicture", "x": 1.4, "y": 1.7,
+      "width_m": 0.5, "height_m": 0.4, "in_front": false, "color": null }
   ]
 }
 ```
@@ -83,6 +98,17 @@ allowed to read.
   would settle on a side panel. Absent in documents published before #29, where
   `shelf` is the behaviour they were written with — so this is an additive
   field, not a version bump.
+- **`props` and `decor` are both decorations, in two lists for the sake of
+  older readers.** An app from before `decor` existed reads a prop whose kind it
+  doesn't know as a stack of boxes that books go round. For a new ornament on a
+  shelf that is right: something does stand there. For a picture on the wall it
+  would push books about, so those kinds go in a list the older app ignores.
+  A reader leaves a kind it doesn't know out of `decor`, and draws nothing.
+- **Absent is not empty, for decorations.** A document without `decor` was
+  published by an app that has no such thing, so a reader keeps the wall and
+  floor pieces it has; `"decor": []` means there are none. Likewise a prop
+  without `color` or `in_front` leaves what the reader has, and `"color": null`
+  takes the colour off. A `color` that isn't `#rrggbb` reads as null.
 - **The server does not interpret the doc.** It stores the JSON, checks it
   parses and is under the size cap, and hands it back. Any validation beyond
   that would be a second implementation of the format to keep in step.

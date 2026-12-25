@@ -7857,12 +7857,214 @@
     "description": "Name of a book format preset."
   },
 
-  "roomPropSheetTitle": "Put something on a shelf",
+  "roomPropPhotoFrame": "Photo frame",
+  "@roomPropPhotoFrame": {
+    "description": "Name of a decorative object for a room."
+  },
+
+  "roomPropCandle": "Candle",
+  "@roomPropCandle": {
+    "description": "Name of a decorative object for a room."
+  },
+
+  "roomPropTableLamp": "Table lamp",
+  "@roomPropTableLamp": {
+    "description": "Name of a decorative object for a room."
+  },
+
+  "roomPropGlobe": "Globe",
+  "@roomPropGlobe": {
+    "description": "Name of a decorative object for a room."
+  },
+
+  "roomPropSleepingCat": "Sleeping cat",
+  "@roomPropSleepingCat": {
+    "description": "Name of a decorative object for a room."
+  },
+
+  "roomPropMug": "Mug",
+  "@roomPropMug": {
+    "description": "Name of a decorative object for a room."
+  },
+
+  "roomPropTrailingPlant": "Trailing plant",
+  "@roomPropTrailingPlant": {
+    "description": "Name of a decorative object for a room."
+  },
+
+  "roomPropHourglass": "Hourglass",
+  "@roomPropHourglass": {
+    "description": "Name of a decorative object for a room."
+  },
+
+  "roomPropRadio": "Radio",
+  "@roomPropRadio": {
+    "description": "Name of a decorative object for a room."
+  },
+
+  "roomPropCamera": "Camera",
+  "@roomPropCamera": {
+    "description": "Name of a decorative object for a room."
+  },
+
+  "roomPropFramedPicture": "Framed picture",
+  "@roomPropFramedPicture": {
+    "description": "Name of a decorative object for a room."
+  },
+
+  "roomPropWallClock": "Wall clock",
+  "@roomPropWallClock": {
+    "description": "Name of a decorative object for a room."
+  },
+
+  "roomPropBunting": "Bunting",
+  "@roomPropBunting": {
+    "description": "Name of a decorative object for a room."
+  },
+
+  "roomPropHangingPlant": "Hanging plant",
+  "@roomPropHangingPlant": {
+    "description": "Name of a decorative object for a room."
+  },
+
+  "roomPropFloorPlant": "Floor plant",
+  "@roomPropFloorPlant": {
+    "description": "Name of a decorative object for a room."
+  },
+
+  "roomPropFloorLamp": "Floor lamp",
+  "@roomPropFloorLamp": {
+    "description": "Name of a decorative object for a room."
+  },
+
+  "roomPropArmchair": "Armchair",
+  "@roomPropArmchair": {
+    "description": "Name of a decorative object for a room."
+  },
+
+  "roomPropStepStool": "Step stool",
+  "@roomPropStepStool": {
+    "description": "Name of a decorative object for a room."
+  },
+
+  "roomPlaceShelf": "On a shelf",
+  "@roomPlaceShelf": {
+    "description": "Heading over the decorations that stand on a shelf."
+  },
+
+  "roomPlaceWall": "On the wall",
+  "@roomPlaceWall": {
+    "description": "Heading over the decorations that hang on the wall; also in the spoken summary of a room."
+  },
+
+  "roomPlaceFloor": "On the floor",
+  "@roomPlaceFloor": {
+    "description": "Heading over the decorations that stand on the floor; also in the spoken summary of a room."
+  },
+
+  "roomPropColour": "Colour",
+  "@roomPropColour": {
+    "description": "Heading over the colours a decoration can have."
+  },
+
+  "roomPropMatchRoom": "Match the room",
+  "@roomPropMatchRoom": {
+    "description": "The choice that gives a decoration the colour of the theme instead of one of its own. Shown under a small colour square."
+  },
+
+  "roomColourSand": "Sand",
+  "@roomColourSand": {
+    "description": "Name of a colour for a decoration."
+  },
+
+  "roomColourBrass": "Brass",
+  "@roomColourBrass": {
+    "description": "Name of a colour for a decoration."
+  },
+
+  "roomColourTerracotta": "Terracotta",
+  "@roomColourTerracotta": {
+    "description": "Name of a colour for a decoration."
+  },
+
+  "roomColourBerry": "Berry",
+  "@roomColourBerry": {
+    "description": "Name of a colour for a decoration: a dark pinkish red."
+  },
+
+  "roomColourMoss": "Moss",
+  "@roomColourMoss": {
+    "description": "Name of a colour for a decoration: a dull green."
+  },
+
+  "roomColourSea": "Sea",
+  "@roomColourSea": {
+    "description": "Name of a colour for a decoration: a dark blue-green."
+  },
+
+  "roomColourBlue": "Blue",
+  "@roomColourBlue": {
+    "description": "Name of a colour for a decoration."
+  },
+
+  "roomColourWalnut": "Walnut",
+  "@roomColourWalnut": {
+    "description": "Name of a colour for a decoration: the brown of walnut wood."
+  },
+
+  "roomColourSlate": "Slate",
+  "@roomColourSlate": {
+    "description": "Name of a colour for a decoration: a blue-grey."
+  },
+
+  "roomPropSize": "Size",
+  "@roomPropSize": {
+    "description": "Heading over the size slider of a decoration."
+  },
+
+  "roomPropNormalSize": "Normal size",
+  "@roomPropNormalSize": {
+    "description": "Button that puts a decoration back to its ordinary size."
+  },
+
+  "roomMenuPropStyle": "Colour and size…",
+  "@roomMenuPropStyle": {
+    "description": "Menu entry of a decoration in a room."
+  },
+
+  "roomMenuSendBehindShelves": "Send behind the shelves",
+  "@roomMenuSendBehindShelves": {
+    "description": "Menu entry of a decoration on the wall or the floor."
+  },
+
+  "roomMenuBringFrontShelves": "Bring in front of the shelves",
+  "@roomMenuBringFrontShelves": {
+    "description": "Menu entry of a decoration on the wall or the floor."
+  },
+
+  "roomSpokenOrnaments": "{name}: {ornaments}",
+  "@roomSpokenOrnaments": {
+    "description": "Screen reader sentence for decorations in a place with no books, such as the wall; `ornaments` is a comma-separated list.",
+    "placeholders": {
+      "name": {"type": "String"},
+      "ornaments": {"type": "String"}
+    }
+  },
+
+  "roomOrnamentsHere": "Decorations: {ornaments}",
+  "@roomOrnamentsHere": {
+    "description": "Said after the books of a shelf, or shown under them; `ornaments` is a comma-separated list.",
+    "placeholders": {
+      "ornaments": {"type": "String"}
+    }
+  },
+
+  "roomPropSheetTitle": "Add a decoration",
   "@roomPropSheetTitle": {
     "description": "Title of the sheet that lists decorative objects."
   },
 
-  "roomPropAdded": "Added a {prop}. Drag it to move it.",
+  "roomPropAdded": "Added: {prop}. Drag it to move it. Right-click or long-press it for its colour and size.",
   "@roomPropAdded": {
     "description": "Announcement after a decorative object was added; `prop` is its name in lower case.",
     "placeholders": {
@@ -8286,7 +8488,7 @@
     "description": "Tooltip of the overflow menu in the room's app bar."
   },
 
-  "roomMenuProp": "Put something on a shelf…",
+  "roomMenuProp": "Add a decoration…",
   "@roomMenuProp": {
     "description": "Overflow menu entry that opens the list of decorative objects."
   },

@@ -9146,6 +9146,15 @@ class $RoomPropsTable extends RoomProps
     ),
     defaultValue: const Constant(false),
   );
+  static const VerificationMeta _colorMeta = const VerificationMeta('color');
+  @override
+  late final GeneratedColumn<int> color = GeneratedColumn<int>(
+    'color',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _createdAtMeta = const VerificationMeta(
     'createdAt',
   );
@@ -9168,6 +9177,7 @@ class $RoomPropsTable extends RoomProps
     widthM,
     heightM,
     inFront,
+    color,
     createdAt,
   ];
   @override
@@ -9238,6 +9248,12 @@ class $RoomPropsTable extends RoomProps
         inFront.isAcceptableOrUnknown(data['in_front']!, _inFrontMeta),
       );
     }
+    if (data.containsKey('color')) {
+      context.handle(
+        _colorMeta,
+        color.isAcceptableOrUnknown(data['color']!, _colorMeta),
+      );
+    }
     if (data.containsKey('created_at')) {
       context.handle(
         _createdAtMeta,
@@ -9285,6 +9301,10 @@ class $RoomPropsTable extends RoomProps
         DriftSqlType.bool,
         data['${effectivePrefix}in_front'],
       )!,
+      color: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}color'],
+      ),
       createdAt: attachedDatabase.typeMapping.read(
         DriftSqlType.dateTime,
         data['${effectivePrefix}created_at'],
@@ -9320,6 +9340,9 @@ class RoomProp extends DataClass implements Insertable<RoomProp> {
   /// the things that really do stand at the edge: a photo frame, a plant whose
   /// leaves fall across the books. Per prop, because a room usually wants both.
   final bool inFront;
+
+  /// The colour picked for it (ARGB), or null to match the room.
+  final int? color;
   final DateTime createdAt;
   const RoomProp({
     required this.id,
@@ -9330,6 +9353,7 @@ class RoomProp extends DataClass implements Insertable<RoomProp> {
     required this.widthM,
     required this.heightM,
     required this.inFront,
+    this.color,
     required this.createdAt,
   });
   @override
@@ -9343,6 +9367,9 @@ class RoomProp extends DataClass implements Insertable<RoomProp> {
     map['width_m'] = Variable<double>(widthM);
     map['height_m'] = Variable<double>(heightM);
     map['in_front'] = Variable<bool>(inFront);
+    if (!nullToAbsent || color != null) {
+      map['color'] = Variable<int>(color);
+    }
     map['created_at'] = Variable<DateTime>(createdAt);
     return map;
   }
@@ -9357,6 +9384,9 @@ class RoomProp extends DataClass implements Insertable<RoomProp> {
       widthM: Value(widthM),
       heightM: Value(heightM),
       inFront: Value(inFront),
+      color: color == null && nullToAbsent
+          ? const Value.absent()
+          : Value(color),
       createdAt: Value(createdAt),
     );
   }
@@ -9375,6 +9405,7 @@ class RoomProp extends DataClass implements Insertable<RoomProp> {
       widthM: serializer.fromJson<double>(json['widthM']),
       heightM: serializer.fromJson<double>(json['heightM']),
       inFront: serializer.fromJson<bool>(json['inFront']),
+      color: serializer.fromJson<int?>(json['color']),
       createdAt: serializer.fromJson<DateTime>(json['createdAt']),
     );
   }
@@ -9390,6 +9421,7 @@ class RoomProp extends DataClass implements Insertable<RoomProp> {
       'widthM': serializer.toJson<double>(widthM),
       'heightM': serializer.toJson<double>(heightM),
       'inFront': serializer.toJson<bool>(inFront),
+      'color': serializer.toJson<int?>(color),
       'createdAt': serializer.toJson<DateTime>(createdAt),
     };
   }
@@ -9403,6 +9435,7 @@ class RoomProp extends DataClass implements Insertable<RoomProp> {
     double? widthM,
     double? heightM,
     bool? inFront,
+    Value<int?> color = const Value.absent(),
     DateTime? createdAt,
   }) => RoomProp(
     id: id ?? this.id,
@@ -9413,6 +9446,7 @@ class RoomProp extends DataClass implements Insertable<RoomProp> {
     widthM: widthM ?? this.widthM,
     heightM: heightM ?? this.heightM,
     inFront: inFront ?? this.inFront,
+    color: color.present ? color.value : this.color,
     createdAt: createdAt ?? this.createdAt,
   );
   RoomProp copyWithCompanion(RoomPropsCompanion data) {
@@ -9427,6 +9461,7 @@ class RoomProp extends DataClass implements Insertable<RoomProp> {
       widthM: data.widthM.present ? data.widthM.value : this.widthM,
       heightM: data.heightM.present ? data.heightM.value : this.heightM,
       inFront: data.inFront.present ? data.inFront.value : this.inFront,
+      color: data.color.present ? data.color.value : this.color,
       createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
     );
   }
@@ -9442,6 +9477,7 @@ class RoomProp extends DataClass implements Insertable<RoomProp> {
           ..write('widthM: $widthM, ')
           ..write('heightM: $heightM, ')
           ..write('inFront: $inFront, ')
+          ..write('color: $color, ')
           ..write('createdAt: $createdAt')
           ..write(')'))
         .toString();
@@ -9457,6 +9493,7 @@ class RoomProp extends DataClass implements Insertable<RoomProp> {
     widthM,
     heightM,
     inFront,
+    color,
     createdAt,
   );
   @override
@@ -9471,6 +9508,7 @@ class RoomProp extends DataClass implements Insertable<RoomProp> {
           other.widthM == this.widthM &&
           other.heightM == this.heightM &&
           other.inFront == this.inFront &&
+          other.color == this.color &&
           other.createdAt == this.createdAt);
 }
 
@@ -9483,6 +9521,7 @@ class RoomPropsCompanion extends UpdateCompanion<RoomProp> {
   final Value<double> widthM;
   final Value<double> heightM;
   final Value<bool> inFront;
+  final Value<int?> color;
   final Value<DateTime> createdAt;
   final Value<int> rowid;
   const RoomPropsCompanion({
@@ -9494,6 +9533,7 @@ class RoomPropsCompanion extends UpdateCompanion<RoomProp> {
     this.widthM = const Value.absent(),
     this.heightM = const Value.absent(),
     this.inFront = const Value.absent(),
+    this.color = const Value.absent(),
     this.createdAt = const Value.absent(),
     this.rowid = const Value.absent(),
   });
@@ -9506,6 +9546,7 @@ class RoomPropsCompanion extends UpdateCompanion<RoomProp> {
     required double widthM,
     required double heightM,
     this.inFront = const Value.absent(),
+    this.color = const Value.absent(),
     this.createdAt = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
@@ -9524,6 +9565,7 @@ class RoomPropsCompanion extends UpdateCompanion<RoomProp> {
     Expression<double>? widthM,
     Expression<double>? heightM,
     Expression<bool>? inFront,
+    Expression<int>? color,
     Expression<DateTime>? createdAt,
     Expression<int>? rowid,
   }) {
@@ -9536,6 +9578,7 @@ class RoomPropsCompanion extends UpdateCompanion<RoomProp> {
       if (widthM != null) 'width_m': widthM,
       if (heightM != null) 'height_m': heightM,
       if (inFront != null) 'in_front': inFront,
+      if (color != null) 'color': color,
       if (createdAt != null) 'created_at': createdAt,
       if (rowid != null) 'rowid': rowid,
     });
@@ -9550,6 +9593,7 @@ class RoomPropsCompanion extends UpdateCompanion<RoomProp> {
     Value<double>? widthM,
     Value<double>? heightM,
     Value<bool>? inFront,
+    Value<int?>? color,
     Value<DateTime>? createdAt,
     Value<int>? rowid,
   }) {
@@ -9562,6 +9606,7 @@ class RoomPropsCompanion extends UpdateCompanion<RoomProp> {
       widthM: widthM ?? this.widthM,
       heightM: heightM ?? this.heightM,
       inFront: inFront ?? this.inFront,
+      color: color ?? this.color,
       createdAt: createdAt ?? this.createdAt,
       rowid: rowid ?? this.rowid,
     );
@@ -9594,6 +9639,9 @@ class RoomPropsCompanion extends UpdateCompanion<RoomProp> {
     if (inFront.present) {
       map['in_front'] = Variable<bool>(inFront.value);
     }
+    if (color.present) {
+      map['color'] = Variable<int>(color.value);
+    }
     if (createdAt.present) {
       map['created_at'] = Variable<DateTime>(createdAt.value);
     }
@@ -9614,6 +9662,7 @@ class RoomPropsCompanion extends UpdateCompanion<RoomProp> {
           ..write('widthM: $widthM, ')
           ..write('heightM: $heightM, ')
           ..write('inFront: $inFront, ')
+          ..write('color: $color, ')
           ..write('createdAt: $createdAt, ')
           ..write('rowid: $rowid')
           ..write(')'))
@@ -21615,6 +21664,7 @@ typedef $$RoomPropsTableCreateCompanionBuilder = RoomPropsCompanion Function({
   required double widthM,
   required double heightM,
   Value<bool> inFront,
+  Value<int?> color,
   Value<DateTime> createdAt,
   Value<int> rowid,
 });
@@ -21627,6 +21677,7 @@ typedef $$RoomPropsTableUpdateCompanionBuilder = RoomPropsCompanion Function({
   Value<double> widthM,
   Value<double> heightM,
   Value<bool> inFront,
+  Value<int?> color,
   Value<DateTime> createdAt,
   Value<int> rowid,
 });
@@ -21696,6 +21747,11 @@ class $$RoomPropsTableFilterComposer
 
   ColumnFilters<bool> get inFront => $composableBuilder(
     column: $table.inFront,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get color => $composableBuilder(
+    column: $table.color,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -21772,6 +21828,11 @@ class $$RoomPropsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<int> get color => $composableBuilder(
+    column: $table.color,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<DateTime> get createdAt => $composableBuilder(
     column: $table.createdAt,
     builder: (column) => ColumnOrderings(column),
@@ -21831,6 +21892,9 @@ class $$RoomPropsTableAnnotationComposer
 
   GeneratedColumn<bool> get inFront =>
       $composableBuilder(column: $table.inFront, builder: (column) => column);
+
+  GeneratedColumn<int> get color =>
+      $composableBuilder(column: $table.color, builder: (column) => column);
 
   GeneratedColumn<DateTime> get createdAt =>
       $composableBuilder(column: $table.createdAt, builder: (column) => column);
@@ -21896,6 +21960,7 @@ class $$RoomPropsTableTableManager
                 Value<double> widthM = const Value.absent(),
                 Value<double> heightM = const Value.absent(),
                 Value<bool> inFront = const Value.absent(),
+                Value<int?> color = const Value.absent(),
                 Value<DateTime> createdAt = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => RoomPropsCompanion(
@@ -21907,6 +21972,7 @@ class $$RoomPropsTableTableManager
                 widthM: widthM,
                 heightM: heightM,
                 inFront: inFront,
+                color: color,
                 createdAt: createdAt,
                 rowid: rowid,
               ),
@@ -21920,6 +21986,7 @@ class $$RoomPropsTableTableManager
                 required double widthM,
                 required double heightM,
                 Value<bool> inFront = const Value.absent(),
+                Value<int?> color = const Value.absent(),
                 Value<DateTime> createdAt = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => RoomPropsCompanion.insert(
@@ -21931,6 +21998,7 @@ class $$RoomPropsTableTableManager
                 widthM: widthM,
                 heightM: heightM,
                 inFront: inFront,
+                color: color,
                 createdAt: createdAt,
                 rowid: rowid,
               ),

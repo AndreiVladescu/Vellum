@@ -393,6 +393,26 @@ void main() {
     expect((await db.select(db.readingSessions).getSingle()).needsPush, isFalse);
   });
 
+  // v45 adds a colour to the decorations people already have: they go on
+  // matching the room.
+  test('upgrading keeps existing decorations as they were', () async {
+    final verifier = verify.SchemaVerifier(versions.GeneratedHelper());
+    final schema = await verifier.schemaAt(43);
+    addTearDown(schema.close);
+    schema.rawDatabase.execute(
+        "INSERT INTO physical_environments (id, name) VALUES ('e', 'Study')");
+    schema.rawDatabase.execute(
+      "INSERT INTO room_props (id, environment_id, kind, x, y, width_m, "
+      "height_m, in_front) VALUES ('p', 'e', 'vase', 0.5, 1, 0.11, 0.22, 1)",
+    );
+
+    final db = VellumDatabase(schema.newConnection());
+    addTearDown(db.close);
+    final prop = await db.select(db.roomProps).getSingle();
+    expect(prop.color, isNull);
+    expect((prop.kind, prop.x, prop.inFront), ('vase', 0.5, true));
+  });
+
   group('every historical schema version migrates cleanly to the latest', () {
     final verifier = verify.SchemaVerifier(versions.GeneratedHelper());
     final latest = versions.GeneratedHelper.versions.last;

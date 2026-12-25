@@ -603,13 +603,26 @@ class LayoutRepository {
 
   // ---- props (next features #10) -------------------------------------------
 
+  /// A room's props, back to front: the wall's first and the floor's last, so
+  /// a lamp stands in front of a picture whichever was added first.
   Stream<List<RoomProp>> watchProps(String environmentId) =>
       (db.select(db.roomProps)
             ..where((p) => p.environmentId.equals(environmentId)))
-          .watch();
+          .watch()
+          .map((props) => [
+                for (final place in const [
+                  PropPlace.wall,
+                  PropPlace.shelf,
+                  PropPlace.floor,
+                ])
+                  for (final prop in props)
+                    if (PropKind.parse(prop.kind).place == place) prop,
+              ]);
 
   /// Stands a prop in the room at ([x], [y]) — its bottom-left corner, like a
-  /// book placement, so the same settling code puts it on a shelf.
+  /// book placement, so the same settling code puts it on a shelf. It gets its
+  /// kind's natural colour unless [color] says otherwise; null there is "match
+  /// the room", as it is in the database.
   Future<String> addProp(
     String environmentId, {
     required PropKind kind,
@@ -617,6 +630,7 @@ class LayoutRepository {
     required double y,
     double? width,
     double? height,
+    Value<int?> color = const Value.absent(),
   }) async {
     final id = _uuid.v4();
     await db.into(db.roomProps).insert(
@@ -628,10 +642,37 @@ class LayoutRepository {
             y: y,
             widthM: width ?? kind.width,
             heightM: height ?? kind.height,
+            color: color.present ? color : Value(kind.natural.argb),
           ),
         );
     await markDirty(environmentId);
     return id;
+  }
+
+  /// Gives a prop another size or colour (null to match the room). It comes
+  /// with a position, because a prop grows about its middle.
+  Future<void> restyleProp(
+    String id, {
+    required double x,
+    required double y,
+    required double width,
+    required double height,
+    required int? color,
+  }) async {
+    await (db.update(db.roomProps)..where((p) => p.id.equals(id))).write(
+      RoomPropsCompanion(
+        x: Value(x),
+        y: Value(y),
+        widthM: Value(width),
+        heightM: Value(height),
+        color: Value(color),
+      ),
+    );
+    await db.customStatement(
+      'UPDATE physical_environments SET needs_publish = 1 WHERE id = '
+      '(SELECT environment_id FROM room_props WHERE id = ?)',
+      [id],
+    );
   }
 
   Future<void> moveProp(String id, {required double x, required double y}) async {

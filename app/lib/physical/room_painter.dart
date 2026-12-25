@@ -6,11 +6,25 @@ import 'package:material_ui/material_ui.dart';
 
 import '../data/database.dart';
 import 'room_measure.dart';
+import 'prop_art.dart';
+import 'room_prop.dart';
 
 /// How tall the skirting board is, in metres. Shared with the editor, which
 /// stands a new bookcase on top of it — a bookcase whose bottom shelf is buried
 /// in the skirting is the giveaway that the two were drawn by different people.
 const skirtingMetres = 0.09;
+
+/// A decoration the room draws itself, because it goes behind the shelves: its
+/// kind, its box in world metres from the bottom-left corner, and its own
+/// colour if it has one.
+typedef WallPiece = ({
+  PropKind kind,
+  double x,
+  double y,
+  double w,
+  double h,
+  Color? chosen,
+});
 
 /// Paints the room behind the placed books: an optional backdrop photo, a faint
 /// metre grid, the floor line, and every segment drawn according to its kind
@@ -40,6 +54,8 @@ class RoomPainter extends CustomPainter {
     this.surfaces = true,
     this.highlightIds = const {},
     this.outlines = const [],
+    this.pieces = const [],
+    this.pieceColor,
     this.locale,
   }) : super(
           repaint: camera == null
@@ -114,6 +130,14 @@ class RoomPainter extends CustomPainter {
   /// drag it" — locked furniture is not going anywhere, and outlining it would
   /// be decoration.
   final List<WorldBox> outlines;
+
+  /// What hangs on the wall and stands on the floor, behind the furniture.
+  final List<WallPiece> pieces;
+
+  /// The room's own colour, for the ones that have none. Null falls back to
+  /// [plank].
+  final Color? pieceColor;
+
   /// Every segment moving with the drag — a whole bookcase, or the single
   /// shelf that isn't part of one. It used to be a single id, so dragging a
   /// bookcase showed one plank sliding away from the rest and the others only
@@ -156,7 +180,18 @@ class RoomPainter extends CustomPainter {
       ..strokeWidth = 2;
     canvas.drawLine(Offset(0, origin.dy), Offset(size.width, origin.dy), floor);
 
-    if (surfaces) _paintSurfaces(canvas, size);
+    if (surfaces) _paintSkirting(canvas, size);
+    for (final piece in pieces) {
+      paintProp(
+        canvas,
+        _w2s(Offset(piece.x, piece.y + piece.h)) &
+            Size(piece.w * scale, piece.h * scale),
+        piece.kind,
+        room: pieceColor ?? plank,
+        chosen: piece.chosen,
+      );
+    }
+    if (surfaces) _paintShelfShadows(canvas);
 
     // Segments, drawn by kind (the one being dragged is shifted live).
     final plankPaint = Paint()..color = plank.withValues(alpha: 0.85);
@@ -266,13 +301,9 @@ class RoomPainter extends CustomPainter {
     }
   }
 
-  /// The skirting board, and a soft contact shadow under every plank.
-  ///
-  /// The shadow is drawn by the room rather than baked into anything, so every
-  /// object in it — a shelf now, a prop later — sits on the same imagined light.
-  /// That consistency does more for the picture than the shadow itself.
-  void _paintSurfaces(Canvas canvas, Size size) {
-    // Skirting: a band above the floor line, in metres so it scales with zoom.
+  /// The skirting board: a band above the floor line, in metres so it scales
+  /// with zoom.
+  void _paintSkirting(Canvas canvas, Size size) {
     final skirtingPx = skirtingMetres * scale;
     if (skirtingPx > 2) {
       canvas.drawRect(
@@ -287,7 +318,15 @@ class RoomPainter extends CustomPainter {
           ..strokeWidth = 1,
       );
     }
+  }
 
+  /// A soft contact shadow under every plank, falling on whatever hangs behind
+  /// it as well.
+  ///
+  /// The shadow is drawn by the room rather than baked into anything, so every
+  /// shelf sits on the same imagined light. That consistency does more for the
+  /// picture than the shadow itself.
+  void _paintShelfShadows(Canvas canvas) {
     for (final s in shelves) {
       if (!ShelfKind.parse(s.kind).holdsBooks) continue;
       final d = draggingIds.contains(s.id) ? shelfDelta.value : Offset.zero;
@@ -372,6 +411,8 @@ class RoomPainter extends CustomPainter {
       old.surfaces != surfaces ||
       !setEquals(old.highlightIds, highlightIds) ||
       !listEquals(old.outlines, outlines) ||
+      !listEquals(old.pieces, pieces) ||
+      old.pieceColor != pieceColor ||
       old.shelves != shelves ||
       old._origin != _origin ||
       old.camera != camera ||

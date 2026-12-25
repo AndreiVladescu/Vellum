@@ -143,6 +143,8 @@ MIGRATED=(
   lib/physical/physical_libraries_page.dart
   lib/physical/physical_metrics.dart
   lib/physical/placement_toolbar.dart
+  lib/physical/prop_art.dart
+  lib/physical/prop_sheets.dart
   lib/physical/publish_room.dart
   lib/physical/room_backdrop.dart
   lib/physical/room_gestures.dart

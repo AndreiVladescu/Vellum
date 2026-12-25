@@ -587,11 +587,12 @@ class PhysicalShelves extends Table {
   Set<Column> get primaryKey => {id};
 }
 
-/// A decorative object standing in a room (next features #10).
+/// A decorative object in a room: on a shelf, on the wall or on the floor
+/// (next features #10).
 ///
-/// **App-local, like the backdrop and the room's colours.** The published
-/// document is geometry — where the books are — and a statuette is not that.
-/// Nothing here syncs, which is also why it costs no server migration.
+/// **App-local, like the backdrop and the room's colours**, so it costs no
+/// server migration. It leaves this device only inside the published room
+/// document (`physical/layout_doc.dart`), which the server stores unread.
 ///
 /// `(x, y)` is the bottom-left corner in world metres, exactly like a book
 /// placement, so a prop settles onto a shelf through the same code books do.
@@ -619,6 +620,9 @@ class RoomProps extends Table {
   /// the things that really do stand at the edge: a photo frame, a plant whose
   /// leaves fall across the books. Per prop, because a room usually wants both.
   BoolColumn get inFront => boolean().withDefault(const Constant(false))();
+
+  /// The colour picked for it (ARGB), or null to match the room.
+  IntColumn get color => integer().nullable()();
   DateTimeColumn get createdAt => dateTime().withDefault(currentDateAndTime)();
 
   @override
@@ -897,7 +901,7 @@ class VellumDatabase extends _$VellumDatabase {
       : super(executor ?? _openConnection());
 
   @override
-  int get schemaVersion => 44;
+  int get schemaVersion => 45;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -1467,6 +1471,13 @@ class VellumDatabase extends _$VellumDatabase {
             // nothing older to fill it from.
             if (!(await tableNames()).contains('up_next')) {
               await m.createTable(upNext);
+            }
+          }
+          if (from < 45) {
+            // App-local, so no server migration. Null is "match the room",
+            // which is how every decoration was drawn before this.
+            if (!(await columnsOf('room_props')).contains('color')) {
+              await m.addColumn(roomProps, roomProps.color);
             }
           }
         },

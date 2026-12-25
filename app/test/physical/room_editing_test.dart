@@ -16,6 +16,7 @@ import 'package:vellum/l10n/gen/app_localizations.dart';
 import 'package:vellum/physical/environment_editor_page.dart';
 import 'package:vellum/physical/physical_metrics.dart';
 import 'package:vellum/physical/room_measure.dart';
+import 'package:vellum/physical/room_painter.dart';
 import 'package:vellum/physical/room_prop.dart';
 import 'package:vellum/settings/app_settings.dart';
 import 'package:vellum/shelf/shelf_view.dart' show SpineFace;
@@ -268,6 +269,192 @@ void main() {
       await settle(tester);
       expect(await boxes(tester), isEmpty);
       expect((await props(tester))['vase'], const Offset(0.5, 1));
+      await close(tester);
+    });
+  });
+
+  group('on the wall and the floor', () {
+    // The room opens at 300 px to the metre, its (0, 0) 40 px in from the left
+    // and 90 px up from the bottom of the canvas.
+    Offset at(WidgetTester tester, double x, double y) =>
+        Offset(40 + x * 300, 800 - 90 - y * 300);
+
+    Future<RoomProp> only(WidgetTester tester, PropKind kind) => db(
+        tester,
+        () async => (await repo.layout.watchProps(env).first)
+            .singleWhere((p) => p.kind == kind.name));
+
+    testWidgets('nothing pushes books about, falls, or rides a shelf',
+        (tester) async {
+      await open(tester, () async {
+        await shelf();
+        await repo.layout.placeBook(env, 'b0', x: 0.1, y: 1);
+        await repo.layout.placeBook(env, 'b1', x: 0.6, y: 1);
+        // Both across the shelf, the picture with its foot right on it.
+        await repo.layout
+            .addProp(env, kind: PropKind.framedPicture, x: 0.3, y: 1);
+        await repo.layout.addProp(env, kind: PropKind.floorLamp, x: 1, y: 0);
+      });
+      await shelfMenu(tester, 0, 'Tidy this shelf…');
+      await tester.tap(find.text('By title'));
+      await settle(tester);
+      final after = await boxes(tester);
+      expect(after['b1']!.left, closeTo(thickness, 0.001),
+          reason: 'packed straight through both');
+      await shelfMenu(tester, 1, 'Edit this segment…');
+      await tester.enterText(
+          find.descendant(
+              of: find.byType(AlertDialog), matching: find.byType(TextField))
+              .at(2),
+          '0.6');
+      await tester.tap(find.byType(FilledButton).last);
+      await settle(tester);
+      expect((await boxes(tester))['b0']!.top, closeTo(0.6, 1e-9));
+      final picture = await only(tester, PropKind.framedPicture);
+      final lamp = await only(tester, PropKind.floorLamp);
+      expect((picture.x, picture.y), (0.3, 1.0));
+      expect((lamp.x, lamp.y), (1.0, 0.0));
+      await close(tester);
+    });
+
+    testWidgets('a picture stays where it is dragged, a lamp on the floor',
+        (tester) async {
+      await open(tester, () async {
+        await shelf(x2: 0.5);
+        await repo.layout
+            .addProp(env, kind: PropKind.framedPicture, x: 1, y: 1);
+        await repo.layout.addProp(env, kind: PropKind.floorLamp, x: 2, y: 0);
+      });
+      await tester.dragFrom(at(tester, 1.2, 1.2), const Offset(150, -90));
+      await settle(tester);
+      final picture = await only(tester, PropKind.framedPicture);
+      expect(picture.x, closeTo(1.5, 0.07));
+      expect(picture.y, closeTo(1.3, 0.07));
+      await tester.dragFrom(at(tester, 2.2, 0.5), const Offset(150, -90));
+      await settle(tester);
+      final lamp = await only(tester, PropKind.floorLamp);
+      expect(lamp.x, closeTo(2.5, 0.07));
+      expect(lamp.y, 0);
+      await close(tester);
+    });
+
+    testWidgets('they go behind the shelves until brought in front',
+        (tester) async {
+      await open(tester, () async {
+        await shelf();
+        await repo.layout.placeBook(env, 'b0', x: 0.5, y: 1);
+        await repo.layout.addProp(env, kind: PropKind.armchair, x: 0.1, y: 0.4);
+      });
+      Iterable<PropKind> behind() => tester
+          .widgetList<CustomPaint>(find.byType(CustomPaint))
+          .map((p) => p.painter)
+          .whereType<RoomPainter>()
+          .single
+          .pieces
+          .map((p) => p.kind);
+      expect(behind(), [PropKind.armchair]);
+      // The book in front of it is what a right-click reaches.
+      await tester.tapAt(tester.getCenter(spine(0)), buttons: kSecondaryButton);
+      await settle(tester);
+      expect(find.text('Open book'), findsOneWidget);
+      await tester.tapAt(const Offset(900, 100));
+      await settle(tester);
+
+      await tester.tapAt(at(tester, 0.3, 0.6), buttons: kSecondaryButton);
+      await settle(tester);
+      await tester.tap(find.text('Bring in front of the shelves'));
+      await settle(tester);
+      expect(behind(), isEmpty);
+      expect(find.byType(PropArt), findsOneWidget);
+      await tester.tapAt(tester.getCenter(spine(0)), buttons: kSecondaryButton);
+      await settle(tester);
+      expect(find.text('Send behind the shelves'), findsOneWidget,
+          reason: 'now the chair is on top');
+      await tester.tap(find.text('Send behind the shelves'));
+      await settle(tester);
+      expect(behind(), [PropKind.armchair]);
+      await close(tester);
+    });
+
+    testWidgets('a colour and a size picked in the sheet go on the ornament',
+        (tester) async {
+      await open(tester, () async {
+        await shelf();
+        await repo.layout.placeBook(env, 'b0', x: 0.62, y: 1);
+        await repo.layout.addProp(env, kind: PropKind.vase, x: 0.5, y: 1);
+      });
+      await tester.tapAt(tester.getCenter(find.byType(PropArt)),
+          buttons: kSecondaryButton);
+      await settle(tester);
+      await tester.tap(find.text('Colour and size…'));
+      await settle(tester);
+      await tester.tap(find.text('Sea'));
+      await settle(tester);
+      var vase = await only(tester, PropKind.vase);
+      expect(vase.color, PropColor.sea.argb);
+      expect((vase.x, vase.widthM), (0.5, PropKind.vase.width));
+
+      await tester.drag(find.byType(Slider), const Offset(1000, 0));
+      await settle(tester);
+      vase = await only(tester, PropKind.vase);
+      expect(vase.widthM, closeTo(PropKind.vase.width * 1.6, 1e-9));
+      expect(vase.heightM, closeTo(PropKind.vase.height * 1.6, 1e-9));
+      expect(vase.y, 1);
+      final solid = PropKind.vase.solidSpan(vase.x, vase.widthM);
+      final book = (await boxes(tester))['b0']!;
+      expect(solid.x + solid.w <= book.left + 1e-6 || solid.x >= book.right,
+          isTrue,
+          reason: 'it grew into the book');
+
+      await tester.tap(find.text('Normal size'));
+      await tester.tap(find.text('Match the room'));
+      await settle(tester);
+      vase = await only(tester, PropKind.vase);
+      expect(vase.color, isNull);
+      expect(vase.x, closeTo(0.5, 1e-9));
+      expect(vase.widthM, closeTo(PropKind.vase.width, 1e-9));
+      await close(tester);
+    });
+
+    testWidgets('one added from the picker is not put behind a bookcase',
+        (tester) async {
+      await open(tester, () async {
+        // Across the middle of the view.
+        for (final y in [0.4, 0.8, 1.2, 1.6]) {
+          await repo.layout.addShelf(env, x1: 1, y1: y, x2: 2, y2: y);
+        }
+        await repo.layout.addShelf(env,
+            x1: 1, y1: 0, x2: 1, y2: 1.6, kind: ShelfKind.panel);
+        await repo.layout.addShelf(env,
+            x1: 2, y1: 0, x2: 2, y2: 1.6, kind: ShelfKind.panel);
+      });
+      Future<void> add(String name) async {
+        await tester.tap(find.byIcon(Icons.more_vert));
+        await settle(tester);
+        await tester.tap(find.text('Add a decoration…'));
+        await settle(tester);
+        await tester.scrollUntilVisible(find.text(name), 200,
+            scrollable: find
+                .descendant(
+                    of: find.byType(CustomScrollView),
+                    matching: find.byType(Scrollable))
+                .first);
+        await tester.tap(find.text(name));
+        await settle(tester);
+      }
+
+      await add('Wall clock');
+      final clock = await only(tester, PropKind.wallClock);
+      expect(clock.x + clock.widthM <= 1 || clock.x >= 2 || clock.y >= 1.6,
+          isTrue,
+          reason: 'at ${clock.x}, ${clock.y}');
+      await add('Armchair');
+      final chair = await only(tester, PropKind.armchair);
+      expect(chair.y, 0);
+      expect(chair.x + chair.widthM <= 1 || chair.x >= 2, isTrue,
+          reason: 'at ${chair.x}');
+      await add('Globe');
+      expect((await only(tester, PropKind.globe)).y, isIn([0.4, 0.8, 1.2, 1.6]));
       await close(tester);
     });
   });

@@ -7,6 +7,7 @@
 // that books make room for it.
 import 'dart:io';
 
+import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -35,14 +36,56 @@ void main() {
   });
 
   group('the kinds', () {
-    test('all have a sensible shelf-sized footprint', () {
+    test('all have a sensible footprint for where they go', () {
       for (final kind in PropKind.values) {
         expect(kind.width, greaterThan(0));
         expect(kind.height, greaterThan(0));
-        // Nothing here should be taller than a shelf gap or wider than a shelf.
-        expect(kind.height, lessThan(0.35), reason: '${kind.name} is enormous');
-        expect(kind.width, lessThan(0.35), reason: '${kind.name} is enormous');
+        // Nothing on a shelf should be taller than the gap or wider than the
+        // shelf, and nothing else taller than a person.
+        final most = kind.place == PropPlace.shelf ? 0.35 : 1.6;
+        expect(kind.height, lessThan(most), reason: '${kind.name} is enormous');
+        expect(kind.width, lessThan(most), reason: '${kind.name} is enormous');
       }
+    });
+
+    test('the first six keep their names and sizes', () {
+      // Both are in databases and published rooms.
+      expect({
+        for (final k in PropKind.values.take(6)) k.name: (k.width, k.height),
+      }, {
+        'statuette': (0.08, 0.18),
+        'plant': (0.16, 0.24),
+        'vase': (0.11, 0.22),
+        'clock': (0.13, 0.13),
+        'boxes': (0.22, 0.14),
+        'bookend': (0.02, 0.15),
+      });
+    });
+
+    test('each can be told from the others by its description', () {
+      final about = {for (final k in PropKind.values) k.about};
+      expect(about, hasLength(PropKind.values.length));
+      expect(about.every((a) => a.isNotEmpty && !a.contains('\n')), isTrue);
+    });
+
+    test('only what stands on a shelf is in the way of books', () {
+      for (final kind in PropKind.values) {
+        expect(kind.blocksBooks, kind.place == PropPlace.shelf);
+        expect(kind.layerOf(inFront: true), PropLayer.front);
+        expect(
+          kind.layerOf(inFront: false),
+          kind.place == PropPlace.shelf
+              ? PropLayer.behindBooks
+              : PropLayer.behindShelves,
+        );
+      }
+    });
+
+    test('a picture stays where it is let go, a chair on the floor', () {
+      expect(PropKind.framedPicture.restingAt(1, 1.4), (x: 1.0, y: 1.4));
+      expect(PropKind.framedPicture.restingAt(1, -0.2), (x: 1.0, y: 0.0));
+      expect(PropKind.armchair.restingAt(1, 1.4), (x: 1.0, y: 0.0));
+      expect(PropKind.vase.restingAt(1, 1.4), isNull);
     });
 
     test('an unknown kind still occupies its space', () {
@@ -54,7 +97,95 @@ void main() {
     });
   });
 
+  group('a free spot', () {
+    const view = (left: 0.0, right: 4.0, bottom: -0.2, top: 2.4);
+    ({double x, double y})? find(
+      List<({double x, double y, double w, double h})> taken, {
+      bool onFloor = false,
+    }) =>
+        freeSpotNear(
+          x: 1.75,
+          y: 1.0,
+          w: 0.5,
+          h: 0.4,
+          view: view,
+          taken: taken,
+          onFloor: onFloor,
+        );
+
+    test('is the wanted one when nothing is there', () {
+      final spot = find(const [])!;
+      expect(spot.x, closeTo(1.75, 0.03));
+      expect(spot.y, closeTo(1.0, 0.03));
+    });
+
+    test('is clear of a bookcase, and inside the view', () {
+      const bookcase = (x: 1.5, y: 0.0, w: 1.0, h: 1.8);
+      final spot = find(const [bookcase])!;
+      expect(
+          spot.x + 0.5 <= 1.5 || spot.x >= 2.5 || spot.y >= 1.8, isTrue,
+          reason: '$spot is behind the bookcase');
+      expect(spot.x, inInclusiveRange(0, 3.5));
+      expect(spot.y, inInclusiveRange(0, 2.0));
+    });
+
+    test('on the floor is on the floor', () {
+      final spot = find(const [(x: 1.5, y: 0.0, w: 1.0, h: 1.8)], onFloor: true)!;
+      expect(spot.y, 0);
+      expect(spot.x + 0.5 <= 1.5 || spot.x >= 2.5, isTrue);
+    });
+
+    test('is none when the view is full', () {
+      expect(find(const [(x: -1.0, y: -1.0, w: 9.0, h: 9.0)]), isNull);
+    });
+  });
+
   group('storage', () {
+    test('a new one has its natural colour, unless told to match the room',
+        () async {
+      for (final kind in PropKind.values) {
+        await repo.layout.addProp(envId, kind: kind, x: 0, y: 1);
+      }
+      for (final p in await repo.layout.watchProps(envId).first) {
+        expect(p.color, PropKind.parse(p.kind).natural.argb, reason: p.kind);
+        await repo.layout.deleteProp(p.id);
+      }
+      await repo.layout.addProp(envId,
+          kind: PropKind.globe, x: 0, y: 1, color: const Value(null));
+      expect((await repo.layout.watchProps(envId).first).single.color, isNull);
+    });
+
+    test('one can be given another colour and size', () async {
+      final id = await repo.layout
+          .addProp(envId, kind: PropKind.globe, x: 0.4, y: 1.0);
+      await repo.layout.markPublished(envId, 3);
+
+      await repo.layout.restyleProp(id,
+          x: 0.3, y: 1.0, width: 0.4, height: 0.56, color: PropColor.sea.argb);
+      final prop = (await repo.layout.watchProps(envId).first).single;
+      expect(prop.color, PropColor.sea.argb);
+      expect((prop.x, prop.widthM, prop.heightM), (0.3, 0.4, 0.56));
+      expect((await repo.layout.environment(envId))!.needsPublish, isTrue);
+
+      await repo.layout.restyleProp(id,
+          x: 0.3, y: 1.0, width: 0.4, height: 0.56, color: null);
+      expect((await repo.layout.watchProps(envId).first).single.color, isNull,
+          reason: 'back to matching the room');
+    });
+
+    test('come back to front: wall, shelf, floor', () async {
+      for (final k in [
+        PropKind.floorLamp,
+        PropKind.vase,
+        PropKind.framedPicture,
+      ]) {
+        await repo.layout.addProp(envId, kind: k, x: 0, y: 0);
+      }
+      expect([
+        for (final p in await repo.layout.watchProps(envId).first) p.kind,
+      ], ['framedPicture', 'vase', 'floorLamp']);
+    });
+
     test('a prop is stored where it was put, at its own size', () async {
       final id = await repo.layout.addProp(
         envId,
@@ -134,20 +265,29 @@ void main() {
   testWidgets('every kind draws without throwing', (tester) async {
     // Cheap, and it catches the one thing that would take the whole room down:
     // a Path built from a bad value.
+    // At no size at all as well: a room zoomed right out.
     for (final kind in PropKind.values) {
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Center(
-            child: SizedBox(
-              width: kind.width * 300,
-              height: kind.height * 300,
-              child: PropArt(kind: kind, color: Colors.brown),
+      for (final (px, chosen) in [
+        (300.0, null),
+        (300.0, Color(PropColor.moss.argb)),
+        (20.0, null),
+        (0.0, null),
+      ]) {
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Center(
+              child: SizedBox(
+                width: kind.width * px,
+                height: kind.height * px,
+                child:
+                    PropArt(kind: kind, color: Colors.brown, chosen: chosen),
+              ),
             ),
           ),
-        ),
-      );
-      await tester.pump();
-      expect(tester.takeException(), isNull, reason: '${kind.name} threw');
+        );
+        await tester.pump();
+        expect(tester.takeException(), isNull, reason: '${kind.name} threw');
+      }
     }
   });
   group('the solid part is not the drawn part', () {

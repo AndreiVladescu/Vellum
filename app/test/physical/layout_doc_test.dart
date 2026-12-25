@@ -7,6 +7,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vellum/data/database.dart';
@@ -451,5 +452,121 @@ void main() {
     final parsed = parseLayoutDoc(doc);
     expect(parsed.props, isEmpty);
     expect(parsed.shelves, isNotEmpty);
+  });
+
+  group('decorations on the wall and the floor', () {
+    Future<String> furnished() async {
+      final envId = await seedRoom();
+      await repo.layout.addProp(envId,
+          kind: PropKind.globe, x: 0.5, y: 1, color: Value(PropColor.sea.argb));
+      final chair = await repo.layout.addProp(envId,
+          kind: PropKind.armchair, x: 3, y: 0, color: const Value(null));
+      await repo.layout.setPropInFront(chair, true);
+      await repo.layout.addProp(envId,
+          kind: PropKind.framedPicture,
+          x: 1,
+          y: 1.8,
+          color: Value(PropColor.walnut.argb));
+      return envId;
+    }
+
+    /// What is in the room, by kind: colour and whether it is in front.
+    Future<Map<String, (int?, bool)>> props(
+            LibraryRepository repo, String envId) async =>
+        {
+          for (final p in await repo.layout.watchProps(envId).first)
+            p.kind: (p.color, p.inFront),
+        };
+
+    Map<String, dynamic> wire(Map<String, dynamic> doc) =>
+        jsonDecode(jsonEncode(doc)) as Map<String, dynamic>;
+
+    test('are listed where an older app does not look', () async {
+      // It would draw a kind it doesn't know as boxes that books go round.
+      final doc = await docFor(await furnished());
+      List<Object?> kinds(String key) =>
+          [for (final p in doc[key] as List) (p as Map)['kind']];
+      expect(kinds('props'), ['globe']);
+      expect(kinds('decor'), ['framedPicture', 'armchair']);
+      expect(((doc['props'] as List).single as Map)['color'], '#3e8386');
+    });
+
+    test('arrive with their colours and depth', () async {
+      final envId = await furnished();
+      final doc = wire(await docFor(envId));
+      final dir = Directory.systemTemp.createTempSync('vellum_layout_decor');
+      final other = await LibraryRepository.forTesting(
+          VellumDatabase(NativeDatabase.memory()), dir);
+      await applyLayoutDoc(other.db, parseLayoutDoc(doc), revision: 1);
+      expect(await props(other, envId), {
+        'globe': (PropColor.sea.argb, false),
+        'framedPicture': (PropColor.walnut.argb, false),
+        'armchair': (null, true),
+      });
+      await other.db.close();
+      dir.deleteSync(recursive: true);
+    });
+
+    test('and a colour taken off again is taken off', () async {
+      final envId = await furnished();
+      final doc = wire(await docFor(envId));
+      ((doc['props'] as List).single as Map)['color'] = null;
+      await applyLayoutDoc(repo.db, parseLayoutDoc(doc), revision: 2);
+      expect((await props(repo, envId))['globe'], (null, false));
+    });
+
+    test('survive a room published by an app that has none', () async {
+      final envId = await furnished();
+      final doc = wire(await docFor(envId))..remove('decor');
+      for (final p in doc['props'] as List) {
+        (p as Map)
+          ..remove('color')
+          ..remove('in_front');
+      }
+      await applyLayoutDoc(repo.db, parseLayoutDoc(doc), revision: 2);
+      expect(await props(repo, envId), {
+        'globe': (PropColor.sea.argb, false),
+        'framedPicture': (PropColor.walnut.argb, false),
+        'armchair': (null, true),
+      });
+      // But what stood on a shelf and is gone there is gone here.
+      doc['props'] = <Object>[];
+      await applyLayoutDoc(repo.db, parseLayoutDoc(doc), revision: 3);
+      expect((await props(repo, envId)).keys, ['framedPicture', 'armchair']);
+    });
+
+    test('one published without a colour matches the room', () async {
+      final envId = await furnished();
+      final doc = wire(await docFor(envId));
+      ((doc['props'] as List).single as Map).remove('color');
+      await repo.layout.deleteEnvironment(envId);
+      await applyLayoutDoc(repo.db, parseLayoutDoc(doc), revision: 1);
+      expect((await props(repo, envId))['globe'], (null, false));
+    });
+
+    test('one removed elsewhere is removed here', () async {
+      final envId = await furnished();
+      final doc = wire(await docFor(envId))..['decor'] = <Object>[];
+      await applyLayoutDoc(repo.db, parseLayoutDoc(doc), revision: 2);
+      expect((await props(repo, envId)).keys, ['globe']);
+    });
+
+    test('a kind from a newer app is left out, unless it is on a shelf',
+        () async {
+      final doc = wire(await docFor(await furnished()));
+      for (final (key, kind) in [('decor', 'chandelier'), ('props', 'abacus')]) {
+        ((doc[key] as List).first as Map)['kind'] = kind;
+      }
+      expect([for (final p in parseLayoutDoc(doc).props) p.kind],
+          ['abacus', 'armchair']);
+    });
+
+    test('nonsense in a colour is no colour', () async {
+      final doc = wire(await docFor(await furnished()));
+      for (final bad in ['red', '#12', 7, '#12345g']) {
+        ((doc['props'] as List).single as Map)['color'] = bad;
+        expect(parseLayoutDoc(doc).props.first.color.value, isNull);
+      }
+    });
   });
 }

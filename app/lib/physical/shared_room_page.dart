@@ -6,6 +6,7 @@ import '../server/server_client.dart';
 import 'layout_doc.dart';
 import 'physical_metrics.dart';
 import 'room_painter.dart';
+import 'room_prop.dart';
 
 /// Someone else's room, drawn read-only (next features #9).
 ///
@@ -95,6 +96,10 @@ class _SharedRoomPageState extends State<SharedRoomPage> {
       maxY = [maxY, s.y1, s.y2].reduce((a, b) => a > b ? a : b);
     }
     for (final p in room.placements) {
+      maxX = [maxX, p.x + p.widthM].reduce((a, b) => a > b ? a : b);
+      maxY = [maxY, p.y + p.heightM].reduce((a, b) => a > b ? a : b);
+    }
+    for (final p in room.props) {
       maxX = [maxX, p.x + p.widthM].reduce((a, b) => a > b ? a : b);
       maxY = [maxY, p.y + p.heightM].reduce((a, b) => a > b ? a : b);
     }
@@ -210,15 +215,58 @@ class _SharedRoomPageState extends State<SharedRoomPage> {
                       plank: theme.colorScheme.onSurfaceVariant,
                       label: theme.colorScheme.onSurface,
                       shelfDelta: const AlwaysStoppedAnimation(Offset.zero),
+                      pieceColor: theme.colorScheme.tertiary,
+                      pieces: [
+                        for (final p in _propsIn(PropLayer.behindShelves, room))
+                          (
+                            kind: PropKind.parse(p.kind),
+                            x: p.x,
+                            y: p.y,
+                            w: p.widthM,
+                            h: p.heightM,
+                            chosen: _chosen(p),
+                          ),
+                      ],
                     ),
                   ),
                 ),
+                for (final p in _propsIn(PropLayer.behindBooks, room))
+                  _prop(p, theme),
                 for (final p in room.placements) _book(p, theme),
+                for (final p in _propsIn(PropLayer.front, room))
+                  _prop(p, theme),
               ],
             ),
           ),
         );
       },
+    );
+  }
+
+  Iterable<ParsedProp> _propsIn(PropLayer layer, ParsedLayout room) =>
+      room.props.where((p) =>
+          PropKind.parse(p.kind).layerOf(
+              inFront: p.inFront.present && p.inFront.value) ==
+          layer);
+
+  Color? _chosen(ParsedProp p) => p.color.present && p.color.value != null
+      ? Color(p.color.value!)
+      : null;
+
+  Widget _prop(ParsedProp p, ThemeData theme) {
+    final topLeft = _worldToScreen(Offset(p.x, p.y + p.heightM));
+    return Positioned(
+      left: topLeft.dx,
+      top: topLeft.dy,
+      width: p.widthM * _scale,
+      height: p.heightM * _scale,
+      child: IgnorePointer(
+        child: PropArt(
+          kind: PropKind.parse(p.kind),
+          color: theme.colorScheme.tertiary,
+          chosen: _chosen(p),
+        ),
+      ),
     );
   }
 

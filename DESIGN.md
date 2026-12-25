@@ -1152,6 +1152,25 @@ that stays intentionally simple and data-driven so it's easy to extend.
   deleting the row itself. The canvas and its gesture/settle logic live in
   `lib/physical/`.
 
+**Decorations** (`room_prop.dart`, drawn in `prop_art.dart`) belong on a shelf,
+on the wall or on the floor, and `PropPlace` decides everything else about them:
+
+- Only what stands on a **shelf** is a thing to books: they go round it, and it
+  falls and rides a dragged shelf as they do. What hangs on the **wall** stays
+  where it is let go, and what stands on the **floor** slides along the floor
+  line. Neither ever moves a book.
+- Wall and floor pieces are painted by `RoomPainter`, before the shelves, so
+  furniture stands in front of them; "bring in front" lifts one over the books.
+  Hit-testing follows the same three layers (`PropLayer`).
+- They are drawn in code from one colour. Null in `room_props.color` (schema 45,
+  app-local) means the theme's, which is what everything placed before had; a
+  colour goes on the made part of the thing, and leaves, flames and paper then
+  take their own. A new piece is saved with its kind's `natural` colour, so a
+  null is an older ornament or somebody's choice, and is never filled in.
+- Published rooms list wall and floor pieces apart from the rest, so an app that
+  doesn't know them can't take them for boxes (docs/LAYOUT_DOC.md).
+- `PropKind` names are stored and published: add kinds, never rename one.
+
 ## Metadata fetching
 
 The app and the server ask the same free catalogues, several at once, none of

@@ -14,7 +14,7 @@ import '../physical/bookcase_template.dart' show BookcaseStyle;
 import '../physical/locate.dart' show TidySort;
 import '../physical/physical_metrics.dart' show BookFormat;
 import '../physical/room_measure.dart' show ShelfKind;
-import '../physical/room_prop.dart' show PropKind;
+import '../physical/room_prop.dart' show PropColor, PropKind, PropPlace;
 import '../dedupe/merge_service.dart' show MergeConflict;
 import '../server/background_sync.dart';
 import '../server/server_client.dart' show ServerErrorKind, classifyServerError;
@@ -316,6 +316,46 @@ extension PropKindL10n on PropKind {
     PropKind.clock => l10n.roomPropClock,
     PropKind.boxes => l10n.roomPropBoxes,
     PropKind.bookend => l10n.roomPropBookend,
+    PropKind.photoFrame => l10n.roomPropPhotoFrame,
+    PropKind.candle => l10n.roomPropCandle,
+    PropKind.tableLamp => l10n.roomPropTableLamp,
+    PropKind.globe => l10n.roomPropGlobe,
+    PropKind.sleepingCat => l10n.roomPropSleepingCat,
+    PropKind.mug => l10n.roomPropMug,
+    PropKind.trailingPlant => l10n.roomPropTrailingPlant,
+    PropKind.hourglass => l10n.roomPropHourglass,
+    PropKind.radio => l10n.roomPropRadio,
+    PropKind.camera => l10n.roomPropCamera,
+    PropKind.framedPicture => l10n.roomPropFramedPicture,
+    PropKind.wallClock => l10n.roomPropWallClock,
+    PropKind.bunting => l10n.roomPropBunting,
+    PropKind.hangingPlant => l10n.roomPropHangingPlant,
+    PropKind.floorPlant => l10n.roomPropFloorPlant,
+    PropKind.floorLamp => l10n.roomPropFloorLamp,
+    PropKind.armchair => l10n.roomPropArmchair,
+    PropKind.stepStool => l10n.roomPropStepStool,
+  };
+}
+
+extension PropPlaceL10n on PropPlace {
+  String labelOf(L10n l10n) => switch (this) {
+    PropPlace.shelf => l10n.roomPlaceShelf,
+    PropPlace.wall => l10n.roomPlaceWall,
+    PropPlace.floor => l10n.roomPlaceFloor,
+  };
+}
+
+extension PropColorL10n on PropColor {
+  String labelOf(L10n l10n) => switch (this) {
+    PropColor.sand => l10n.roomColourSand,
+    PropColor.brass => l10n.roomColourBrass,
+    PropColor.terracotta => l10n.roomColourTerracotta,
+    PropColor.berry => l10n.roomColourBerry,
+    PropColor.moss => l10n.roomColourMoss,
+    PropColor.sea => l10n.roomColourSea,
+    PropColor.blue => l10n.roomColourBlue,
+    PropColor.walnut => l10n.roomColourWalnut,
+    PropColor.slate => l10n.roomColourSlate,
   };
 }
 

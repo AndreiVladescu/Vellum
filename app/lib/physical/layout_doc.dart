@@ -18,6 +18,7 @@ import '../data/database.dart';
 import '../l10n/gen/app_localizations.dart';
 import 'layout_repository.dart' show PlacedBook;
 import 'physical_metrics.dart';
+import 'room_prop.dart';
 
 /// The version this app writes, and the highest it will read. A reader that
 /// meets a higher one refuses: a partially understood room is a wrong room.
@@ -100,15 +101,31 @@ Map<String, dynamic> buildLayoutDoc({
       // exactly what it had.
       'props': [
         for (final prop in props)
-          {
-            'id': prop.id,
-            'kind': prop.kind,
-            'x': prop.x,
-            'y': prop.y,
-            'width_m': prop.widthM,
-            'height_m': prop.heightM,
-          },
+          if (PropKind.parse(prop.kind).blocksBooks) _propJson(prop),
       ],
+      // What hangs on the wall or stands on the floor, apart from the rest.
+      // An app from before these existed reads a prop it doesn't know as a
+      // stack of boxes that books have to go round; a list it has never heard
+      // of it leaves alone. So does the console.
+      'decor': [
+        for (final prop in props)
+          if (!PropKind.parse(prop.kind).blocksBooks) _propJson(prop),
+      ],
+    };
+
+Map<String, dynamic> _propJson(RoomProp prop) => {
+      'id': prop.id,
+      'kind': prop.kind,
+      'x': prop.x,
+      'y': prop.y,
+      'width_m': prop.widthM,
+      'height_m': prop.heightM,
+      'in_front': prop.inFront,
+      // Written even when there is none: "matches the room" and "published by
+      // an app that has no colours" have to be told apart.
+      'color': prop.color == null
+          ? null
+          : '#${(prop.color! & 0xFFFFFF).toRadixString(16).padLeft(6, '0')}',
     };
 
 double _thicknessOf(PlacedBook pb) => PhysicalMetrics.thickness(
@@ -131,6 +148,7 @@ class ParsedLayout {
     required this.shelves,
     required this.placements,
     this.props = const [],
+    this.hasDecor = false,
   });
 
   final String environmentId;
@@ -138,8 +156,13 @@ class ParsedLayout {
   final List<ParsedShelf> shelves;
   final List<ParsedPlacement> placements;
 
-  /// Empty for a document published before props were part of one.
+  /// Everything decorative, on shelves, wall and floor alike. Empty for a
+  /// document published before props were part of one.
   final List<ParsedProp> props;
+
+  /// Whether the publisher knew about the wall and the floor. One that didn't
+  /// says nothing about what is there, so nothing there may be removed.
+  final bool hasDecor;
 }
 
 class ParsedProp {
@@ -150,6 +173,8 @@ class ParsedProp {
     required this.y,
     required this.widthM,
     required this.heightM,
+    this.inFront = const Value.absent(),
+    this.color = const Value.absent(),
   });
 
   final String id;
@@ -159,6 +184,10 @@ class ParsedProp {
   /// what to draw.
   final String kind;
   final double x, y, widthM, heightM;
+
+  /// Absent when the document doesn't say, which leaves a known prop as it is.
+  final Value<bool> inFront;
+  final Value<int?> color;
 }
 
 class ParsedShelf {
@@ -265,19 +294,42 @@ ParsedLayout parseLayoutDoc(Map<String, dynamic> doc) {
             format: raw['format']?.toString(),
           ),
     ],
+    hasDecor: doc['decor'] is List,
     props: [
       for (final raw in (doc['props'] as List? ?? const []))
-        if (raw is Map && raw['id'] != null)
-          ParsedProp(
-            id: raw['id'].toString(),
-            kind: raw['kind']?.toString() ?? 'boxes',
-            x: _num(raw['x']),
-            y: _num(raw['y']),
-            widthM: _num(raw['width_m']),
-            heightM: _num(raw['height_m']),
-          ),
+        if (raw is Map && raw['id'] != null) _parseProp(raw),
+      // A kind this version doesn't have is left out rather than drawn as
+      // boxes: it is not in any book's way, so nothing goes wrong without it.
+      if (doc['decor'] case final List decor)
+        for (final raw in decor)
+          if (raw is Map &&
+              raw['id'] != null &&
+              PropKind.tryParse(raw['kind']?.toString()) != null)
+            _parseProp(raw),
     ],
   );
+}
+
+ParsedProp _parseProp(Map<dynamic, dynamic> raw) => ParsedProp(
+      id: raw['id'].toString(),
+      kind: raw['kind']?.toString() ?? 'boxes',
+      x: _num(raw['x']),
+      y: _num(raw['y']),
+      widthM: _num(raw['width_m']),
+      heightM: _num(raw['height_m']),
+      inFront: switch (raw['in_front']) {
+        final bool inFront => Value(inFront),
+        _ => const Value.absent(),
+      },
+      color: raw.containsKey('color')
+          ? Value(_colorOf(raw['color']))
+          : const Value.absent(),
+    );
+
+/// `#rrggbb` as an opaque ARGB value; null for null and for anything else.
+int? _colorOf(Object? raw) {
+  if (raw is! String || !RegExp(r'^#[0-9a-fA-F]{6}$').hasMatch(raw)) return null;
+  return 0xFF000000 | int.parse(raw.substring(1), radix: 16);
 }
 
 double _num(Object? value) => (value as num?)?.toDouble() ?? 0;
@@ -349,14 +401,23 @@ Future<int> applyLayoutDoc(
               y: prop.y,
               widthM: prop.widthM,
               heightM: prop.heightM,
+              inFront: prop.inFront,
+              color: prop.color,
             ),
           );
     }
     final keepProps = {for (final p in layout.props) p.id};
+    final notOnShelves = [
+      for (final kind in PropKind.values)
+        if (!kind.blocksBooks) kind.name,
+    ];
     await (db.delete(db.roomProps)
           ..where((p) =>
               p.environmentId.equals(layout.environmentId) &
-              p.id.isNotIn(keepProps)))
+              p.id.isNotIn(keepProps) &
+              (layout.hasDecor
+                  ? const Constant(true)
+                  : p.kind.isNotIn(notOnShelves))))
         .go();
 
     final knownBooks = {

@@ -28,6 +28,7 @@ import 'locate.dart';
 import 'make_room.dart';
 import 'physical_metrics.dart';
 import 'placement_toolbar.dart';
+import 'prop_sheets.dart';
 import 'room_backdrop.dart';
 import 'room_measure.dart';
 import 'room_painter.dart';
@@ -351,7 +352,7 @@ class _EnvironmentEditorPageState extends State<EnvironmentEditorPage>
     final seg = SettleSegment(x1: s.x1, y1: s.y1, x2: s.x2, y2: s.y2);
     return [
       for (final prop in _props)
-        if (restsOnShelf(
+        if (PropKind.parse(prop.kind).blocksBooks && restsOnShelf(
           SettleBox(x: prop.x, y: prop.y, w: prop.widthM, h: prop.heightM),
           seg,
         ))
@@ -502,13 +503,15 @@ class _EnvironmentEditorPageState extends State<EnvironmentEditorPage>
     // A prop, before the shelf it is standing on — it is drawn on top, so it
     // should be grabbed first.
     if (_dragId == null && _dragPropId == null && !onABook) {
-      for (final prop in _props.reversed) {
-        if (_propRect(prop).contains(focal)) {
-          _dragPropId = prop.id;
-          _propDragPos = Offset(prop.x, prop.y);
-          _grabWorld = _screenToWorld(focal) - _propDragPos;
-          break;
-        }
+      final prop = _propAt(focal, PropLayer.behindBooks) ??
+          // What is behind the shelves is out of reach under a plank.
+          (_shelves.any((s) => _shelfHitRect(s).contains(focal))
+              ? null
+              : _propAt(focal, PropLayer.behindShelves));
+      if (prop != null) {
+        _dragPropId = prop.id;
+        _propDragPos = Offset(prop.x, prop.y);
+        _grabWorld = _screenToWorld(focal) - _propDragPos;
       }
     }
     // Otherwise a shelf — any shelf can be dragged, and the books resting on it
@@ -590,7 +593,11 @@ class _EnvironmentEditorPageState extends State<EnvironmentEditorPage>
       // A prop is one widget with no riders, so a plain setState is cheap
       // enough — the book path needs a notifier because it also moves an
       // overlay and everything resting on the shelf.
-      setState(() => _propDragPos = _screenToWorld(focal) - _grabWorld);
+      final to = _screenToWorld(focal) - _grabWorld;
+      final kind = PropKind.parse(
+          _props.where((p) => p.id == _dragPropId).firstOrNull?.kind);
+      final rest = kind.restingAt(to.dx, to.dy);
+      setState(() => _propDragPos = rest == null ? to : Offset(rest.x, rest.y));
       _moved = true;
       return;
     }
@@ -652,7 +659,10 @@ class _EnvironmentEditorPageState extends State<EnvironmentEditorPage>
     // is no "not on a shelf any more" state for it to fall into.
     if (dragPropId != null) {
       final prop = _props.firstWhere((p) => p.id == dragPropId);
-      if (_moved) {
+      // On the wall or the floor it stays where it was let go.
+      if (_moved && !PropKind.parse(prop.kind).blocksBooks) {
+        repo.layout.moveProp(prop.id, x: _propDragPos.dx, y: _propDragPos.dy);
+      } else if (_moved) {
         final settled = _settle(
           draggedId: prop.id,
           x: _propDragPos.dx,
@@ -804,7 +814,7 @@ class _EnvironmentEditorPageState extends State<EnvironmentEditorPage>
     // head, since anything with a top is somewhere to stack.
     final propBoxes = [
       for (final prop in _props)
-        if (prop.id != draggedId)
+        if (prop.id != draggedId && PropKind.parse(prop.kind).blocksBooks)
           // The *solid* part, not the drawn one. A plant's leaves overhang its
           // pot, and a book tucked under them is what a real shelf looks like;
           // colliding with the artwork left a gap that looked like a bug.
@@ -895,6 +905,7 @@ class _EnvironmentEditorPageState extends State<EnvironmentEditorPage>
     // Ornaments last, when the books have come to rest. They can stand on a
     // book, but nothing stands on them — the same rule as `_settle`.
     for (final prop in props) {
+      if (!PropKind.parse(prop.kind).blocksBooks) continue;
       final surface = surfaceUnder(prop.x, prop.widthM, prop.y);
       if ((surface - prop.y).abs() > 0.001) {
         await repo.layout.moveProp(prop.id, x: prop.x, y: surface);
@@ -924,59 +935,73 @@ class _EnvironmentEditorPageState extends State<EnvironmentEditorPage>
   /// shelf rather than hanging in the air.
   Future<void> _addProp() async {
     final l10n = L10n.of(context);
-    final kind = await showModalBottomSheet<PropKind>(
-      context: context,
-      showDragHandle: true,
-      builder: (sheetContext) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
-              child: Text(l10n.roomPropSheetTitle,
-                  style: Theme.of(sheetContext).textTheme.titleMedium),
-            ),
-            for (final k in PropKind.values)
-              ListTile(
-                leading: SizedBox(
-                  width: 34,
-                  height: 34,
-                  child: PropArt(
-                    kind: k,
-                    color: Theme.of(sheetContext).colorScheme.tertiary,
-                  ),
-                ),
-                title: Text(k.labelOf(l10n)),
-                subtitle: Text(
-                  '${formatDistance(k.width, locale: l10n.localeName)} × '
-                  '${formatDistance(k.height, locale: l10n.localeName)}',
-                ),
-                onTap: () => Navigator.pop(sheetContext, k),
-              ),
-          ],
-        ),
-      ),
-    );
+    final kind = await showPropPicker(context);
     if (kind == null || _origin == null || !mounted) return;
 
     final size = context.size ?? const Size(400, 600);
     final centre = _screenToWorld(Offset(size.width / 2, size.height / 2));
-    final settled = _settle(
-      draggedId: '',
-      x: centre.dx - kind.width / 2,
-      y: centre.dy,
-      w: kind.width,
-      h: kind.height,
-    );
+    final pos = kind.blocksBooks
+        ? _settle(
+            draggedId: '',
+            x: centre.dx - kind.width / 2,
+            y: centre.dy,
+            w: kind.width,
+            h: kind.height,
+          ).pos
+        : _openSpotFor(kind, _canvasKey.currentContext?.size ?? size);
     await repo.layout.addProp(
       widget.environmentId,
       kind: kind,
-      x: settled.pos.dx,
-      y: settled.pos.dy,
+      x: pos.dx,
+      y: pos.dy,
     );
     if (mounted) {
       _say(l10n.roomPropAdded(kind.labelOf(l10n).toLowerCase()));
     }
+  }
+
+  /// Where a new thing for the wall or the floor goes: as near the middle of
+  /// the view as it can be without the furniture hiding it. With no such place
+  /// in view it goes in the middle anyway, and the floor is brought into view.
+  Offset _openSpotFor(PropKind kind, Size size) {
+    if (kind.place == PropPlace.floor &&
+        _worldToScreen(Offset.zero).dy > size.height) {
+      setState(() => _origin = Offset(_origin!.dx, size.height * 0.8));
+    }
+    final centre = _screenToWorld(Offset(size.width / 2, size.height / 2));
+    final low = _screenToWorld(Offset(0, size.height));
+    final high = _screenToWorld(Offset(size.width, 0));
+    final x = centre.dx - kind.width / 2;
+    final y = centre.dy - kind.height / 2;
+    final spot = freeSpotNear(
+      x: x,
+      y: y,
+      w: kind.width,
+      h: kind.height,
+      onFloor: kind.place == PropPlace.floor,
+      view: (left: low.dx, right: high.dx, bottom: low.dy, top: high.dy),
+      taken: [
+        // With 30 cm over each, which is where books and ornaments go.
+        for (final box in furnitureBoxes(_shelves))
+          (
+            x: box.left,
+            y: box.bottom,
+            w: box.right - box.left,
+            h: box.top - box.bottom + 0.3,
+          ),
+        for (final pb in _placed)
+          (
+            x: pb.placement.x,
+            y: pb.placement.y,
+            w: _footOf(pb).w,
+            h: _footOf(pb).h,
+          ),
+        for (final prop in _props)
+          (x: prop.x, y: prop.y, w: prop.widthM, h: prop.heightM),
+      ],
+    );
+    final at = spot ?? kind.restingAt(x, y)!;
+    return Offset(at.x, at.y);
   }
 
   Future<void> _addBookcase() async {
@@ -1202,7 +1227,8 @@ class _EnvironmentEditorPageState extends State<EnvironmentEditorPage>
                   math.max((s.x2 - s.x1).abs(), _barrierThickness),
             ),
         for (final prop in _props)
-          if ((prop.y - surface).abs() <= 0.02)
+          if (PropKind.parse(prop.kind).blocksBooks &&
+              (prop.y - surface).abs() <= 0.02)
             () {
               final span =
                   PropKind.parse(prop.kind).solidSpan(prop.x, prop.widthM);
@@ -1435,18 +1461,16 @@ class _EnvironmentEditorPageState extends State<EnvironmentEditorPage>
   /// Long-press (touch) or right-click (desktop) a book — or, failing that, a
   /// shelf — for a quick menu.
   Future<void> _contextMenuAt(Offset local, Offset global) async {
+    final front = _propAt(local, PropLayer.front);
+    if (front != null) return _propMenu(front, global);
     for (final pb in _placed.reversed) {
       if (_screenRectOf(pb).contains(local)) {
         await _bookMenu(pb, global);
         return;
       }
     }
-    for (final prop in _props.reversed) {
-      if (_propRect(prop).contains(local)) {
-        await _propMenu(prop, global);
-        return;
-      }
-    }
+    final prop = _propAt(local, PropLayer.behindBooks);
+    if (prop != null) return _propMenu(prop, global);
     for (final s in _shelves.reversed) {
       if (_shelfHitRect(s).contains(local)) {
         final picking = _grouping;
@@ -1460,6 +1484,8 @@ class _EnvironmentEditorPageState extends State<EnvironmentEditorPage>
         return;
       }
     }
+    final piece = _propAt(local, PropLayer.behindShelves);
+    if (piece != null) await _propMenu(piece, global);
   }
 
   Future<void> _bookMenu(PlacedBook pb, Offset global) async {
@@ -1506,10 +1532,14 @@ class _EnvironmentEditorPageState extends State<EnvironmentEditorPage>
       items: [
         PopupMenuItem(
           value: 'depth',
-          child: Text(prop.inFront
-              ? l10n.roomMenuSendBehind
-              : l10n.roomMenuBringFront),
+          child: Text(switch ((prop.inFront, kind.blocksBooks)) {
+            (true, true) => l10n.roomMenuSendBehind,
+            (false, true) => l10n.roomMenuBringFront,
+            (true, false) => l10n.roomMenuSendBehindShelves,
+            (false, false) => l10n.roomMenuBringFrontShelves,
+          }),
         ),
+        PopupMenuItem(value: 'style', child: Text(l10n.roomMenuPropStyle)),
         const PopupMenuDivider(),
         PopupMenuItem(
           value: 'remove',
@@ -1522,10 +1552,47 @@ class _EnvironmentEditorPageState extends State<EnvironmentEditorPage>
       await repo.layout.setPropInFront(prop.id, !prop.inFront);
       return;
     }
+    if (choice == 'style') return _stylePropMenu(prop);
     if (choice != 'remove') return;
     await repo.layout.deleteProp(prop.id);
     // Books that were pushed aside by it can spread back out.
     await _applyGravity();
+  }
+
+  /// Changes the colour and size of [prop] while its sheet is open. Always
+  /// worked out from where it stood when the sheet opened, so trying sizes
+  /// doesn't walk it along the shelf.
+  Future<void> _stylePropMenu(RoomProp prop) async {
+    final kind = PropKind.parse(prop.kind);
+    final before = prop.heightM > 0 ? prop.heightM / kind.height : 1.0;
+    await showPropStyle(
+      context,
+      kind: kind,
+      color: prop.color,
+      scale: before,
+      onChanged: (color, scale) {
+        final w = prop.widthM * scale / before;
+        final h = prop.heightM * scale / before;
+        var x = prop.x + (prop.widthM - w) / 2;
+        // A thing on the wall grows about its middle, the rest from its foot.
+        var y = prop.y;
+        if (kind.place == PropPlace.wall) y += (prop.heightM - h) / 2;
+        final rest = kind.restingAt(x, y);
+        if (rest != null) {
+          (x: x, y: y) = rest;
+        } else if (w > prop.widthM) {
+          // Clear of its neighbours if the shelf has room for that, and
+          // overlapping them if not: a shelf below is not where it belongs.
+          final settled =
+              _settle(draggedId: prop.id, x: x, y: y, w: w, h: h);
+          if (settled.onSurface && (settled.pos.dy - y).abs() < 0.02) {
+            x = settled.pos.dx;
+          }
+        }
+        repo.layout.restyleProp(prop.id,
+            x: x, y: y, width: w, height: h, color: color);
+      },
+    );
   }
 
   Future<void> _shelfMenu(PhysicalShelf s, Offset global) async {
@@ -2073,7 +2140,8 @@ class _EnvironmentEditorPageState extends State<EnvironmentEditorPage>
   /// sits in the toolbar rather than behind an accessibility setting.
   void _showRoomContents() {
     final l10n = L10n.of(context);
-    final summaries = summarizeRoom(l10n, shelves: _shelves, placed: _placed);
+    final summaries = summarizeRoom(l10n,
+        shelves: _shelves, placed: _placed, props: _props);
     showModalBottomSheet<void>(
       context: context,
       showDragHandle: true,
@@ -2092,9 +2160,7 @@ class _EnvironmentEditorPageState extends State<EnvironmentEditorPage>
                       leading: const Icon(Icons.shelves),
                       title: Text(shelf.name),
                       subtitle: Text(
-                        shelf.titles.isEmpty
-                            ? l10n.roomShelfEmpty
-                            : shelf.titles.join(', '),
+                        shelf.contentsOf(l10n),
                       ),
                       // One node per shelf reading exactly like the canvas
                       // summary, so both routes say the same thing.
@@ -2303,7 +2369,8 @@ class _EnvironmentEditorPageState extends State<EnvironmentEditorPage>
                       container: true,
                       label: roomSemanticLabel(
                         l10n,
-                        summarizeRoom(l10n, shelves: _shelves, placed: _placed),
+                        summarizeRoom(l10n,
+                            shelves: _shelves, placed: _placed, props: _props),
                       ),
                       hint: l10n.roomSemanticsHint,
                       child: ExcludeSemantics(
@@ -2441,6 +2508,22 @@ class _EnvironmentEditorPageState extends State<EnvironmentEditorPage>
                   // *selected* bookcase gets one box round the whole thing.
                   highlightIds: _grouping ?? const {},
                   outlines: unlockedBoxes(_shelves),
+                  pieceColor: theme.colorScheme.tertiary,
+                  pieces: [
+                    for (final prop in _props)
+                      // The one being dragged is drawn over the shelves until
+                      // it is let go, so it can be seen on the way.
+                      if (_layerOf(prop) == PropLayer.behindShelves &&
+                          prop.id != _dragPropId)
+                        (
+                          kind: PropKind.parse(prop.kind),
+                          x: prop.x,
+                          y: prop.y,
+                          w: prop.widthM,
+                          h: prop.heightM,
+                          chosen: _chosenColor(prop),
+                        ),
+                  ],
                 ),
                 size: Size.infinite,
               ),
@@ -2465,7 +2548,8 @@ class _EnvironmentEditorPageState extends State<EnvironmentEditorPage>
                   // with the spines readable in front of it. In front is for
                   // the things that really do stand at the edge.
                   for (final prop in _props)
-                    if (!prop.inFront)
+                    if (_layerOf(prop) == PropLayer.behindBooks ||
+                        (!prop.inFront && prop.id == _dragPropId))
                       _ridingPropIds.contains(prop.id)
                           ? _ridingPropWidget(prop)
                           : _propWidget(prop),
@@ -2686,6 +2770,7 @@ class _EnvironmentEditorPageState extends State<EnvironmentEditorPage>
             // The room's own colour rather than one of its own, so a shelf of
             // ornaments reads as one scene instead of a collection of stickers.
             color: Theme.of(context).colorScheme.tertiary,
+            chosen: _chosenColor(prop),
           ),
         ),
       ),
@@ -2702,6 +2787,7 @@ class _EnvironmentEditorPageState extends State<EnvironmentEditorPage>
         child: PropArt(
           kind: kind,
           color: Theme.of(context).colorScheme.tertiary,
+          chosen: _chosenColor(prop),
         ),
         builder: (context, delta, child) {
           final topLeft = _worldToLayer(
@@ -2722,6 +2808,17 @@ class _EnvironmentEditorPageState extends State<EnvironmentEditorPage>
       ),
     );
   }
+
+  Color? _chosenColor(RoomProp prop) =>
+      prop.color == null ? null : Color(prop.color!);
+
+  PropLayer _layerOf(RoomProp prop) =>
+      PropKind.parse(prop.kind).layerOf(inFront: prop.inFront);
+
+  /// The topmost prop in [layer] under the screen point [at].
+  RoomProp? _propAt(Offset at, PropLayer layer) => _props.reversed
+      .where((p) => _layerOf(p) == layer && _propRect(p).contains(at))
+      .firstOrNull;
 
   /// The screen box a prop occupies, for hit-testing.
   Rect _propRect(RoomProp prop) {

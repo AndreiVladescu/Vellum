@@ -148,10 +148,13 @@ typedef WorldBox = ({double left, double right, double bottom, double top});
 /// almost entirely — so this is empty nearly all the time, which is the point.
 /// Loose segments each get their own box; a bookcase gets one for the whole
 /// unit, because that is what moves.
-List<WorldBox> unlockedBoxes(List<PhysicalShelf> shelves) {
+List<WorldBox> unlockedBoxes(List<PhysicalShelf> shelves) =>
+    furnitureBoxes(shelves.where((s) => !s.anchored));
+
+/// A box around each bookcase and each loose segment, locked or not.
+List<WorldBox> furnitureBoxes(Iterable<PhysicalShelf> shelves) {
   final groups = <String, List<PhysicalShelf>>{};
   for (final s in shelves) {
-    if (s.anchored) continue;
     // Ungrouped segments are keyed by their own id, so each is its own box.
     groups.putIfAbsent(s.groupId ?? 'loose:${s.id}', () => []).add(s);
   }

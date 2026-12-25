@@ -17,6 +17,8 @@ import 'package:vellum/l10n/delegates.dart';
 import 'package:vellum/l10n/gen/app_localizations.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:vellum/physical/room_painter.dart';
+import 'package:vellum/physical/room_prop.dart';
 import 'package:vellum/physical/shared_room_page.dart';
 import 'package:vellum/server/server_client.dart';
 
@@ -126,6 +128,37 @@ void main() {
       findsOneWidget,
       reason: 'a book not shared with you is drawn, not left as a hole',
     );
+  });
+
+  testWidgets('draws its decorations too', (tester) async {
+    Map<String, dynamic> prop(String id, String kind, {bool front = false}) => {
+          'id': id,
+          'kind': kind,
+          'x': 0.4,
+          'y': 1.0,
+          'width_m': 0.2,
+          'height_m': 0.2,
+          'in_front': front,
+          'color': '#3e8386',
+        };
+    final doc = _doc()
+      ..['props'] = [prop('a', 'globe'), prop('b', 'mug', front: true)]
+      ..['decor'] = [prop('c', 'framedPicture')];
+    await pump(tester, client(doc: doc, titles: null));
+    // The picture is on the wall, which the room draws itself.
+    expect([
+      for (final art in tester.widgetList<PropArt>(find.byType(PropArt)))
+        (art.kind, art.chosen),
+    ], [
+      (PropKind.globe, const Color(0xFF3E8386)),
+      (PropKind.mug, const Color(0xFF3E8386)),
+    ]);
+    final painter = tester
+        .widgetList<CustomPaint>(find.byType(CustomPaint))
+        .map((p) => p.painter)
+        .whereType<RoomPainter>()
+        .single;
+    expect(painter.pieces.single.kind, PropKind.framedPicture);
   });
 
   testWidgets('a failed title lookup still draws the room', (tester) async {

@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:vellum/l10n/gen/app_localizations_en.dart';
 import 'package:vellum/data/database.dart';
 import 'package:vellum/physical/layout_repository.dart';
+import 'package:vellum/physical/room_prop.dart';
 import 'package:vellum/physical/room_semantics.dart';
 
 PhysicalShelf shelf(
@@ -52,6 +53,18 @@ PlacedBook placed(String id, String title, {required double x, double y = 1.0}) 
         createdAt: DateTime(2026),
         updatedAt: DateTime(2026),
       ),
+    );
+
+RoomProp prop(PropKind kind, {required double x, double y = 1.0}) => RoomProp(
+      id: '${kind.name}$x',
+      environmentId: 'env',
+      kind: kind.name,
+      x: x,
+      y: y,
+      widthM: kind.width,
+      heightM: kind.height,
+      inFront: false,
+      createdAt: DateTime(2026),
     );
 
 void main() {
@@ -131,6 +144,44 @@ void main() {
       summarizeRoom(L10nEn(), shelves: shelves, placed: [book]).single.titles,
       ['Dune'],
     );
+  });
+
+  test('decorations are named with their shelf, or as wall and floor', () {
+    final summary = summarizeRoom(
+      L10nEn(),
+      shelves: [
+        shelf('s1', y: 2.0, label: 'Top'),
+        shelf('s2', y: 1.0, label: 'Low'),
+      ],
+      placed: [placed('p1', 'Dune', x: 0.5)],
+      props: [
+        prop(PropKind.globe, x: 1.2),
+        prop(PropKind.vase, x: 0.1),
+        // On top of a book that lies on the lower shelf.
+        prop(PropKind.mug, x: 1.6, y: 1.04),
+        prop(PropKind.sleepingCat, x: 0.3, y: 2.0),
+        prop(PropKind.framedPicture, x: 1, y: 1.5),
+        prop(PropKind.armchair, x: 3, y: 0),
+        // Fallen past the end of a shelf.
+        prop(PropKind.candle, x: 2.6, y: 0),
+      ],
+    );
+    expect([for (final s in summary) s.spokenOf(L10nEn())], [
+      'Top: Sleeping cat',
+      'Low: 1 book — Dune. Decorations: Vase, Globe, Mug',
+      'On the wall: Framed picture',
+      'On the floor: Candle, Armchair',
+    ]);
+    expect(summary[1].contentsOf(L10nEn()),
+        'Dune\nDecorations: Vase, Globe, Mug');
+  });
+
+  test('a room with nothing but a picture is not empty', () {
+    final summary = summarizeRoom(L10nEn(),
+        shelves: const [],
+        placed: const [],
+        props: [prop(PropKind.framedPicture, x: 0)]);
+    expect(roomSemanticLabel(L10nEn(), summary), 'On the wall: Framed picture');
   });
 
   group('roomSemanticLabel', () {
