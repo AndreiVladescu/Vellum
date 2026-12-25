@@ -34,6 +34,18 @@ void main() {
       expect(turn(const Offset(120, 0)), SwipeTurn.back);
     });
 
+    test('on a page that runs on below the window, only sideways turns', () {
+      SwipeTurn? tall(Offset delta) => swipeTurn(
+            delta: delta,
+            elapsed: quick,
+            paged: true,
+            atRestingZoom: true,
+            tallPage: true,
+          );
+      expect(tall(const Offset(0, -120)), isNull);
+      expect(tall(const Offset(-120, 0)), SwipeTurn.forward);
+    });
+
     test('the axis that moved further is the one meant', () {
       // A swipe up that drifted right is still a swipe up.
       expect(turn(const Offset(30, -120)), SwipeTurn.forward);

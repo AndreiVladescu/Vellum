@@ -283,13 +283,50 @@ class _ReaderPageState extends State<ReaderPage>
   void _stepPage(int delta) {
     if (!_controller.isReady) return;
     if (_mode == PdfPageMode.paged) {
-      final page = _page;
-      if (page == null) return;
-      final target = (page + delta).clamp(1, _controller.pageCount);
-      if (target != page) _controller.goToPage(pageNumber: target);
+      _step(delta);
       return;
     }
     _scrollBy(_controller.visibleRect.height * 0.9 * delta);
+  }
+
+  /// The keys pdfrx hears because the page has focus.
+  ///
+  /// It has its own idea of what they do, and [ReaderHotkeys] has already acted
+  /// on the press by the time it asks — answered twice, one press turned two
+  /// pages. So the press is claimed here, a key held down goes on repeating,
+  /// and the rest are given the reader's own way of turning to a page.
+  bool? _onViewerKey(
+      PdfViewerKeyHandlerParams _, LogicalKeyboardKey key, bool pressed) {
+    final keyboard = HardwareKeyboard.instance;
+    if (keyboard.isControlPressed ||
+        keyboard.isMetaPressed ||
+        keyboard.isAltPressed) {
+      return null;
+    }
+    final paged = _mode == PdfPageMode.paged;
+    switch (key) {
+      case LogicalKeyboardKey.pageDown || LogicalKeyboardKey.pageUp:
+        if (!pressed) _stepPage(key == LogicalKeyboardKey.pageDown ? 1 : -1);
+        return true;
+      case LogicalKeyboardKey.arrowDown || LogicalKeyboardKey.arrowUp:
+        final delta = key == LogicalKeyboardKey.arrowDown ? 1 : -1;
+        if (!pressed) paged ? _stepPage(delta) : _nudge(delta);
+        return true;
+      case LogicalKeyboardKey.arrowRight || LogicalKeyboardKey.arrowLeft
+          when paged:
+        if (!pressed) _stepPage(key == LogicalKeyboardKey.arrowRight ? 1 : -1);
+        return true;
+      case LogicalKeyboardKey.space when paged:
+        _stepPage(keyboard.isShiftPressed ? -1 : 1);
+        return true;
+      case LogicalKeyboardKey.home when paged:
+        _goToPage(1);
+        return true;
+      case LogicalKeyboardKey.end when paged:
+        _goToPage(_controller.pageCount);
+        return true;
+    }
+    return null;
   }
 
   /// A few lines, for the arrow keys in a continuous scroll.
@@ -299,8 +336,10 @@ class _ReaderPageState extends State<ReaderPage>
   }
 
   void _scrollBy(double dy) {
+    // From the top-left corner, which is what `goToPosition` places; measured
+    // from the centre, a "page down" went a screen and a half and skipped text.
     _controller.goToPosition(
-      documentOffset: _controller.centerPosition + Offset(0, dy),
+      documentOffset: _controller.visibleRect.topLeft + Offset(0, dy),
       duration: const Duration(milliseconds: 120),
     );
   }
@@ -433,16 +472,15 @@ class _ReaderPageState extends State<ReaderPage>
     if (page == null || !_controller.isReady) return;
     // Also what re-frames the page when the mode changes, so switching to
     // paged mode lands on a page rather than leaving you across a seam.
-    _navigating = true;
     _framing = true;
     try {
       if (_settings?.pdfFit == PdfFit.page) {
-        await _controller.goToPage(pageNumber: page, anchor: PdfPageAnchor.all);
+        await _unclamped(() =>
+            _controller.goToPage(pageNumber: page, anchor: PdfPageAnchor.all));
       } else {
         await _fitWidth(page);
       }
     } finally {
-      _navigating = false;
       _framing = false;
     }
   }
@@ -466,15 +504,15 @@ class _ReaderPageState extends State<ReaderPage>
     final rect = pages[page - 1];
     final view = _controller.viewSize;
     if (view.width <= 0 || view.height <= 0) return;
-    await _controller.goToArea(
-      rect: Rect.fromLTWH(
-        rect.left,
-        rect.top,
-        rect.width,
-        rect.width * view.height / view.width,
-      ),
-      anchor: PdfPageAnchor.topCenter,
-    );
+    await _unclamped(() => _controller.goToArea(
+          rect: Rect.fromLTWH(
+            rect.left,
+            rect.top,
+            rect.width,
+            rect.width * view.height / view.width,
+          ),
+          anchor: PdfPageAnchor.topCenter,
+        ));
   }
 
   Future<void> _promptPageJump() async {
@@ -507,7 +545,7 @@ class _ReaderPageState extends State<ReaderPage>
     );
     final count = _pageCount;
     if (target == null || count == null || !_controller.isReady) return;
-    _controller.goToPage(pageNumber: target.clamp(1, count));
+    await _goToPage(target.clamp(1, count));
   }
 
   void _onPageChanged(int? page) {
@@ -585,13 +623,59 @@ class _ReaderPageState extends State<ReaderPage>
   /// phone; anything past this is not slow, it is stuck.
   static const _openTimeout = Duration(seconds: 8);
 
-  /// True while a jump is animating, which suspends [_clamp].
-  ///
-  /// The clamp holds the viewport inside the page nearest its centre; during a
-  /// turn the centre is briefly between two pages, and clamping those in-between
-  /// frames makes the animation stagger. The destination is already a page, so
-  /// there is nothing to enforce until it arrives.
+  /// True while a jump is being started, which suspends [_clamp].
   bool _navigating = false;
+
+  /// Starts [move] with [_clamp] out of the way.
+  ///
+  /// In paged mode the clamp refuses anything that would move a page shown
+  /// whole, and pdfrx puts the destination of every jump through it — so a jump
+  /// that does not come through here goes nowhere. Only the destination is ever
+  /// clamped, never the frames on the way to it, and it is worked out before
+  /// [move] first waits; so the clamp is back as soon as this returns.
+  Future<void> _unclamped(Future<void> Function() move) {
+    _navigating = true;
+    try {
+      return move();
+    } finally {
+      _navigating = false;
+    }
+  }
+
+  /// Goes to [page], however it was asked for: the page box, a mark in the
+  /// list, the voice moving on.
+  Future<void> _goToPage(int page) async {
+    if (!_controller.isReady) return;
+    await _unclamped(() => _controller.goToPage(
+          pageNumber: page,
+          anchor: _mode == PdfPageMode.paged ? _turnAnchor : null,
+        ));
+  }
+
+  /// How a page is placed when it is turned to: whole, or from its top.
+  PdfPageAnchor get _turnAnchor => _settings?.pdfFit == PdfFit.page
+      ? PdfPageAnchor.all
+      : PdfPageAnchor.topCenter;
+
+  /// Brings a search hit into view, in either mode.
+  ///
+  /// Paged mode needs the page turned first: pdfrx only scrolls far enough to
+  /// uncover the words, which would leave the view across two pages.
+  Future<void> _showMatch(PdfPageTextRange match) async {
+    if (_mode != PdfPageMode.paged || !_controller.isReady) return;
+    final page = _controller.layout.pageLayouts[match.pageNumber - 1];
+    final words = _controller.calcRectForRectInsidePage(
+        pageNumber: match.pageNumber, rect: match.bounds);
+    final zoom = _controller.currentZoom;
+    final view = _controller.viewSize;
+    final centre = clampToPage(
+      centre: words.center,
+      page: page,
+      viewport: Size(view.width / zoom, view.height / zoom),
+    );
+    await _unclamped(
+        () => _controller.goTo(_controller.calcMatrixFor(centre, zoom: zoom)));
+  }
 
   /// The previous or next page. Only reachable in [PdfPageMode.paged] — in
   /// scrolling mode the edges are not there, because scrolling is the control.
@@ -602,17 +686,7 @@ class _ReaderPageState extends State<ReaderPage>
     if (page == null || count == null) return;
     final target = page + direction;
     if (target < 1 || target > count) return;
-    _navigating = true;
-    try {
-      await _controller.goToPage(
-        pageNumber: target,
-        anchor: _settings?.pdfFit == PdfFit.page
-            ? PdfPageAnchor.all
-            : PdfPageAnchor.topCenter,
-      );
-    } finally {
-      _navigating = false;
-    }
+    await _goToPage(target);
   }
 
   /// Pages a minute, from this reader's own recorded sittings. Null until
@@ -1376,6 +1450,17 @@ class _ReaderPageState extends State<ReaderPage>
     return _controller.currentZoom <= fit * 1.05;
   }
 
+  /// Whether part of the page is below the window, as fitting its width leaves
+  /// it on a wide screen. Then a drag up or down moves the page.
+  bool get _tallerThanWindow {
+    final page = _page;
+    if (page == null || !_controller.isReady) return false;
+    final pages = _controller.layout.pageLayouts;
+    if (page < 1 || page > pages.length) return false;
+    return pages[page - 1].height * _controller.currentZoom >
+        _controller.viewSize.height * 1.02;
+  }
+
   void _onPointerDown(PointerDownEvent event) {
     // Holds the self-scroller still rather than stopping it: touching the page
     // to steady it is not the same as wanting to stop reading.
@@ -1415,6 +1500,7 @@ class _ReaderPageState extends State<ReaderPage>
       elapsed: DateTime.now().difference(at),
       paged: _mode == PdfPageMode.paged,
       atRestingZoom: _atRestingZoom,
+      tallPage: _tallerThanWindow,
     );
     if (turn == null) return;
     _step(turn == SwipeTurn.forward ? 1 : -1);
@@ -1478,6 +1564,7 @@ class _ReaderPageState extends State<ReaderPage>
     // free — that is the one thing a drag here could usefully do — so only a
     // change that leaves the zoom alone is refused.
     if (_atRestingZoom &&
+        !_tallerThanWindow &&
         (zoom - controller.currentZoom).abs() < 1e-6 &&
         !_penMode) {
       return controller.value;
@@ -1788,9 +1875,7 @@ class _ReaderPageState extends State<ReaderPage>
               _ => null,
             };
             Navigator.of(context).pop();
-            if (page != null && _controller.isReady) {
-              _controller.goToPage(pageNumber: page);
-            }
+            if (page != null) _goToPage(page);
           },
         ),
       ),
@@ -1987,6 +2072,7 @@ class _ReaderPageState extends State<ReaderPage>
           // A one-finger drag draws instead of panning while the pen is out;
           // pinch-to-zoom is left alone, so you can still move the page.
           panEnabled: !_penMode,
+          onKey: _onViewerKey,
           // Both modes: the page clamp when paged, the axis lock when not.
           normalizeMatrix: _clamp,
           onViewerReady: (_, _) {
@@ -1999,7 +2085,7 @@ class _ReaderPageState extends State<ReaderPage>
             // Now the controller has a document, so the searcher can exist.
             if (_searcher == null && mounted) {
               setState(() {
-                _searcher = PdfTextSearcher(_controller)
+                _searcher = _Searcher(_controller, onMatch: _showMatch)
                   ..addListener(_onSearchChanged);
               });
             }
@@ -2364,6 +2450,19 @@ class _ReaderPageState extends State<ReaderPage>
   }
 }
 
+/// pdfrx's searcher, asking the reader to turn to a match before it is shown.
+class _Searcher extends PdfTextSearcher {
+  _Searcher(super.controller, {required this.onMatch});
+
+  final Future<void> Function(PdfPageTextRange match) onMatch;
+
+  @override
+  Future<void> goToMatch(PdfPageTextRange match) async {
+    await onMatch(match);
+    await super.goToMatch(match);
+  }
+}
+
 /// The stroke under the pen right now.
 ///
 /// Separate from [InkPainter], which draws what is *stored* on the page: this
@@ -2478,7 +2577,7 @@ class _PdfSpeech implements TtsSource {
     // Only when the voice has moved on to another page: the sentence itself is
     // not located on the page, so within one the view is left alone.
     if (state._page != section + 1) {
-      state._controller.goToPage(pageNumber: section + 1);
+      state._goToPage(section + 1);
     }
   }
 

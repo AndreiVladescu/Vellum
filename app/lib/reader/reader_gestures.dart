@@ -29,11 +29,15 @@ const swipeWindow = Duration(milliseconds: 500);
 /// [atRestingZoom] is the gate that keeps a zoomed page readable: once you have
 /// zoomed in, dragging is how you look around, and taking that over to turn
 /// pages would leave no way to see the rest of the page.
+///
+/// [tallPage] says the page runs on below the window: dragging up and down is
+/// then how it is read, and only a sideways swipe turns it.
 SwipeTurn? swipeTurn({
   required Offset delta,
   required Duration elapsed,
   required bool paged,
   required bool atRestingZoom,
+  bool tallPage = false,
 }) {
   if (!paged || !atRestingZoom) return null;
   if (elapsed > swipeWindow) return null;
@@ -41,6 +45,7 @@ SwipeTurn? swipeTurn({
   // left do the same thing — which is what was asked for, and what saves
   // anyone from having to remember which one this reader wanted.
   final vertical = delta.dy.abs() > delta.dx.abs();
+  if (vertical && tallPage) return null;
   final travel = vertical ? delta.dy : delta.dx;
   if (travel.abs() < swipeDistance) return null;
   return travel < 0 ? SwipeTurn.forward : SwipeTurn.back;
