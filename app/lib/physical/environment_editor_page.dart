@@ -1675,6 +1675,8 @@ class _EnvironmentEditorPageState extends State<EnvironmentEditorPage>
   Future<void> _stylePropMenu(RoomProp prop) async {
     final kind = PropKind.parse(prop.kind);
     final before = prop.heightM > 0 ? prop.heightM / kind.height : 1.0;
+    // Whatever is tried in the sheet is one step.
+    final sheet = Object();
     await showPropStyle(
       context,
       kind: kind,
@@ -1699,8 +1701,12 @@ class _EnvironmentEditorPageState extends State<EnvironmentEditorPage>
             x = settled.pos.dx;
           }
         }
-        _step(() => repo.layout.restyleProp(prop.id,
-            x: x, y: y, width: w, height: h, color: color));
+        repo.layout.recordStep(
+          widget.environmentId,
+          () => repo.layout.restyleProp(prop.id,
+              x: x, y: y, width: w, height: h, color: color),
+          joining: sheet,
+        );
       },
     );
   }

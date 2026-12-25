@@ -661,6 +661,30 @@ void main() {
       dir.deleteSync(recursive: true);
     });
 
+    test('and go on from there as they came, bookcase included', () async {
+      final envId = await furnished();
+      await repo.layout.addBookcase(
+          envId, bookcaseSegments(style: BookcaseStyle.low, x: 5, y: 0));
+      final doc = wire(await docFor(envId));
+      final dir = Directory.systemTemp.createTempSync('vellum_layout_again');
+      final other = await LibraryRepository.forTesting(
+          VellumDatabase(NativeDatabase.memory()), dir);
+      await applyLayoutDoc(other.db, parseLayoutDoc(doc), revision: 1);
+      final again = wire(buildLayoutDoc(
+        environment: (await other.layout.environment(envId))!,
+        shelves: await other.layout.watchShelves(envId).first,
+        placed: const [],
+        props: await other.layout.watchProps(envId).first,
+      ));
+      for (final key in ['shelves', 'props', 'decor']) {
+        expect(again[key], unorderedEquals(doc[key] as List), reason: key);
+      }
+      expect([for (final s in again['shelves'] as List) (s as Map)['group_id']]
+          .nonNulls, hasLength(5));
+      await other.db.close();
+      dir.deleteSync(recursive: true);
+    });
+
     test('and a colour taken off again is taken off', () async {
       final envId = await furnished();
       final doc = wire(await docFor(envId));
