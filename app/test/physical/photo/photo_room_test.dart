@@ -271,6 +271,97 @@ void main() {
       expect(await repo.db.select(repo.db.roomProps).get(), isEmpty);
     });
 
+    test('replacing is one step back, with copies, loans, photos and rooms',
+        () async {
+      final room = await repo.layout.createEnvironment('Study');
+      final hall = await repo.layout.createEnvironment('Hall');
+      await repo.db.into(repo.db.books).insert(
+          BooksCompanion.insert(id: 'd', title: 'd', pageCount: const Value(400)));
+      await repo.layout.addShelf(room, x1: 0, y1: 0.1, x2: 1, y2: 0.1);
+      await repo.layout.placeBook(room, 'a', x: 0.1, y: 0.1);
+      await repo.layout.placeBook(room, 'd', x: 0.2, y: 0.1);
+      await repo.layout.placeBook(hall, 'b', x: 0.1, y: 0);
+      await repo.layout.addProp(room, kind: PropKind.vase, x: 0.5, y: 0.1);
+      await copy('loose', 'c');
+      // Everything that could be lost hangs off every copy there is.
+      for (final c in await copies()) {
+        await repo.db.into(repo.db.loans).insert(LoansCompanion.insert(
+            id: 'loan-${c.id}', copyId: c.id, borrower: 'Ana',
+            returnedAt: Value(c.bookId == 'd' ? null : DateTime(2026))));
+        File('${dir.path}/${c.id}.jpg').writeAsBytesSync([1]);
+        await repo.db.into(repo.db.copyPhotos).insert(CopyPhotosCompanion.insert(
+            id: 'photo-${c.id}', copyId: c.id, path: '${c.id}.jpg'));
+      }
+      Future<String> rows() async {
+        final out = StringBuffer();
+        for (final (table, but) in [
+          ('physical_shelves', ''), ('room_props', ''), ('book_placements', ''),
+          ('physical_copies', 'needs_push'), ('loans', 'needs_push'),
+          ('copy_photos', 'needs_push'), ('local_deletions', ''), //
+        ]) {
+          final order = table == 'local_deletions' ? 'book_id' : 'id';
+          for (final row in await repo.db
+              .customSelect('SELECT * FROM $table ORDER BY $order')
+              .get()) {
+            out.writeln('$table ${{...row.data}..remove(but)}');
+          }
+        }
+        return '$out';
+      }
+
+      final history = repo.layout.openHistory(room);
+      final before = await rows();
+      await applyPhotoRoom(repo.layout, await planOf(['a', 'b', 'c']),
+          replacing: room);
+      final after = await rows();
+      expect(await placed(room), hasLength(3));
+      expect(await copies(), hasLength(4));
+
+      expect(await repo.layout.undo(room), isTrue);
+      expect(await rows(), before);
+      expect(history.canUndo, isFalse, reason: 'one step, not several');
+      expect(await repo.layout.redo(room), isTrue);
+      expect(await rows(), after);
+      expect(await repo.layout.undo(room), isTrue);
+      expect(await rows(), before);
+      repo.layout.closeHistory(room);
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      for (final c in await copies()) {
+        expect(File('${dir.path}/${c.id}.jpg').existsSync(), isTrue);
+      }
+    });
+
+    test('a copy the replacing added goes with it', () async {
+      final room = await repo.layout.createEnvironment('Study');
+      repo.layout.openHistory(room);
+      await applyPhotoRoom(repo.layout, await planOf(['a']), replacing: room);
+      expect(await copies(), hasLength(1));
+      await repo.layout.undo(room);
+      expect(await copies(), isEmpty);
+      repo.layout.closeHistory(room);
+    });
+
+    test('going back when the other room is gone keeps the copy', () async {
+      final room = await repo.layout.createEnvironment('Study');
+      final hall = await repo.layout.createEnvironment('Hall');
+      await repo.layout.placeBook(hall, 'a', x: 0, y: 0);
+      repo.layout.openHistory(room);
+      await applyPhotoRoom(repo.layout, await planOf(['a']), replacing: room);
+      await repo.layout.deleteEnvironment(hall);
+      expect(await repo.layout.undo(room), isTrue);
+      expect(await placed(room), isEmpty);
+      expect(await copies(), hasLength(1));
+      repo.layout.closeHistory(room);
+    });
+
+    test('nothing moves when the room settles', () async {
+      final room =
+          await applyPhotoRoom(repo.layout, await planOf(['a', 'b']), name: 'N');
+      final before = await repo.db.select(repo.db.bookPlacements).get();
+      await repo.layout.settleRoom(room);
+      expect(await repo.db.select(repo.db.bookPlacements).get(), before);
+    });
+
     test('lands whole or not at all', () async {
       final room = await repo.layout.createEnvironment('Study');
       await repo.layout.placeBook(room, 'a', x: 0, y: 0);

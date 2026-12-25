@@ -46,7 +46,7 @@ enum _RoomTable {
 
 /// What one gesture or menu action changed.
 class _Step {
-  _Step(this.look, this.rows, this.copies);
+  _Step(this.look, this.rows, this.copies, this.had);
 
   /// The room's own colours, when they changed.
   final ({_Row was, _Row now})? look;
@@ -54,6 +54,18 @@ class _Step {
 
   /// By copy id.
   final Map<String, _LostCopy> copies;
+
+  /// Copies the step placed here that existed before it: they stood in another
+  /// room, or nowhere. Going back takes them out of the room and leaves them in
+  /// the library, where every other copy goes with its placement.
+  final Set<String> had;
+
+  /// Every copy the step placed, moved or took out.
+  Set<String> get touched => {
+        for (final row in rows)
+          if (row.table == _RoomTable.placements)
+            (row.was ?? row.now)!['copy_id']! as String,
+      };
 
   /// See `joining` in `LayoutRepository.recordStep`.
   Object? joining;
@@ -84,6 +96,7 @@ class _Step {
       changed ? (was: was, now: now) : null,
       rows.values.toList(),
       {...later.copies, ...copies},
+      {...had, ...later.had.difference(touched)},
     );
   }
 
@@ -120,6 +133,12 @@ class _Snapshot {
     return _Step(look, rows, {
       for (final MapEntry(key: id, value: copy) in copies.entries)
         if (!after.copies.containsKey(id)) id: copy,
+    }, {
+      for (final (:table, id: _, :was, :now) in rows)
+        if (table == _RoomTable.placements && was == null)
+          if (now!['copy_id'] case final String copy
+              when copies.containsKey(copy))
+            copy,
     });
   }
 }
@@ -178,12 +197,13 @@ class RoomHistories {
     String environmentId,
     Future<T> Function() change, {
     Object? joining,
+    Set<String> bringing = const {},
   }) {
     if (recording) return change();
     return _inStep((dropped) async {
-      final before = await _read(environmentId);
+      final before = await _read(environmentId, bringing);
       final result = await change();
-      final step = before.to(await _read(environmentId));
+      final step = before.to(await _read(environmentId, bringing));
       final history = _open[environmentId];
       if (step != null) {
         if (history == null) {
@@ -233,9 +253,10 @@ class RoomHistories {
       while (from.isNotEmpty) {
         final step = from.removeLast();
         dropped.add(step);
-        final before = await _read(environmentId);
+        final touched = step.touched;
+        final before = await _read(environmentId, touched);
         await _goBack(environmentId, step);
-        final made = before.to(await _read(environmentId));
+        final made = before.to(await _read(environmentId, touched));
         if (made == null) continue;
         to.add(made);
         return true;
@@ -281,19 +302,25 @@ class RoomHistories {
           row.data,
       ];
 
-  Future<_Snapshot> _read(String environmentId) async {
+  /// The room, and the copies in [also] wherever they are.
+  Future<_Snapshot> _read(String environmentId, Set<String> also) async {
+    // Ids are UUIDs, but quoted all the same.
+    final others =
+        [for (final id in also) "'${id.replaceAll("'", "''")}'"].join(', ');
     // Every column, by name: one added to these tables later is undone too.
     final tables = <_RoomTable, Map<String, _Row>>{
       for (final table in _RoomTable.values)
         table: {
           for (final row in await _select(
-              'SELECT * FROM ${table.sql} WHERE environment_id = ?',
+              'SELECT * FROM ${table.sql} WHERE environment_id = ?'
+              '${table == _RoomTable.placements && also.isNotEmpty ? ' OR copy_id IN ($others)' : ''}',
               environmentId))
             row['id']! as String: row,
         },
     };
-    const placed =
-        '(SELECT copy_id FROM book_placements WHERE environment_id = ?)';
+    final placed = '(SELECT copy_id FROM book_placements '
+        'WHERE environment_id = ?'
+        '${also.isEmpty ? '' : ' UNION SELECT id FROM physical_copies WHERE id IN ($others)'})';
     final loans = await _select(
         'SELECT * FROM loans WHERE copy_id IN $placed', environmentId);
     final photos = await _select(
@@ -335,7 +362,16 @@ class RoomHistories {
     // Anything that isn't as the step left it means the room changed some other
     // way since (a sync, another device), and what goes back may not fit in.
     var asLeft = true;
-    for (final (:table, :id, :was, :now) in step.rows) {
+    final rooms = {environmentId};
+    // What came goes first: a copy that was moved here stands in one place only,
+    // and has to leave it before it can go back.
+    for (final (:table, :id, :was, :now) in [
+      for (final row in step.rows)
+        if (row.was == null) row,
+      for (final row in step.rows)
+        if (row.was != null) row,
+    ]) {
+      if (was?['environment_id'] case final String room) rooms.add(room);
       final current = (await _db.customSelect(
         'SELECT * FROM ${table.sql} WHERE id = ?',
         variables: [Variable(id)],
@@ -345,7 +381,7 @@ class RoomHistories {
         if (current == null) {
           asLeft = false;
         } else {
-          await _remove(table, id);
+          await _remove(table, id, keepCopy: step.had.contains(now!['copy_id']));
         }
       } else if (now == null) {
         if (current != null || !await _restore(table, was, step.copies)) {
@@ -365,11 +401,17 @@ class RoomHistories {
     }
     if (step.rows.isEmpty) return;
     if (!asLeft) await _layout.settleRoom(environmentId);
-    await _layout.markDirty(environmentId);
+    for (final room in rooms) {
+      await _layout.markDirty(room);
+    }
   }
 
-  Future<void> _remove(_RoomTable table, String id) async {
-    if (table != _RoomTable.placements) {
+  Future<void> _remove(
+    _RoomTable table,
+    String id, {
+    required bool keepCopy,
+  }) async {
+    if (table != _RoomTable.placements || keepCopy) {
       await _db.customUpdate(
         'DELETE FROM ${table.sql} WHERE id = ?',
         variables: [Variable(id)],
@@ -385,7 +427,8 @@ class RoomHistories {
   }
 
   /// Puts a deleted row back. False when it can't be: its book was deleted
-  /// since, or its copy already stands somewhere else.
+  /// since, or its copy already stands somewhere else, or it came from a room
+  /// that is gone.
   Future<bool> _restore(
     _RoomTable table,
     _Row row,
@@ -403,6 +446,9 @@ class RoomHistories {
       if (here == null) {
         final lost = copies[copyId];
         if (lost == null || !await _restoreCopy(lost)) return false;
+      }
+      if (await _layout.environment(row['environment_id']! as String) == null) {
+        return false;
       }
     }
     await _insert(table.of(_db), row);

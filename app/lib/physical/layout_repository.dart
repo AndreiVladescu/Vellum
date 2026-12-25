@@ -66,12 +66,18 @@ class LayoutRepository {
   /// Something that writes as it goes, a slider say, passes the same [joining]
   /// for as long as it lasts (`Object()` when it starts): those steps are then
   /// one, from the first "before" to the last "after".
+  ///
+  /// A [change] that places copies which exist already, out of another room or
+  /// out of none, names them in [bringing]. Without that, going back takes them
+  /// for copies the step made, and deletes them.
   Future<T> recordStep<T>(
     String environmentId,
     Future<T> Function() change, {
     Object? joining,
+    Set<String> bringing = const {},
   }) =>
-      _histories.record(environmentId, change, joining: joining);
+      _histories.record(environmentId, change,
+          joining: joining, bringing: bringing);
 
   /// Takes back the last step, or puts back the last one taken back. False when
   /// there was nothing to do.

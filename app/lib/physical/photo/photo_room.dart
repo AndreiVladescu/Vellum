@@ -647,7 +647,9 @@ Future<Map<String, GivenSize>> givenSizes(
 }
 
 /// Writes [plan] as a new room called [name], or in place of everything in the
-/// room [replacing]. One transaction: it lands whole or not at all.
+/// room [replacing]. One transaction: it lands whole or not at all. Replacing is
+/// one step of the room's undo, which puts back every book, also into the rooms
+/// they were taken from.
 ///
 /// [moveFromOtherRooms] false leaves books that stand in another room where
 /// they are, and out of this one. Replacing a room takes its books off the
@@ -661,11 +663,11 @@ Future<String> applyPhotoRoom(
   String? name,
   String? replacing,
   bool moveFromOtherRooms = true,
-}) {
+}) async {
   assert((name == null) != (replacing == null));
   const uuid = Uuid();
   final db = layout.db;
-  return db.transaction(() async {
+  Future<String> write() async {
     final copies = await copiesFor(db, plan, replacing: replacing);
     final room = replacing ?? await layout.createEnvironment(name!);
     if (replacing != null) {
@@ -720,5 +722,16 @@ Future<String> applyPhotoRoom(
       await layout.markDirty(id);
     }
     return room;
+  }
+
+  // Replacing is one step of the open room; a new room has nothing to go back
+  // to.
+  if (replacing == null) return db.transaction(write);
+  return layout.recordStep(replacing, write, bringing: {
+    for (final some in _chunks({for (final b in plan.books) b.book.id}.toList()))
+      for (final copy in await (db.select(db.physicalCopies)
+            ..where((c) => c.bookId.isIn(some)))
+          .get())
+        copy.id,
   });
 }
