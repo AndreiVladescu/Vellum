@@ -17,6 +17,7 @@ import '../../settings/app_settings.dart';
 import '../../widgets/page_insets.dart';
 import '../environment_editor_page.dart';
 import '../stocktake.dart';
+import '../stocktake_page.dart' show NotHereTile, removeFromMap;
 import 'photo_parts.dart';
 import 'photo_room_page.dart';
 import 'seen_shelf.dart';
@@ -143,6 +144,7 @@ class _ShelfPhotoPageState extends State<ShelfPhotoPage> {
 
   List<PlacedBook> _placed = const [];
   Map<String, String> _elsewhere = const {};
+  Map<String, String> _borrowers = const {};
 
   @override
   void initState() {
@@ -247,14 +249,20 @@ class _ShelfPhotoPageState extends State<ShelfPhotoPage> {
       final library = await repo.watchAllBooks().first;
       final authors = await repo.watchAuthorsByBook().first;
       final placed = await _scope();
+      final borrowers = await repo.physical.borrowers();
       final check = ShelfCheck.of(photo, library, authors,
-          expected: {for (final p in placed) p.book.id});
+          // What is lent out isn't there to be seen.
+          expected: {
+            for (final p in placed)
+              if (!borrowers.containsKey(p.placement.copyId)) p.book.id,
+          });
       if (stale()) return;
       setState(() {
         _busy = null;
         _check = check;
         _readBy = readBy;
         _placed = placed;
+        _borrowers = borrowers;
       });
       await _findElsewhere();
     } on UnreadablePhoto {
@@ -358,26 +366,7 @@ class _ShelfPhotoPageState extends State<ShelfPhotoPage> {
   }
 
   Future<void> _remove(PlacedBook entry) async {
-    final l10n = L10n.of(context);
-    final yes = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(l10n.stocktakeRemoveTitle(entry.book.title)),
-        content: Text(l10n.stocktakeRemoveBody),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: Text(l10n.cancel),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: Text(l10n.stocktakeRemove),
-          ),
-        ],
-      ),
-    );
-    if (yes != true) return;
-    await widget.repository.layout.removePlacement(entry.placement);
+    if (!await removeFromMap(context, widget.repository, entry)) return;
     final placed = await _scope();
     if (mounted) setState(() => _placed = placed);
   }
@@ -639,7 +628,8 @@ class _ShelfPhotoPageState extends State<ShelfPhotoPage> {
     final unknown = check.inState(SpineState.unknown);
     final unread = check.inState(SpineState.unread).length;
     final known = check.known;
-    final result = check.against(_placed, locationOf: (id) => _elsewhere[id]);
+    final result = check.against(_placed,
+        locationOf: (id) => _elsewhere[id], borrowers: _borrowers);
     final scoped = widget.environmentId != null && !widget.arrange;
     final here = {for (final p in result.confirmed) p.book.id};
 
@@ -677,20 +667,20 @@ class _ShelfPhotoPageState extends State<ShelfPhotoPage> {
         _Heading(l10n.shelfPhotoNotSeenTitle(result.missing.length),
             l10n.shelfPhotoNotSeenNote),
         for (final entry in result.missing)
-          ListTile(
-            leading: const Icon(Icons.visibility_off_outlined),
-            // The button goes under a title that needs the whole line.
-            title: Wrap(
-              alignment: WrapAlignment.spaceBetween,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                Text(entry.book.title),
-                TextButton(
-                  onPressed: () => _remove(entry),
-                  child: Text(l10n.stocktakeRemoveFromMap),
-                ),
-              ],
-            ),
+          NotHereTile(
+            icon: const Icon(Icons.visibility_off_outlined),
+            title: entry.book.title,
+            onRemove: () => _remove(entry),
+          ),
+      ],
+      if (scoped && result.lent.isNotEmpty) ...[
+        _Heading(l10n.stocktakeLent(result.lent.length), ''),
+        for (final (:entry, :borrower) in result.lent)
+          NotHereTile(
+            icon: const Icon(Icons.outbox_outlined),
+            title: entry.book.title,
+            note: l10n.stocktakeLentTo(borrower),
+            onRemove: () => _remove(entry),
           ),
       ],
       if (unknown.isNotEmpty) ...[

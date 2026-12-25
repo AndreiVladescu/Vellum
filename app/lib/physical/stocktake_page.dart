@@ -4,7 +4,98 @@ import '../widgets/page_insets.dart';
 import '../data/database.dart';
 import '../data/library_repository.dart';
 import '../l10n/gen/app_localizations.dart';
+import 'photo/photo_parts.dart' show pickOneBook;
 import 'stocktake.dart';
+
+/// Removes a placement the shelf says isn't there, after asking. The one
+/// destructive action offered, and only per row — a stocktake that bulk-deleted
+/// "missing" books would be a very effective way to lose a map. With a copy that
+/// is lent out its loan goes too, so the question names who has it.
+///
+/// True when it was removed.
+Future<bool> removeFromMap(
+  BuildContext context,
+  LibraryRepository repository,
+  PlacedBook entry,
+) async {
+  final loan = await repository.physical.activeLoanOf(entry.placement.copyId);
+  if (!context.mounted) return false;
+  final l10n = L10n.of(context);
+  final confirmed = await showDialog<bool>(
+    context: context,
+    builder: (dialogContext) => AlertDialog(
+      title: Text(loan == null
+          ? l10n.stocktakeRemoveTitle(entry.book.title)
+          : l10n.roomRemoveLentTitle(entry.book.title)),
+      content: Text(loan == null
+          ? l10n.stocktakeRemoveBody
+          : l10n.roomRemoveLentBody(loan.borrower)),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(dialogContext, false),
+          child: Text(l10n.cancel),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(dialogContext, true),
+          child: Text(l10n.stocktakeRemove),
+        ),
+      ],
+    ),
+  );
+  if (confirmed != true) return false;
+  final layout = repository.layout;
+  final room = entry.placement.environmentId;
+  await layout.recordStep(room, () async {
+    await layout.removePlacement(entry.placement);
+    await layout.settleRoom(room);
+  });
+  return true;
+}
+
+/// A book that should be here and isn't, with what can be done about it. The
+/// button goes under a title that needs the whole line.
+class NotHereTile extends StatelessWidget {
+  const NotHereTile({
+    super.key,
+    required this.title,
+    required this.icon,
+    required this.onRemove,
+    this.note,
+  });
+
+  final String title;
+  final Widget icon;
+  final String? note;
+  final VoidCallback onRemove;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return ListTile(
+      leading: icon,
+      title: Wrap(
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(title),
+              if (note case final note?)
+                Text(note,
+                    style: theme.textTheme.bodyMedium
+                        ?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
+            ],
+          ),
+          TextButton(
+            onPressed: onRemove,
+            child: Text(L10n.of(context).stocktakeRemoveFromMap),
+          ),
+        ],
+      ),
+    );
+  }
+}
 
 /// Walk a shelf and check it against the map (plan 5 #30).
 ///
@@ -38,6 +129,10 @@ class _StocktakePageState extends State<StocktakePage> {
   List<PlacedBook> _scope = const [];
   List<Book> _library = const [];
   Map<String, String> _elsewhere = const {};
+  Map<String, String> _borrowers = const {};
+
+  /// Books somebody found here that the map does not have here.
+  final _others = <Book>[];
   final _found = <String>{};
   bool _loading = true;
   StocktakeResult? _result;
@@ -56,8 +151,10 @@ class _StocktakePageState extends State<StocktakePage> {
         ? placed
         : onShelf(shelfId: widget.shelfId!, placed: placed, shelves: shelves);
     final library = await repo.watchAllBooks().first;
+    final borrowers = await repo.physical.borrowers();
     if (!mounted) return;
     setState(() {
+      _borrowers = borrowers;
       _scope = scope;
       _library = library;
       _loading = false;
@@ -84,38 +181,29 @@ class _StocktakePageState extends State<StocktakePage> {
         foundBookIds: _found,
         library: _library,
         locationOf: (id) => _elsewhere[id],
+        borrowers: _borrowers,
       );
     });
   }
 
-  /// Removes a placement the shelf says isn't there. The one destructive
-  /// action offered, and only per row after a confirmation — a stocktake that
-  /// bulk-deleted "missing" books would be a very effective way to lose a map.
-  Future<void> _removePlacement(PlacedBook entry) async {
-    final l10n = L10n.of(context);
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: Text(l10n.stocktakeRemoveTitle(entry.book.title)),
-        content: Text(l10n.stocktakeRemoveBody),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, false),
-            child: Text(l10n.cancel),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(dialogContext, true),
-            child: Text(l10n.stocktakeRemove),
-          ),
-        ],
-      ),
-    );
-    if (confirmed != true) return;
-    final layout = widget.repository.layout;
-    await layout.recordStep(widget.environmentId, () async {
-      await layout.removePlacement(entry.placement);
-      await layout.settleRoom(widget.environmentId);
+  /// Ticks a book that is on the shelf and not in the list.
+  Future<void> _addOther() async {
+    final book = await pickOneBook(context, widget.repository);
+    if (book == null || !mounted) return;
+    setState(() {
+      _found.add(book.id);
+      if (_scope.any((p) => p.book.id == book.id) ||
+          _others.any((b) => b.id == book.id)) {
+        return;
+      }
+      _others.add(book);
+      // Added to the library while this page was open.
+      if (!_library.any((b) => b.id == book.id)) _library = [..._library, book];
     });
+  }
+
+  Future<void> _removePlacement(PlacedBook entry) async {
+    if (!await removeFromMap(context, widget.repository, entry)) return;
     if (!mounted) return;
     setState(() {
       _scope = [
@@ -157,60 +245,71 @@ class _StocktakePageState extends State<StocktakePage> {
   Widget _checklist() {
     final theme = Theme.of(context);
     final l10n = L10n.of(context);
-    if (_scope.isEmpty) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(32),
-          child: Text(
-            l10n.stocktakeNothingHere,
-            textAlign: TextAlign.center,
-          ),
-        ),
-      );
-    }
     // Deduplicated by book: two copies of one title are one line to tick, which
     // is what the person holding the book can actually answer.
     final byBook = <String, PlacedBook>{};
+    final lentTo = <String, String>{};
     for (final entry in _scope) {
+      final borrower = _borrowers[entry.placement.copyId];
+      if (borrower != null) {
+        lentTo[entry.book.id] = borrower;
+      }
       byBook.putIfAbsent(entry.book.id, () => entry);
     }
-    final rows = byBook.values.toList()
-      ..sort((a, b) =>
-          a.book.title.toLowerCase().compareTo(b.book.title.toLowerCase()));
-    return Column(
+    // One copy at home is one that can be found.
+    for (final entry in _scope) {
+      if (!_borrowers.containsKey(entry.placement.copyId)) {
+        lentTo.remove(entry.book.id);
+      }
+    }
+    final rows = [for (final entry in byBook.values) entry.book]..sort((a, b) =>
+        a.title.toLowerCase().compareTo(b.title.toLowerCase()));
+    // What is lent out can't be seen, so it isn't waited for.
+    final here = [
+      for (final book in rows)
+        if (!lentTo.containsKey(book.id) || _found.contains(book.id)) book.id,
+    ];
+    return ListView(
+      padding: pageInsets(context, EdgeInsets.zero),
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
           child: Text(
-            l10n.stocktakeTickPrompt(_found.length, rows.length),
+            rows.isEmpty
+                ? l10n.stocktakeNothingHere
+                : l10n.stocktakeTickPrompt(
+                    here.where(_found.contains).length, here.length),
             style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
           ),
         ),
-        Expanded(
-          child: ListView(
-            padding: pageInsets(context, EdgeInsets.zero),
-            children: [
-              for (final entry in rows)
-                CheckboxListTile(
-                  value: _found.contains(entry.book.id),
-                  onChanged: (on) => setState(() {
-                    if (on ?? false) {
-                      _found.add(entry.book.id);
-                    } else {
-                      _found.remove(entry.book.id);
-                    }
-                  }),
-                  title: Text(entry.book.title),
-                  subtitle: entry.book.subtitle == null
-                      ? null
-                      : Text(entry.book.subtitle!),
-                ),
-            ],
-          ),
+        for (final book in rows)
+          _tick(book, switch (lentTo[book.id]) {
+            final borrower? => l10n.stocktakeLentTo(borrower),
+            _ => book.subtitle,
+          }),
+        ListTile(
+          leading: const Icon(Icons.add),
+          title: Text(l10n.stocktakeOther),
+          subtitle: Text(l10n.stocktakeOtherNote),
+          onTap: _addOther,
         ),
+        for (final book in _others) _tick(book, book.subtitle),
       ],
     );
   }
+
+  Widget _tick(Book book, String? note) => CheckboxListTile(
+        value: _found.contains(book.id),
+        onChanged: (on) => setState(() {
+          if (on ?? false) {
+            _found.add(book.id);
+          } else {
+            _found.remove(book.id);
+          }
+        }),
+        title: Text(book.title),
+        subtitle: note == null ? null : Text(note),
+      );
 
   Widget _report(StocktakeResult result) {
     final theme = Theme.of(context);
@@ -246,13 +345,20 @@ class _StocktakePageState extends State<StocktakePage> {
             l10n.stocktakeMissingNote,
           ),
           for (final entry in result.missing)
-            ListTile(
-              leading: Icon(Icons.help_outline, color: theme.colorScheme.error),
-              title: Text(entry.book.title),
-              trailing: TextButton(
-                onPressed: () => _removePlacement(entry),
-                child: Text(l10n.stocktakeRemoveFromMap),
-              ),
+            NotHereTile(
+              icon: Icon(Icons.help_outline, color: theme.colorScheme.error),
+              title: entry.book.title,
+              onRemove: () => _removePlacement(entry),
+            ),
+        ],
+        if (result.lent.isNotEmpty) ...[
+          _Header(l10n.stocktakeLent(result.lent.length), ''),
+          for (final (:entry, :borrower) in result.lent)
+            NotHereTile(
+              icon: const Icon(Icons.outbox_outlined),
+              title: entry.book.title,
+              note: l10n.stocktakeLentTo(borrower),
+              onRemove: () => _removePlacement(entry),
             ),
         ],
         if (result.unexpected.isNotEmpty) ...[
@@ -269,7 +375,8 @@ class _StocktakePageState extends State<StocktakePage> {
                   : l10n.stocktakePlacedIn(entry.placedElsewhere!)),
             ),
         ],
-        _Header(l10n.stocktakeConfirmed(result.confirmed.length), ''),
+        if (result.confirmed.isNotEmpty)
+          _Header(l10n.stocktakeConfirmed(result.confirmed.length), ''),
         for (final entry in result.confirmed)
           ListTile(
             dense: true,

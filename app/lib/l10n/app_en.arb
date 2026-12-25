@@ -9311,7 +9311,7 @@
     }
   },
 
-  "stocktakeUnexpectedNote": "Found here, but the map puts them somewhere else.",
+  "stocktakeUnexpectedNote": "Found here, but the map puts them somewhere else or nowhere.",
   "@stocktakeUnexpectedNote": {
     "description": "Explanation under the not-on-the-map heading."
   },
@@ -9327,6 +9327,32 @@
     "placeholders": {
       "place": {"type": "String"}
     }
+  },
+
+  "stocktakeLent": "Lent out ({count})",
+  "@stocktakeLent": {
+    "description": "Heading of the books that are not on the shelf because somebody has them.",
+    "placeholders": {
+      "count": {"type": "int", "format": "decimalPattern"}
+    }
+  },
+
+  "stocktakeLentTo": "Lent to {borrower}",
+  "@stocktakeLentTo": {
+    "description": "Under the title of a book in a stocktake that somebody has borrowed.",
+    "placeholders": {
+      "borrower": {"type": "String"}
+    }
+  },
+
+  "stocktakeOther": "Another book is here…",
+  "@stocktakeOther": {
+    "description": "Last line of the stocktake list; opens the library to pick a book that is on the shelf but not in the list."
+  },
+
+  "stocktakeOtherNote": "Pick a book you see that is not in this list.",
+  "@stocktakeOtherNote": {
+    "description": "Explanation under stocktakeOther."
   },
 
   "stocktakeConfirmed": "Confirmed ({count})",

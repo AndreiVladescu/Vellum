@@ -145,6 +145,7 @@ class ShelfCheck {
   StocktakeResult against(
     List<PlacedBook> placed, {
     String? Function(String bookId)? locationOf,
+    Map<String, String> borrowers = const {},
   }) {
     final open = {
       for (final seen in inState(SpineState.unsure))
@@ -159,6 +160,7 @@ class ShelfCheck {
       foundBookIds: found,
       library: _library.values.toList(),
       locationOf: locationOf,
+      borrowers: borrowers,
     );
   }
 }

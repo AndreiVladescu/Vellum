@@ -130,6 +130,14 @@ class PhysicalService {
         ..limit(1))
       .getSingleOrNull();
 
+  /// Who has each copy that is out now, by copy id.
+  Future<Map<String, String>> borrowers() async => {
+        for (final loan in await (db.select(db.loans)
+              ..where((l) => l.returnedAt.isNull()))
+            .get())
+          loan.copyId: loan.borrower,
+      };
+
   /// Lends a copy to [borrower]. `needsPush` defaults true (an insert), so the
   /// next push sends it.
   ///

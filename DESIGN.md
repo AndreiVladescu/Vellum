@@ -1391,6 +1391,10 @@ see (`shelf_model.dart`).
   fits a second book nearly as well; the question shows the piece of the photo.
   Most of the misses are print the recogniser could not read, not matching, so
   loosening the matcher buys wrong books, not more books.
+- **A room says what to look for, and that only makes questions.** Half a title
+  or an author's name, when it points at one book the room has there and nobody
+  saw, becomes "Is this …?" (`SpineMatcher.askAbout`). The room may be out of
+  date, which is why somebody is checking it, so this never settles a match.
 - **"Not seen in the photo" is never "missing".** Less than half of the spines
   are read on an ordinary photo.
 - **The model gets the photo and a fixed question, nothing about the library.**
@@ -1404,6 +1408,10 @@ see (`shelf_model.dart`).
   nowhere, then one in the room being replaced, then one in another room, and
   only then a new one. `placeBook` always adds a copy, which would double a
   library here. A lent copy is never used. Replacing a room keeps the copies.
+- **Replacing is one undo step, and it reaches outside the room**: books may
+  come from another room, or from none. `recordStep(bringing:)` names the copies
+  that existed before, so that going back returns them instead of deleting them
+  with their placements. The photo behind the room is not part of the step.
 
 **Localization scaffolding** (app, plan 5 #38) is `flutter_localizations` +
 `gen_l10n`, an `l10n.yaml`, and `lib/l10n/app_en.arb`. **English is the only

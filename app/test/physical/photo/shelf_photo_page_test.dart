@@ -239,6 +239,42 @@ void main() {
     await close(tester);
   });
 
+  testWidgets('in a room: a lent book is not missing, and removing it names who',
+      (tester) async {
+    await start(tester);
+    late String room;
+    await tester.runAsync(() async {
+      room = await repo.layout.createEnvironment('Study');
+      await repo.layout.placeBook(room, 'dune', x: 0.1, y: 0);
+      final copy = await repo.db.select(repo.db.physicalCopies).getSingle();
+      await repo.physical.lendCopy(copy.id, 'Ana');
+      repo.layout.openHistory(room);
+    });
+    await show(tester, ShelfPhotoPage(
+      repository: repo, settings: settings, source: _Source(path, ai), //
+      environmentId: room, environmentName: 'Study',
+    ));
+    await tap(tester, find.text('Choose a photo'));
+    await tap(tester, find.text('Read it on this device'));
+    expect(find.textContaining('Not seen in the photo'), findsNothing);
+    expect(find.text('Lent out (1)'), findsOneWidget);
+    expect(find.text('Lent to Ana'), findsOneWidget);
+
+    final before = await state(tester);
+    await tap(tester, find.text('Remove from map'));
+    expect(find.textContaining('This copy is lent to Ana.'), findsOneWidget);
+    await tap(tester, find.text('Cancel'));
+    expect(await state(tester), before);
+    await tap(tester, find.text('Remove from map'));
+    await tap(tester, find.text('Remove'));
+    expect(find.text('Lent out (1)'), findsNothing);
+    // One step of the room it was opened from.
+    await db(tester, () => repo.layout.undo(room));
+    expect(await db(tester, () => repo.physical.borrowers()), hasLength(1));
+    await tester.runAsync(() async => repo.layout.closeHistory(room));
+    await close(tester);
+  });
+
   testWidgets('a spine that half fits a book of the room is asked about',
       (tester) async {
     await start(tester);

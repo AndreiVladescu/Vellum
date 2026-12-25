@@ -150,6 +150,44 @@ void main() {
     expect([for (final m in result.missing) m.book.title], ['Dune', 'Solaris']);
   });
 
+  group('a copy that is lent out', () {
+    test('is named with who has it, and is not missing', () {
+      final out = placed(dune, x: 0.1);
+      final result = reconcile(
+        placed: [out, placed(neuro, x: 0.5)],
+        foundBookIds: const {},
+        library: [dune, neuro],
+        borrowers: {out.placement.copyId: 'Ana'},
+      );
+      expect([for (final m in result.missing) m.book.title], ['Neuromancer']);
+      expect(result.lent.single.entry, out);
+      expect(result.lent.single.borrower, 'Ana');
+    });
+
+    test('is confirmed when it was found after all', () {
+      final out = placed(dune, x: 0.1);
+      final result = reconcile(
+        placed: [out],
+        foundBookIds: {'b1'},
+        library: [dune],
+        borrowers: {out.placement.copyId: 'Ana'},
+      );
+      expect(result.isClean, isTrue);
+    });
+
+    test('stays lent when the other copy is the one that was found', () {
+      final out = placed(dune, x: 0.1), home = placed(dune, x: 0.5);
+      final result = reconcile(
+        placed: [out, home],
+        foundBookIds: {'b1'},
+        library: [dune],
+        borrowers: {out.placement.copyId: 'Ana'},
+      );
+      expect(result.confirmed, [home]);
+      expect(result.lent.single.entry, out);
+    });
+  });
+
   group('scoping to one shelf', () {
     test('only books standing on that shelf are counted', () {
       final shelves = [shelf('top', y: 2.0), shelf('bottom', y: 1.0)];
