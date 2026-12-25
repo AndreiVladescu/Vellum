@@ -1295,6 +1295,7 @@ class SpineFace extends StatelessWidget {
     this.titleScale = 1.0,
     this.audio = false,
     this.decodeHeight,
+    this.bare = false,
   });
 
   final Book book;
@@ -1312,6 +1313,13 @@ class SpineFace extends StatelessWidget {
   /// it crosses (docs/PERFORMANCE.md, "Room memory"); the decode catches up
   /// when the gesture ends.
   final double? decodeHeight;
+
+  /// Only the spine's colour or cover, for one drawn too small for a title:
+  /// see [barestLength].
+  final bool bare;
+
+  /// Shorter than this the label of a generated spine does not fit on it.
+  static const barestLength = 52.0;
 
   /// Room the title leaves at the foot of an audio spine for the badge.
   static const _audioFoot = 24.0;
@@ -1411,7 +1419,7 @@ class SpineFace extends StatelessWidget {
           const DecoratedBox(
             decoration: BoxDecoration(color: Color(0x42000000)),
           ),
-          Padding(
+          if (!bare) Padding(
             padding: _titlePadding,
             child: RotatedBox(
               quarterTurns: 1,
@@ -1454,7 +1462,7 @@ class SpineFace extends StatelessWidget {
         const [0.0, 0.35, 1.0],
       ),
       topRadius: 3,
-      child: Padding(
+      child: bare ? null : Padding(
         padding: _titlePadding,
         child: Column(
           children: [

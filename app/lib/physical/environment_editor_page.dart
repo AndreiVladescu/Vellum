@@ -3062,6 +3062,7 @@ class _EnvironmentEditorPageState extends State<EnvironmentEditorPage>
       dimmed,
       widget.settings.spineArt,
       _decodeScale ?? _scale,
+      _tooSmallForTitle(pb),
       Theme.of(context).colorScheme,
     );
     final cached = _visuals[pb.placement.id];
@@ -3072,6 +3073,12 @@ class _EnvironmentEditorPageState extends State<EnvironmentEditorPage>
   }
 
   /// [_bookVisual]'s reusable widgets, by placement id.
+  bool _tooSmallForTitle(PlacedBook pb) {
+    final f = _footOf(pb);
+    return (pb.placement.rotation == 90 ? f.w : f.h) * _scale <
+        SpineFace.barestLength;
+  }
+
   final _visuals = <String, ({Object key, Widget widget})>{};
 
   Widget _buildBookVisual(
@@ -3087,6 +3094,7 @@ class _EnvironmentEditorPageState extends State<EnvironmentEditorPage>
       coverFile: repo.coverFileOf(pb.book),
       spineArt: widget.settings.spineArt,
       decodeHeight: (flat ? foot.w : foot.h) * (_decodeScale ?? _scale),
+      bare: _tooSmallForTitle(pb),
     );
     if (flat) spine = RotatedBox(quarterTurns: 3, child: spine);
     return IgnorePointer(

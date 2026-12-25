@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:vellum/physical/placement_toolbar.dart';
 import 'package:vellum/physical/room_prop.dart';
+import 'package:vellum/shelf/shelf_view.dart' show SpineFace;
 
 import '../support/room_editor.dart';
 
@@ -148,6 +149,25 @@ void main() {
       await tester.pump();
       expect(room.painter.scale, before);
       await room.close();
+    });
+
+    testWidgets('zooms out as far as it goes without a spine spilling over',
+        (tester) async {
+      final room = await RoomEditor.open(tester, books: 12, (r) async {
+        await r.shelf();
+        for (var i = 0; i < 12; i++) {
+          await r.book(i, x: 0.1 * i, flat: i > 8);
+        }
+      });
+      expect(find.text('Book 0'), findsOneWidget);
+      final mouse = TestPointer(1, PointerDeviceKind.mouse);
+      await tester.sendEventToBinding(mouse.hover(const Offset(500, 400)));
+      while (room.painter.scale > 40) {
+        await tester.sendEventToBinding(mouse.scroll(const Offset(0, 40)));
+        await tester.pump();
+      }
+      expect(find.byType(SpineFace), findsNWidgets(12));
+      await room.close(); // looks at the exceptions
     });
 
     testWidgets('keeps the floor in view when the window gets shorter',
