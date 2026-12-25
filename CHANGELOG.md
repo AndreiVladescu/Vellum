@@ -6,7 +6,11 @@ follow [semantic versioning](https://semver.org/).
 
 ---
 
-## Unreleased
+## v1.6.3 — 2026-12-25
+
+Shelves that fill themselves, a list of what to read next, and a room made from a
+photo of your bookcase. *Up next*, smart shelves and languages sync once the
+server is on this version too.
 
 ### Added
 

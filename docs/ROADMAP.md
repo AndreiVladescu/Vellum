@@ -57,6 +57,9 @@ page, Insights and web console, security updates for the server, and Flutter
 3.50.1 (v1.4.0a). Not the v1.6.1 planned below.
 `v1.6.2` (2026-12-25) — lookups in national library catalogues, reading a book's
 cover, the bar moved to the top, and a long round of fixes.
+`v1.6.3` (2026-12-25) — *Up next*, smart shelves, book languages, all highlights
+on one page, CSV export, own reading fonts, two-page PDFs, and rooms with undo,
+more decorations and shelf photos. Not the v1.6.3 planned below.
 
 ---
 

@@ -630,7 +630,7 @@ Building for Windows, Android, or anything beyond the quick commands above is in
 
 ## Status
 
-The current release is v1.6.2. What changed in each release is in
+The current release is v1.6.3. What changed in each release is in
 [CHANGELOG.md](CHANGELOG.md), and what comes next is in
 [docs/ROADMAP.md](docs/ROADMAP.md).
 
