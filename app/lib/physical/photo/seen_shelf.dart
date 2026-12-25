@@ -182,6 +182,7 @@ class SeenPhoto {
     required this.height,
     required this.shelves,
     required this.by,
+    this.around = const [],
   });
 
   /// Of the upright photo, in pixels.
@@ -191,6 +192,10 @@ class SeenPhoto {
   /// Top to bottom.
   final List<SeenShelf> shelves;
   final SeenBy by;
+
+  /// What stands or hangs around the bookcase: a lamp, a picture on the wall.
+  /// Only a model names any.
+  final List<SeenOrnament> around;
 
   List<SeenBook> get books => [for (final s in shelves) ...s.books];
 

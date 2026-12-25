@@ -10,6 +10,7 @@ import 'package:path/path.dart' as p;
 import 'package:vellum/physical/photo/seen_shelf.dart';
 import 'package:vellum/physical/photo/shelf_model.dart';
 import 'package:vellum/physical/photo/shelf_reader.dart' show UnreadablePhoto;
+import 'package:vellum/physical/room_prop.dart';
 import 'package:vellum/reader/ai/ai_client.dart';
 
 const two = '{"shelves":[{"box":[0,0,1000,500],"books":['
@@ -33,6 +34,20 @@ void main() {
       expect(photo.books.last.pose, SeenPose.flat);
       expect(photo.shelves.single.dividers, [1400]);
       expect(photo.shelves.single.ornaments.single.kind, 'plant');
+    });
+
+    test('what is around the shelves, wherever in the answer it stands', () {
+      final photo = parse('{"around":[{"kind":"floorLamp","box":[900,0,1000,1000]},'
+          '{"kind":7},"lamp",{"kind":"wallClock"}],'
+          '"shelves":[{"books":[{"title":"Dune","box":[0,0,100,500]}]}]}');
+      expect(photo.around.single.kind, 'floorlamp');
+      expect(titles(photo), ['Dune']);
+    });
+
+    test('the question names every kind the app can draw', () {
+      for (final kind in PropKind.values) {
+        expect(ShelfModel.prompt, contains('${kind.name}: ${kind.about}'));
+      }
     });
 
     test('in a fence, after thinking aloud, with a trailing comma', () {

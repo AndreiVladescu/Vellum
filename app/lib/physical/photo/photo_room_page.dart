@@ -444,11 +444,11 @@ class RoomPreview extends StatelessWidget {
       child: LayoutBuilder(
         builder: (context, box) {
           const edge = 10.0;
-          final tall = plan.height + skirtingMetres;
-          final scale = math.min((box.maxWidth - 2 * edge) / plan.width,
-              (box.maxHeight - 2 * edge) / tall);
+          final (:left, :right, :top) = plan.extent;
+          final scale = math.min((box.maxWidth - 2 * edge) / (right - left),
+              (box.maxHeight - 2 * edge) / top);
           final origin = Offset(
-              (box.maxWidth - plan.width * scale) / 2, box.maxHeight - edge);
+              (box.maxWidth - (right + left) * scale) / 2, box.maxHeight - edge);
           Widget at(double x, double y, double w, double h, Widget child) =>
               Positioned(
                 left: origin.dx + x * scale,
@@ -484,12 +484,29 @@ class RoomPreview extends StatelessWidget {
                       plank: colors.onSurfaceVariant,
                       label: colors.onSurface,
                       shelfDelta: const AlwaysStoppedAnimation(Offset.zero),
+                      pieceColor: colors.tertiary,
+                      pieces: [
+                        for (final p in plan.props)
+                          if (p.kind.place != PropPlace.shelf)
+                            (
+                              kind: p.kind, x: p.x, y: p.y, //
+                              w: p.width, h: p.height,
+                              chosen: Color(p.kind.natural.argb),
+                            ),
+                      ],
                     ),
                   ),
                 ),
                 for (final p in plan.props)
-                  at(p.x, p.y, p.width, p.height,
-                      PropArt(kind: p.kind, color: colors.onSurfaceVariant)),
+                  if (p.kind.place == PropPlace.shelf)
+                    at(
+                      p.x, p.y, p.width, p.height, //
+                      PropArt(
+                        kind: p.kind,
+                        color: colors.tertiary,
+                        chosen: Color(p.kind.natural.argb),
+                      ),
+                    ),
                 for (final b in plan.books)
                   at(b.x, b.y, b.width, b.height, _book(b, scale)),
               ],

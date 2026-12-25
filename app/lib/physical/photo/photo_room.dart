@@ -102,6 +102,18 @@ class PhotoRoomPlan {
   final ({double x1, double x2, double bottom}) inPhoto;
 
   bool get isEmpty => books.isEmpty;
+
+  /// Everything there is to show, in world metres from the floor up: what hangs
+  /// or stands beside the bookcase may be a good way off.
+  ({double left, double right, double top}) get extent {
+    var left = 0.0, right = width, top = skirtingMetres + height;
+    for (final p in props) {
+      left = math.min(left, p.x);
+      right = math.max(right, p.x + p.width);
+      top = math.max(top, p.y + p.height);
+    }
+    return (left: left, right: right, top: top);
+  }
 }
 
 /// Narrowest and widest a bookcase in one photo can sensibly be.
@@ -153,7 +165,7 @@ PhotoRoomPlan planRoom(
           : ((x2 - x1) / perMetre).clamp(minBookcaseWidth, maxBookcaseWidth)
               .toDouble());
   final contents = [
-    for (final row in rows) _contents(row, books, sizes),
+    for (final row in rows) _contents(row, books, sizes, (x2 - x1) / wide),
   ];
   if (width == null) {
     // The books are known to fit: they are standing there.
@@ -221,9 +233,9 @@ PhotoRoomPlan planRoom(
       }
       if (item.prop case final kind?) {
         props.add((
-          kind: kind, x: at[k], y: y, width: kind.width, height: kind.height, //
+          kind: kind, x: at[k], y: y, width: item.w, height: item.propHeight, //
         ));
-        base = kind.height;
+        base = item.propHeight;
       }
       tallest = math.max(tallest, base);
     }
@@ -269,6 +281,8 @@ PhotoRoomPlan planRoom(
       label: null, kind: ShelfKind.panel,
     ));
   }
+  _addAround(photo, rows.last.box.bottom, props,
+      x1: x1, metre: metre, width: wide, top: y);
   return PhotoRoomPlan(
     segments: segments,
     books: planned,
@@ -285,6 +299,53 @@ PhotoRoomPlan planRoom(
   );
 }
 
+/// How far up the wall the lowest things hang, in metres.
+const _lowestHung = 0.6;
+
+/// Adds what hangs on the wall or stands on the floor to [props], where the
+/// photo has it or as near to that as there is room. The bookcase would hide
+/// it, so it goes beside or above.
+void _addAround(
+  SeenPhoto photo,
+  double bottom,
+  List<PlannedProp> props, {
+  required double x1,
+  required double metre,
+  required double width,
+  required double top,
+}) {
+  final taken = [
+    // With some air above, where a picture would touch the top.
+    (x: 0.0, y: 0.0, w: width, h: top + 0.05),
+  ];
+  for (final (seen, onShelf) in [
+    for (final o in photo.around) (o, false),
+    for (final s in photo.shelves)
+      for (final o in s.ornaments) (o, true),
+  ]) {
+    final kind = propKindNamed(seen.kind, onShelf: onShelf);
+    // What belongs on a shelf was put there with the books, or has none.
+    if (kind == null || kind.place == PropPlace.shelf) continue;
+    final (:w, :h) = _sizeOf(kind, seen.box.height, metre);
+    // A photo of one plank says nothing about its height, and a picture down by
+    // the floor looks fallen.
+    final lowest = kind.place == PropPlace.wall ? _lowestHung : 0.0;
+    final spot = freeSpotNear(
+      x: (seen.box.centerX - x1) / metre - w / 2,
+      y: math.max(
+          lowest, skirtingMetres + (bottom - seen.box.bottom) / metre),
+      w: w,
+      h: h,
+      onFloor: kind.place == PropPlace.floor,
+      view: (left: -2.5, right: width + 2.5, bottom: lowest, top: top + 1.5),
+      taken: taken,
+    );
+    if (spot == null) continue;
+    taken.add((x: spot.x, y: spot.y, w: w, h: h));
+    props.add((kind: kind, x: spot.x, y: spot.y, width: w, height: h));
+  }
+}
+
 /// The planks worth drawing, top to bottom. A stray line of print makes a
 /// "shelf" with one unread book on it, which is no shelf; two bookcases side by
 /// side make two of the same height, which become one with a divider.
@@ -293,7 +354,8 @@ List<_Row> _rows(SeenPhoto photo, Map<SeenBook, Book> books) {
     for (final s in photo.shelves)
       if (s.books.any(books.containsKey) ||
           s.books.length >= 3 ||
-          photo.by == SeenBy.model && s.books.isNotEmpty)
+          photo.by == SeenBy.model &&
+              (s.books.isNotEmpty || s.ornaments.isNotEmpty))
         s,
   ];
   final rows = <_Row>[];
@@ -355,13 +417,23 @@ double _thickness(Book book, GivenSize? size) => PhysicalMetrics.thickness(book,
 /// Something that takes up a stretch of plank: a standing book, a pile, an
 /// ornament, a divider.
 class _Item {
-  _Item(this.seenX, this.books, {this.prop, this.gapBefore = false})
+  _Item(this.seenX, this.books, {this.gapBefore = false})
       : divider = false,
-        w = prop?.width ?? books.map((b) => b.w).reduce(math.max);
+        prop = null,
+        propHeight = 0,
+        w = books.map((b) => b.w).reduce(math.max);
+
+  _Item.prop(this.seenX, PropKind this.prop, ({double w, double h}) size)
+      : books = const [],
+        gapBefore = false,
+        divider = false,
+        propHeight = size.h,
+        w = size.w;
 
   _Item.divider(this.seenX)
       : books = const [],
         prop = null,
+        propHeight = 0,
         gapBefore = false,
         divider = true,
         w = uprightThickness;
@@ -370,6 +442,7 @@ class _Item {
   final double seenX;
   final List<_Sized> books;
   final PropKind? prop;
+  final double propHeight;
   final bool divider;
 
   /// Whether something nobody could name stands before it.
@@ -399,8 +472,8 @@ Iterable<_Sized> _onTop(_Row row, Map<SeenBook, Book> books,
   }
 }
 
-List<_Item> _contents(
-    _Row row, Map<SeenBook, Book> books, Map<String, GivenSize> sizes) {
+List<_Item> _contents(_Row row, Map<SeenBook, Book> books,
+    Map<String, GivenSize> sizes, double perMetre) {
   final out = <_Item>[];
   var unknown = false;
   final standing = [
@@ -442,8 +515,10 @@ List<_Item> _contents(
     }
   }
   for (final o in row.ornaments) {
-    if (propKindNamed(o.kind) case final kind?) {
-      out.add(_Item(o.box.centerX, const [], prop: kind));
+    if (propKindNamed(o.kind) case final kind?
+        when kind.place == PropPlace.shelf) {
+      out.add(_Item.prop(
+          o.box.centerX, kind, _sizeOf(kind, o.box.height, perMetre)));
     }
   }
   for (final x in row.dividers) {
@@ -462,30 +537,55 @@ List<_Item> _contents(
   return [for (final (_, item) in order) item];
 }
 
-/// The ornament called [name], or null when the app has none like it. The list
-/// is read as it is, so a kind added later is found by its own name.
-PropKind? propKindNamed(String name) {
+/// The decoration called [name], or null when the app has none like it. The
+/// kinds are read as they are, so one added later is found by its own name.
+///
+/// [onShelf] says where it was seen, for words that mean one thing on a shelf
+/// and another beside it: a lamp, a clock, a picture. The kind's own
+/// [PropKind.place] still decides where it goes.
+PropKind? propKindNamed(String name, {bool onShelf = true}) {
   final word = name.toLowerCase().trim();
-  const others = {
-    'figurine': 'statuette', 'figure': 'statuette', 'statue': 'statuette', //
-    'sculpture': 'statuette', 'bust': 'statuette', 'flower': 'plant',
-    'flowers': 'plant', 'cactus': 'plant', 'succulent': 'plant',
-    'pot': 'plant', 'box': 'boxes', 'jar': 'vase', 'pitcher': 'vase',
-    'photo': 'frame', 'picture': 'frame', 'photo frame': 'frame',
-  };
-  for (final kind in PropKind.values) {
-    if (kind.name.toLowerCase() == word ||
-        kind.name.toLowerCase() == others[word]) {
-      return kind;
+  if (word.isEmpty) return null;
+  PropKind? exact(String word) {
+    final plain = word.toLowerCase().replaceAll(RegExp(r'[^a-z]'), '');
+    for (final kind in PropKind.values) {
+      if (kind.name.toLowerCase() == plain) return kind;
     }
+    return null;
   }
-  // "potted plant", "alarm clock", "small vase".
-  for (final kind in PropKind.values) {
-    if (word.split(RegExp(r'[^a-z]+')).contains(kind.name.toLowerCase())) {
-      return kind;
-    }
+
+  final others = {
+    'figurine': 'statuette', 'figure': 'statuette', 'statue': 'statuette', //
+    'sculpture': 'statuette', 'bust': 'statuette',
+    'flower': 'plant', 'flowers': 'plant', 'cactus': 'plant',
+    'succulent': 'plant', 'pot': 'plant',
+    'box': 'boxes', 'jar': 'vase', 'pitcher': 'vase', 'cup': 'mug',
+    'cat': 'sleepingCat', 'sandglass': 'hourglass', 'speaker': 'radio',
+    'flags': 'bunting', 'garland': 'bunting', 'chair': 'armchair',
+    'stool': 'stepStool', 'ladder': 'stepStool', 'steps': 'stepStool',
+    'lamp': onShelf ? 'tableLamp' : 'floorLamp',
+    for (final picture in const ['photo', 'picture', 'frame', 'photograph'])
+      picture: onShelf ? 'photoFrame' : 'framedPicture',
+    'painting': 'framedPicture', 'poster': 'framedPicture',
+    if (!onShelf) ...{'plant': 'floorPlant', 'clock': 'wallClock'},
+  };
+  PropKind? meant(String word) =>
+      (others[word] == null ? null : exact(others[word]!)) ?? exact(word);
+  if (meant(word) case final kind?) return kind;
+  // "potted plant", "alarm clock", "small vase": the last word is the thing.
+  for (final part in word.split(RegExp(r'[^a-z]+')).reversed) {
+    if (part.isEmpty) continue;
+    if (meant(part) case final kind?) return kind;
   }
   return null;
+}
+
+/// How large [kind] is drawn for something [pixels] high in the photo, within
+/// what the editor allows.
+({double w, double h}) _sizeOf(PropKind kind, double pixels, double perMetre) {
+  final scale = (pixels / perMetre / kind.height)
+      .clamp(kind.place.minScale, kind.place.maxScale);
+  return (w: kind.width * scale, h: kind.height * scale);
 }
 
 /// How many pixels a metre of plank takes, or null when too few books say so.
@@ -716,7 +816,9 @@ Future<String> applyPhotoRoom(
           );
     }
     for (final p in plan.props) {
-      await layout.addProp(room, kind: p.kind, x: p.x, y: p.y);
+      // In the colour the kind comes in, which `addProp` gives it.
+      await layout.addProp(room,
+          kind: p.kind, x: p.x, y: p.y, width: p.width, height: p.height);
     }
     for (final id in {room, ...left}) {
       await layout.markDirty(id);

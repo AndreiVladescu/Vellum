@@ -24,6 +24,7 @@ import 'package:image/image.dart' as img;
 import '../../add_book/cover/cover_picture.dart';
 import '../../l10n/gen/app_localizations.dart';
 import '../../reader/ai/ai_client.dart';
+import '../room_prop.dart';
 import 'seen_shelf.dart';
 import 'shelf_reader.dart' show UnreadablePhoto;
 
@@ -81,18 +82,28 @@ class ShelfModel {
   /// No answer is this long; what is, is not an answer.
   static const _mostBytes = 4 * 1024 * 1024;
 
-  static const prompt = '''
+  static final prompt = '''
 This is a photo of a bookcase. List every book you can see, shelf by shelf.
 
 Answer with JSON only, in exactly this form:
-{"shelves":[{"box":[x0,y0,x1,y1],"books":[{"title":"","author":"","pose":"upright","box":[x0,y0,x1,y1]}],"dividers":[x],"ornaments":[{"kind":"","box":[x0,y0,x1,y1]}]}]}
+{"shelves":[{"box":[x0,y0,x1,y1],"books":[{"title":"","author":"","pose":"upright","box":[x0,y0,x1,y1]}],"dividers":[x],"ornaments":[{"kind":"","box":[x0,y0,x1,y1]}]}],"around":[{"kind":"","box":[x0,y0,x1,y1]}]}
 
 - Shelves from top to bottom. Books from left to right; in a pile, from the bottom up.
 - "title" and "author" are what is printed on the spine, in its own language. Copy what you can read and leave the rest out. If you cannot read a spine, still list the book, with an empty title. Never guess a title.
 - "pose" is "upright", "leaning" or "flat".
 - Boxes are left, top, right, bottom on a scale from 0 to 1000 across the photo and 0 to 1000 down it.
-- "dividers" are the positions of upright boards inside a shelf. "ornaments" are things that are not books, one English word each: plant, vase, clock, candle, lamp, frame, globe, figurine.
+- "dividers" are the positions of upright boards inside a shelf.
+- "ornaments" are the things on a shelf that are not books. "around" is what hangs on the wall or stands on the floor beside the bookcase. Leave out what fits none of the kinds.
+- "kind" of an ornament is one of these words:
+${_kinds([PropPlace.shelf])}
+- "kind" of something around is one of these words:
+${_kinds([PropPlace.wall, PropPlace.floor])}
 ''';
+
+  static String _kinds(List<PropPlace> places) => [
+        for (final kind in PropKind.values)
+          if (places.contains(kind.place)) '  ${kind.name}: ${kind.about}',
+      ].join('\n');
 
   /// The shelves in [photo]. Throws an [AiException] that can be shown.
   Future<SeenPhoto> read(PhotoToSend photo) async {
@@ -255,6 +266,7 @@ const _mostShelves = 40;
 const _mostOnShelf = 150;
 const _mostBooks = 1000;
 const _mostText = 200;
+const _mostAround = 20;
 
 /// The shelves in what a model answered, for a photo of [width] by [height].
 ///
@@ -285,10 +297,11 @@ SeenPhoto seenPhotoFromAnswer(
     throw _WorthAnotherTry(_unreadable);
   }
 
-  final scale = _scaleOf(found);
+  final (shelves: raws, :around) = found;
+  final scale = _scaleOf(raws, around);
   final shelves = <SeenShelf>[];
   var total = 0;
-  for (final raw in found.take(_mostShelves)) {
+  for (final raw in raws.take(_mostShelves)) {
     if (raw is! Map) continue;
     final shelf = _shelf(raw, scale, width.toDouble(), height.toDouble(),
         math.min(_mostOnShelf, _mostBooks - total));
@@ -302,12 +315,13 @@ SeenPhoto seenPhotoFromAnswer(
     height: height,
     shelves: shelves,
     by: SeenBy.model,
+    around: _ornaments(around, scale, width.toDouble(), height.toDouble()),
   );
 }
 
 /// The list of shelves somewhere in [text]: bare, in a code fence, after a
-/// sentence, or broken off halfway.
-List<Object?>? _shelvesIn(String text) {
+/// sentence, or broken off halfway. With it, what was said to be around them.
+({List<Object?> shelves, Object? around})? _shelvesIn(String text) {
   List<Object?>? shelvesOf(Object? json) {
     final list = json is Map ? json['shelves'] : json;
     if (list is! List) return null;
@@ -325,17 +339,19 @@ List<Object?>? _shelvesIn(String text) {
   // Every place where it could start; the example in a preamble comes first,
   // so the last that works wins.
   final starts = <int>[
-    for (final m in RegExp(r'\{\s*"shelves"|\[\s*\{').allMatches(text)) m.start,
+    for (final m in RegExp(r'\{\s*"(?:shelves|around)"|\[\s*\{').allMatches(text)) m.start,
   ];
   if (starts.isEmpty) return null;
-  List<Object?>? best;
+  ({List<Object?> shelves, Object? around})? best;
   var from = 0;
   for (final start in starts.take(50)) {
     if (start < from) continue;
     final (json, end) = _jsonAt(text, start);
     final shelves = shelvesOf(json);
     if (shelves == null) continue;
-    if (best == null || shelves.isNotEmpty) best = shelves;
+    if (best == null || shelves.isNotEmpty) {
+      best = (shelves: shelves, around: json is Map ? json['around'] : null);
+    }
     from = end;
   }
   return best;
@@ -403,7 +419,7 @@ List<Object?>? _shelvesIn(String text) {
 
 /// What the numbers count: thousandths as asked, or shares of one, or pixels of
 /// some copy of the picture.
-({double x, double y}) _scaleOf(List<Object?> shelves) {
+({double x, double y}) _scaleOf(List<Object?> shelves, Object? around) {
   var mostX = 0.0, mostY = 0.0;
   void look(Object? raw) {
     final box = _numbers(raw);
@@ -419,6 +435,7 @@ List<Object?>? _shelvesIn(String text) {
       books.take(_mostOnShelf).forEach(look);
     }
   }
+  if (around is List) around.take(_mostAround).forEach(look);
   final most = math.max(mostX, mostY);
   if (most <= 0) return (x: 1000, y: 1000);
   if (most <= 1.5) return (x: 1, y: 1);
@@ -460,6 +477,18 @@ PhotoBox? _box(
   return box.width < 1 || box.height < 1 ? null : box;
 }
 
+List<SeenOrnament> _ornaments(Object? raw, ({double x, double y}) scale,
+        double width, double height) =>
+    [
+      if (raw is List)
+        for (final o in raw.take(_mostAround))
+          if (o is Map)
+            if (_box(o, scale, width, height) case final box?)
+              if (_clean(o['kind'], 40).toLowerCase() case final kind
+                  when kind.isNotEmpty)
+                SeenOrnament(kind: kind, box: box),
+    ];
+
 SeenShelf? _shelf(Map<Object?, Object?> raw, ({double x, double y}) scale,
     double width, double height, int room) {
   final list = raw['books'];
@@ -487,17 +516,7 @@ SeenShelf? _shelf(Map<Object?, Object?> raw, ({double x, double y}) scale,
       (placed.isEmpty ? null : placed.reduce((a, b) => a.union(b))) ??
       PhotoBox(0, 0, width, height);
 
-  final ornaments = <SeenOrnament>[];
-  if (raw['ornaments'] case final List<Object?> some) {
-    for (final o in some.take(20)) {
-      if (o is! Map) continue;
-      final kind = _clean(o['kind'], 40).toLowerCase();
-      final box = _box(o, scale, width, height);
-      if (kind.isNotEmpty && box != null) {
-        ornaments.add(SeenOrnament(kind: kind, box: box));
-      }
-    }
-  }
+  final ornaments = _ornaments(raw['ornaments'], scale, width, height);
   if (entries.isEmpty && ornaments.isEmpty && own == null) return null;
 
   final books = <SeenBook>[

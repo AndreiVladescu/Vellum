@@ -156,9 +156,60 @@ void main() {
           width: 1);
       expect(plan.props.map((p) => p.kind), [PropKind.plant]);
       expect(plan.segments.where((s) => s.kind == ShelfKind.divider), hasLength(1));
+    });
+
+    test('every kind is found by its name, and the words around it', () {
       for (final kind in PropKind.values) {
-        expect(propKindNamed(kind.name), kind);
+        expect(propKindNamed(kind.name,
+            onShelf: kind.place == PropPlace.shelf), kind);
       }
+      expect(propKindNamed('small lamp'), PropKind.tableLamp);
+      expect(propKindNamed('lamp', onShelf: false), PropKind.floorLamp);
+      expect(propKindNamed('picture frame'), PropKind.photoFrame);
+      expect(propKindNamed('picture', onShelf: false), PropKind.framedPicture);
+      expect(propKindNamed('wall clock'), PropKind.wallClock);
+      expect(propKindNamed('pile of laundry'), isNull);
+      expect(propKindNamed(''), isNull);
+    });
+
+    test('a picture hangs beside the bookcase and a chair stands on the floor',
+        () {
+      final row = [for (var i = 0; i < 5; i++) at(300 + i * 30, 300, 500)];
+      final seen = SeenPhoto(
+        width: 1000, height: 1000, by: SeenBy.model, //
+        shelves: [
+          // Both said to be on the shelf, where neither can be.
+          shelf(row, ornaments: const [
+            SeenOrnament(kind: 'poster', box: PhotoBox(320, 350, 380, 400)),
+            SeenOrnament(kind: 'mug', box: PhotoBox(430, 460, 460, 500)),
+          ]),
+        ],
+        around: const [
+          SeenOrnament(kind: 'framedPicture', box: PhotoBox(20, 100, 120, 200)),
+          SeenOrnament(kind: 'armchair', box: PhotoBox(500, 300, 900, 700)),
+          SeenOrnament(kind: 'unicorn', box: PhotoBox(500, 300, 900, 700)),
+        ],
+      );
+      final plan = planRoom(
+          seen, {for (final (i, b) in row.indexed) b: book('$i')}, width: 0.8);
+      expect(plan.props.map((p) => p.kind), unorderedEquals([
+        PropKind.mug, PropKind.framedPicture, PropKind.framedPicture,
+        PropKind.armchair, //
+      ]));
+      for (final p in plan.props) {
+        if (p.kind == PropKind.mug) {
+          expect(p.y, plan.segments.first.y1);
+          continue;
+        }
+        final clear = p.x >= 0.8 - 1e-6 || p.x + p.width <= 1e-6 ||
+            p.y >= plan.height + 0.05;
+        expect(clear, isTrue, reason: '${p.kind} is behind the bookcase');
+        p.kind == PropKind.armchair
+            ? expect(p.y, 0)
+            : expect(p.y, greaterThanOrEqualTo(0.6));
+      }
+      expect(plan.extent.right, greaterThan(1.3));
+      expectSound(plan);
     });
 
     test('a divider between books that touch pushes them apart', () {
@@ -329,6 +380,28 @@ void main() {
       for (final c in await copies()) {
         expect(File('${dir.path}/${c.id}.jpg').existsSync(), isTrue);
       }
+    });
+
+    test('ornaments are saved in the colour and the size they were seen in',
+        () async {
+      final row = [at(100, 0, 200), at(900, 0, 200)];
+      final a = (await repo.db.select(repo.db.books).get()).first;
+      final room = await applyPhotoRoom(
+          repo.layout,
+          planRoom(
+              photo([
+                shelf(row, ornaments: const [
+                  SeenOrnament(kind: 'globe', box: PhotoBox(400, 0, 500, 200)),
+                ]),
+              ]),
+              {row[0]: a},
+              width: 1),
+          name: 'New');
+      final [globe] = await repo.layout.watchProps(room).first;
+      expect(globe.color, PropKind.globe.natural.argb);
+      expect(globe.heightM, lessThan(PropKind.globe.height));
+      expect(globe.widthM / globe.heightM,
+          closeTo(PropKind.globe.width / PropKind.globe.height, 1e-9));
     });
 
     test('a copy the replacing added goes with it', () async {

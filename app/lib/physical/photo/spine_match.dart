@@ -346,6 +346,7 @@ class SpineMatcher {
         height: photo.height,
         shelves: shelves,
         by: photo.by,
+        around: photo.around,
       ),
       matches,
     );
