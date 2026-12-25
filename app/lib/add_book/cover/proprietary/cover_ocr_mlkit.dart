@@ -16,11 +16,16 @@ bool get onDeviceOcrAvailable => Platform.isAndroid;
 
 /// The lines of text in the picture at [imagePath], in pixels of the upright
 /// picture (ML Kit applies the EXIF rotation itself).
-Future<List<OcrLine>> recognizeOnDevice(String imagePath) async {
+Future<List<OcrLine>> recognizeOnDevice(String imagePath) async =>
+    uprightLines(await recognizeCornersOnDevice(imagePath));
+
+/// The same lines with their corners, which say which way each one runs: on a
+/// shelf most run sideways, and that is worth knowing.
+Future<List<CorneredLine>> recognizeCornersOnDevice(String imagePath) async {
   final recognizer = TextRecognizer(script: TextRecognitionScript.latin);
   try {
     final result = await recognizer.processImage(InputImage.fromFilePath(imagePath));
-    return uprightLines([
+    return [
       for (final block in result.blocks)
         for (final line in block.lines)
           if (line.cornerPoints.length == 4)
@@ -32,7 +37,7 @@ Future<List<OcrLine>> recognizeOnDevice(String imagePath) async {
               ],
               confidence: line.confidence,
             ),
-    ]);
+    ];
   } finally {
     await recognizer.close();
   }

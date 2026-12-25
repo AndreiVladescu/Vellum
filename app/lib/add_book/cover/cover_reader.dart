@@ -45,6 +45,11 @@ Future<List<OcrLine>> readPicture(String path) async {
   return const [];
 }
 
+/// The words on each of [pages] as `tesseract` reads them; for pictures the
+/// caller has prepared. See [TesseractReader.readPages].
+Future<List<List<OcrLine>>> readPages(List<String> pages) =>
+    _tesseract.readPages(pages);
+
 Future<List<OcrLine>> _readOnDevice(String path) async {
   final folder = await Directory.systemTemp.createTemp('vellum-cover');
   try {

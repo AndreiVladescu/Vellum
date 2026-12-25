@@ -1,4 +1,5 @@
 import 'cover_text.dart';
+import 'ocr_boxes.dart';
 
 /// The free build's answer about reading a picture on the device: it cannot.
 ///
@@ -10,4 +11,8 @@ bool get onDeviceOcrAvailable => false;
 /// Never called while [onDeviceOcrAvailable] is false; it throws so that a
 /// caller who forgets to ask finds out here.
 Future<List<OcrLine>> recognizeOnDevice(String imagePath) =>
+    throw UnsupportedError('this build has no on-device text recognition');
+
+/// As [recognizeOnDevice].
+Future<List<CorneredLine>> recognizeCornersOnDevice(String imagePath) =>
     throw UnsupportedError('this build has no on-device text recognition');

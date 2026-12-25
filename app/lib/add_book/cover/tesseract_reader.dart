@@ -145,6 +145,27 @@ class TesseractReader {
     }
   }
 
+  /// The words on each of [pages], pictures that are already dark letters on
+  /// white with one line of text under the other (a shelf's spines, cut out and
+  /// stacked by `shelf_reader.dart`). A few at a time: a photo of a bookcase
+  /// makes dozens.
+  Future<List<List<OcrLine>>> readPages(List<String> pages) async {
+    final found = await _find();
+    if (found == null) return [for (final _ in pages) const []];
+    final out = List<List<OcrLine>>.filled(pages.length, const []);
+    var next = 0;
+    Future<void> work() async {
+      while (next < pages.length) {
+        final i = next++;
+        out[i] = await _readOne(found, PreparedPicture(pages[i], 1));
+      }
+    }
+
+    final workers = math.min(6, math.max(1, Platform.numberOfProcessors ~/ 2));
+    await Future.wait([for (var i = 0; i < workers; i++) work()]);
+    return out;
+  }
+
   Future<List<OcrLine>> _readOne(
     ({String executable, List<String> languages}) found,
     PreparedPicture picture,

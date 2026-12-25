@@ -41,7 +41,7 @@ Future<List<PreparedPicture>> prepareChannels(
   List<(CoverChannel, int)> versions,
 ) =>
     Isolate.run(() {
-      final picture = _decodeUpright(path);
+      final picture = decodeUpright(path);
       if (picture == null) return const [];
       final longest = math.max(picture.width, picture.height);
       return [
@@ -63,7 +63,7 @@ Future<PreparedPicture?> shrinkIfHuge(
       final bytes = File(path).readAsBytesSync();
       final info = img.findDecoderForData(bytes)?.startDecode(bytes);
       if (info == null || info.width * info.height <= mostPixels) return null;
-      final picture = _decodeUpright(path);
+      final picture = decodeUpright(path);
       if (picture == null) return null;
       final scale = side / math.max(picture.width, picture.height);
       final small = _resize(picture, scale);
@@ -72,7 +72,9 @@ Future<PreparedPicture?> shrinkIfHuge(
       return PreparedPicture(out, scale);
     });
 
-img.Image? _decodeUpright(String path) {
+/// The picture at [path], turned the way it was taken, or null when it cannot be
+/// read or is too large to hold. Slow: call it in an isolate.
+img.Image? decodeUpright(String path) {
   try {
     final bytes = File(path).readAsBytesSync();
     final decoder = img.findDecoderForData(bytes);
