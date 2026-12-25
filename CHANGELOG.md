@@ -16,6 +16,12 @@ follow [semantic versioning](https://semver.org/).
   Finishing a book takes it off, and you can undo that. The list follows you
   between devices, once the server is updated too, and in a shared library
   everyone has their own.
+- **Smart shelves** that fill themselves. Choose rules, such as unread, in
+  Romanian and under 300 pages, or save the filters you are using as a shelf. They
+  sync to your own devices, once the server is updated too, and are never shared.
+- **Books have a language**, taken from the EPUB or the catalogue when it says.
+  Change it under *Edit details*, filter the library by it, or use it as a rule in
+  a smart shelf. It syncs once the server is updated too.
 - **18 new decorations for your rooms**: a sleeping cat, lamps, a globe, a radio
   and more for the shelves, pictures, bunting and a clock for the wall, an
   armchair, a step stool and a tall plant for the floor. The first six are
