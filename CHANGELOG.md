@@ -50,6 +50,12 @@ follow [semantic versioning](https://semver.org/).
 - PDFs read page by page: keys, page jumps, bookmarks and search results go to the
   right page, and one key press turns one page.
 - Page Down in a scrolling PDF no longer skips lines.
+- EPUBs read page by page: search results, highlights and reading aloud open on the
+  right page, and links within a chapter work.
+- A change to a reading status, a rating, *Up next*, a highlight, a note, a shelf,
+  a copy or a loan is sent to the server soon after, like changes to books.
+- The sliders in the reader's options keep their labels readable at large text
+  sizes.
 
 ---
 
