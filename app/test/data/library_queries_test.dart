@@ -68,7 +68,7 @@ void main() {
     }
   });
 
-  test('watchDirtyCount counts dirty books plus pending local deletions',
+  test('watchUnsent counts dirty books plus pending local deletions',
       () async {
     await db.into(db.books).insert(BooksCompanion.insert(
           id: 'b1',
@@ -80,6 +80,6 @@ void main() {
         .into(db.localDeletions)
         .insert(LocalDeletionsCompanion.insert(bookId: 'gone'));
 
-    expect(await queries.watchDirtyCount().first, 2);
+    expect((await queries.watchUnsent().first)['books'], startsWith('2@'));
   });
 }

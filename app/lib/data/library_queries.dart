@@ -120,22 +120,76 @@ class LibraryQueries {
   /// All books, alphabetically — reactive: the shelf UI rebuilds on changes.
   Stream<List<Book>> watchAllBooks() => db.watchAllBooks();
 
-  /// A live count of everything waiting to be pushed to the server: dirty
-  /// books plus pending local deletions. Drives the debounced background
-  /// auto-push.
+  /// What is waiting to be pushed to the server, live, by the "What syncs"
+  /// switch that covers it (`SyncScope`'s field names). A part with nothing
+  /// waiting is absent. The value, `count@latest change`, moves whenever there
+  /// is something new to send. Drives the background auto-push.
   ///
-  /// Trashed books don't count: they stop pushing until the grace period
-  /// expires (plan 5 #52), so counting them would leave the badge permanently
-  /// claiming work the push will never do.
-  Stream<int> watchDirtyCount() => db
-      .customSelect(
-        'SELECT (SELECT COUNT(*) FROM books WHERE needs_push = 1 '
-        'AND deleted_at IS NULL) + '
-        '(SELECT COUNT(*) FROM local_deletions) AS n',
-        readsFrom: {db.books, db.localDeletions},
-      )
-      .watchSingle()
-      .map((row) => row.read<int>('n'));
+  /// The conditions are the push's own (`SyncService._push`): a row it would
+  /// pass over must not be counted. Trashed books and books kept on this
+  /// device are not sent (plan 5 #52), nor are their copies, loans and photos;
+  /// a status or a place in "Up next" waits for its book. The profile is not
+  /// here: it goes with a full sync, not with a push.
+  Stream<Map<String, String>> watchUnsent() {
+    const sendable = 'b.deleted_at IS NULL AND b.sync_excluded = 0';
+    const keptHere = 'SELECT c.id FROM physical_copies c JOIN books b '
+        'ON b.id = c.book_id '
+        'WHERE b.sync_excluded = 1 OR b.deleted_at IS NOT NULL';
+    const notExcluded =
+        'book_id NOT IN (SELECT id FROM books WHERE sync_excluded = 1)';
+    String rows(String part, String stamp, String from) =>
+        "SELECT '$part' AS part, $stamp AS stamp FROM $from";
+    final waiting = [
+      rows('books', 'b.updated_at', 'books b WHERE b.needs_push = 1 AND $sendable'),
+      rows('books', 'MAX(IFNULL(b.status_updated_at, 0), '
+              'IFNULL(b.rating_updated_at, 0))',
+          'books b WHERE b.status_needs_push = 1 AND b.needs_push = 0 '
+              'AND $sendable'),
+      rows('books', 'u.updated_at',
+          'up_next u JOIN books b ON b.id = u.book_id '
+              'WHERE u.needs_push = 1 AND b.needs_push = 0 AND $sendable'),
+      rows('books', 'updated_at', 'shelves WHERE needs_push = 1'),
+      rows('copies', 'updated_at',
+          'physical_copies WHERE needs_push = 1 AND id NOT IN ($keptHere)'),
+      rows('loans', 'updated_at',
+          'loans WHERE needs_push = 1 AND copy_id NOT IN ($keptHere)'),
+      rows('copyPhotos', 'updated_at',
+          'copy_photos WHERE needs_push = 1 AND copy_id NOT IN ($keptHere)'),
+      rows('annotations', 'updated_at',
+          'annotations WHERE needs_push = 1 AND $notExcluded'),
+      rows('annotations', 'reader_notes_updated_at',
+          'books WHERE reader_notes_needs_push = 1 AND sync_excluded = 0'),
+      rows('sessions', 'ended_at',
+          'reading_sessions WHERE needs_push = 1 AND $notExcluded'),
+      // Deletions still to be told, under the switch for what was deleted.
+      "SELECT CASE kind WHEN 'copy' THEN 'copies' WHEN 'loan' THEN 'loans' "
+          "WHEN 'copy_photo' THEN 'copyPhotos' "
+          "WHEN 'annotation' THEN 'annotations' ELSE 'books' END AS part, "
+          'deleted_at AS stamp FROM local_deletions',
+    ];
+    return db
+        .customSelect(
+          'SELECT part, COUNT(*) AS n, MAX(stamp) AS latest '
+          'FROM (${waiting.join(' UNION ALL ')}) GROUP BY part',
+          readsFrom: {
+            db.books,
+            db.upNext,
+            db.shelves,
+            db.physicalCopies,
+            db.loans,
+            db.copyPhotos,
+            db.annotations,
+            db.readingSessions,
+            db.localDeletions,
+          },
+        )
+        .watch()
+        .map((found) => {
+              for (final row in found)
+                row.read<String>('part'):
+                    '${row.read<int>('n')}@${row.data['latest']}',
+            });
+  }
 
   /// `bookId -> author names` (cover order) for the whole library, as a
   /// stream, so the shelf can search by author without an N+1 of per-book

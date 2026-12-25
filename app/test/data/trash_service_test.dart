@@ -157,11 +157,11 @@ void main() {
   test('a trashed book is not counted as work waiting to be pushed', () async {
     await seedBook('b1', 'Dune');
     final queries = LibraryQueries(db);
-    expect(await queries.watchDirtyCount().first, 1,
+    expect((await queries.watchUnsent().first)['books'], startsWith('1@'),
         reason: 'needsPush defaults true, so a fresh book is dirty');
 
     await trash.trash('b1');
-    expect(await queries.watchDirtyCount().first, 0,
+    expect((await queries.watchUnsent().first)['books'], isNull,
         reason: 'it stops pushing until the grace period expires');
   });
 

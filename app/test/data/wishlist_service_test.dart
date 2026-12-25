@@ -158,7 +158,8 @@ void main() {
     // #21a's exclusions stopped at the *views*, unlike #52's trash, which
     // deliberately suppresses the push as well.
     await repo.wishlist.add(title: 'Wanted');
-    expect(await LibraryQueries(db).watchDirtyCount().first, 1);
+    expect((await LibraryQueries(db).watchUnsent().first)['books'],
+        startsWith('1@'));
   });
 
   test('a trashed wishlist entry leaves the wishlist too', () async {

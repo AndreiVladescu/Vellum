@@ -229,7 +229,7 @@ class LibraryRepository {
     return row.read<int>('x') == 1;
   }
 
-  Stream<int> watchDirtyCount() => queries.watchDirtyCount();
+  Stream<Map<String, String>> watchUnsent() => queries.watchUnsent();
   Stream<Map<String, List<String>>> watchAuthorsByBook() =>
       queries.watchAuthorsByBook();
   Stream<Map<String, List<String>>> watchGenresByBook() =>
