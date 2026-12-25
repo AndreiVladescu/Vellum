@@ -1359,6 +1359,15 @@ folder importer's duplicate classifier. No camera, or a denied permission, leave
 a manual ISBN field driving exactly the same path — which is also how desktop
 uses it.
 
+**Reading a cover** (`lib/add_book/cover/`) is for books with no barcode, or one
+that no catalogue knows. The text recogniser (ML Kit on Android in the full
+flavour, `tesseract` on a desktop that has it) gives lines with boxes;
+`readCoverText` guesses title, author and any printed ISBN from their size and
+wording. A guess is often a letter or a line off, so it is never saved as it is:
+it fills the add-book form, and `MetadataService.searchByCover` asks with less and
+less of it and puts first the books whose title and author are printed on the
+cover. The scanned ISBN, if there was one, stays with whatever is added.
+
 **Bulk folder import** (app, plan 5 #15) is the on-ramp for someone arriving with
 an existing folder of downloads: *Import a folder* in the drawer recurses for
 PDFs and EPUBs and then shows a **dry run** — one row per file with the title and

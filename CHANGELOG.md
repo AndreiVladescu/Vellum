@@ -12,6 +12,12 @@ follow [semantic versioning](https://semver.org/).
 
 - **A menu that can stay.** On a wide window ☰ stands the menu beside the shelf,
   and a small button at its top hides it again. Vellum remembers which you chose.
+- **Read the cover.** For a book with no barcode, or one nobody knows: take a
+  picture of the front, and Vellum reads the title and author off it and searches
+  with them. The picture is read on the device. On a computer it needs Tesseract
+  installed.
+- A scanned book that is not found can be added by hand from the scanner, and
+  keeps its ISBN.
 - **Books from more countries are found.** A scan or a search now also asks the
   national libraries of Germany, France, Spain, Italy, Poland, the Netherlands,
   Sweden and Norway, plus swisscovery and Japan's openBD. The answers are checked
@@ -35,6 +41,9 @@ follow [semantic versioning](https://semver.org/).
 - A book scanned while offline can be scanned again, instead of counting as
   not found.
 - Old nine-digit numbers (SBN) are accepted.
+- Android: translating on the device and recognising a text's language failed in
+  release builds.
+- The author typed in *Add a book* now counts in the search.
 - *Fetch metadata* in the console uses a book's ISBN when it has one, and no
   longer takes details from a book with another title.
 - The console shows covers beside search results, and says when no catalogue

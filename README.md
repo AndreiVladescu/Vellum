@@ -298,7 +298,14 @@ physical copy — where it is on your shelves, and who you lent it to.
 
 **Scan a barcode.** The small barcode button above *Add book* looks up an ISBN.
 With a camera it scans the back of the book; on a desktop without one, you type
-the number.
+the number. If nobody knows the number, add the book by hand and it keeps it.
+
+**No barcode? Read the cover.** Take a picture of the front and Vellum reads the
+title and author off it, searches with them, and you pick the edition. The
+picture is read on your device. On a computer this needs the free
+[Tesseract](https://github.com/tesseract-ocr/tesseract) program
+(`sudo apt install tesseract-ocr tesseract-ocr-ron` on Ubuntu, with the language
+packs you want); without it the button is not shown.
 
 **Fix anything it got wrong.** Open a book and edit any field. If you make a
 mess, *Revert to library defaults* puts back what was originally imported.

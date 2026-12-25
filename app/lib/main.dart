@@ -781,8 +781,11 @@ class _LibraryPageState extends State<LibraryPage> {
     if (!context.mounted) return;
     await Navigator.of(context).push(
       MaterialPageRoute(
-        builder: (_) =>
-            ScanPage(repository: repository, shelfId: shelf?.id),
+        builder: (_) => ScanPage(
+          repository: repository,
+          settings: widget.settings,
+          shelfId: shelf?.id,
+        ),
       ),
     );
   }

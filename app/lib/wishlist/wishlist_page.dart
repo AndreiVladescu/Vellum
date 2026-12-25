@@ -8,6 +8,7 @@ import '../book_detail/book_detail_page.dart';
 import '../data/catalogue_enrich.dart';
 import '../data/database.dart';
 import '../data/library_repository.dart';
+import '../data/metadata.dart';
 import '../server/connection_store.dart';
 import '../settings/app_settings.dart';
 import '../snack_bars.dart';
@@ -249,18 +250,30 @@ Future<String?> promptAddToWishlist(
   // An ISBN is the whole record: title, author, publisher, cover. Ten digits or
   // thirteen — a barcode and a copyright page say the same thing two ways.
   if (isbn != null) {
-    final found = await repository.metadata.lookupByIsbn(isbn);
+    var problem = l10n.wishlistNotFound;
+    BookSearchResult? found;
+    try {
+      found = await repository.metadata.lookupByIsbn(isbn);
+    } catch (_) {
+      problem = l10n.cataloguesUnreachable;
+    }
     if (found != null) {
       return repository.wishlist.addFromSearch(
         found,
         note: note.isEmpty ? null : note,
       );
     }
+    // Nothing was added, and the dialog is gone: say so.
+    if (title.isEmpty && context.mounted) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(problem)));
+    }
   }
   if (title.isEmpty) return null;
   final id = await repository.wishlist.add(
     title: title,
     author: author.isEmpty ? null : author,
+    isbn: isbn,
     note: note.isEmpty ? null : note,
   );
   // No file to take a cover from, so ask the catalogues — quietly, and only
@@ -347,6 +360,9 @@ Future<void> lookUpWishlistBook(
     ));
   } catch (e) {
     messenger.showSnackBar(
-        SnackBar(content: Text(l10n.wishlistLookupFailed('$e'))));
+        SnackBar(
+            content: Text(e is CataloguesUnreachable
+                ? l10n.cataloguesUnreachable
+                : l10n.wishlistLookupFailed('$e'))));
   }
 }
