@@ -8358,10 +8358,6 @@
     "description": "Announcement after a bookcase was ungrouped."
   },
 
-  "roomGroupHintSnack": "Tap the other shelves and panels, then press Done.",
-  "@roomGroupHintSnack": {
-    "description": "Announcement when grouping starts."
-  },
 
   "roomPhotoAdded": "Photo added. Calibrate it so the room is drawn to scale.",
   "@roomPhotoAdded": {

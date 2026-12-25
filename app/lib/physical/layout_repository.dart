@@ -12,6 +12,7 @@ import 'physical_metrics.dart';
 import 'room_history.dart';
 import 'room_prop.dart';
 import 'room_measure.dart';
+import 'stacks.dart';
 
 /// A placement joined with the book it shows, for rendering an environment.
 typedef PlacedBook = ({BookPlacement placement, Book book});
@@ -577,12 +578,14 @@ class LayoutRepository {
   /// Tags a hand-picked set of segments as one bookcase.
   Future<String> groupShelves(String environmentId, Iterable<String> ids) async {
     final group = _uuid.v4();
-    await db.transaction(() async {
-      for (final id in ids) {
-        await (db.update(db.physicalShelves)..where((s) => s.id.equals(id)))
-            .write(PhysicalShelvesCompanion(groupId: Value(group)));
-      }
-    });
+    await (db.update(db.physicalShelves)..where((s) => s.id.isIn(ids)))
+        .write(PhysicalShelvesCompanion(groupId: Value(group)));
+    // A bookcase moves as one, so an unlocked part would drag the locked ones
+    // along: with any of them locked, all are.
+    final parts = await shelvesInGroup(group);
+    if (parts.any((part) => part.anchored)) {
+      await setAnchored(environmentId, ids, anchored: true);
+    }
     await markDirty(environmentId);
     return group;
   }
@@ -800,8 +803,8 @@ class LayoutRepository {
         }
       }
       for (final t in tops) {
-        if (x + w > t.x &&
-            x < t.x + t.w &&
+        if (x + w > t.x + stackOverlap &&
+            x < t.x + t.w - stackOverlap &&
             t.topY <= bottom + tol &&
             t.topY > surface) {
           surface = t.topY;

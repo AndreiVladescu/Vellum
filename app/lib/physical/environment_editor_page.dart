@@ -40,11 +40,21 @@ import 'room_prop.dart';
 import 'room_semantics.dart';
 import 'settle.dart';
 import 'shelf_snap.dart';
+import 'stacks.dart';
 import 'stocktake_page.dart';
 import 'shelf_dialogs.dart';
 
 /// A book's footprint (width × height) in metres, after rotation.
 typedef _Foot = ({double w, double h});
+
+/// A book on a shelf with everything lying on it, and how far that reaches.
+typedef _Stack = ({
+  String id,
+  PlacedBook lead,
+  List<PlacedBook> books,
+  double left,
+  double right,
+});
 
 /// How thick an upright is treated as being when it comes to books bumping into
 /// it (metres). A panel or divider is drawn from a single X, so without this it
@@ -92,6 +102,7 @@ class _EnvironmentEditorPageState extends State<EnvironmentEditorPage>
   final ValueNotifier<Offset?> _originVN = ValueNotifier(null);
   Offset? get _origin => _originVN.value;
   set _origin(Offset? value) => _originVN.value = value;
+  double _canvasHeight = 0;
   static const _minScale = 40.0;
   static const _maxScale = 1600.0;
 
@@ -130,6 +141,26 @@ class _EnvironmentEditorPageState extends State<EnvironmentEditorPage>
   Offset _grabWorld = Offset.zero;
   Offset _bookStart = Offset.zero;
   bool _moved = false;
+
+  /// The fingers on the canvas, and where the first of them was put down. A
+  /// gesture is only recognised some way on, 36 px for a finger, by when it has
+  /// left the thin spine or plank it was aimed at.
+  final _fingers = <int>{};
+  Offset? _pressedAt;
+
+  /// Whether a second finger joined since: from then on, until all are lifted,
+  /// they move the camera and nothing in the room.
+  bool _severalFingers = false;
+
+  void _onPointerDown(PointerDownEvent event) {
+    if (_fingers.isEmpty) {
+      _pressedAt = event.localPosition;
+      _severalFingers = false;
+    }
+    _fingers.add(event.pointer);
+    if (_fingers.length > 1) _severalFingers = true;
+  }
+
   double _camStartScale = 1;
   Offset _camWorldFocal = Offset.zero;
   // Shelf dragging.
@@ -400,6 +431,58 @@ class _EnvironmentEditorPageState extends State<EnvironmentEditorPage>
     ];
   }
 
+  /// Every standing book as a box, for the arithmetic in `stacks.dart` and
+  /// `make_room.dart`.
+  List<StandingBook> get _boxes => [
+        for (final pb in _standing)
+          () {
+            final f = _footOf(pb);
+            return (
+              id: pb.placement.id,
+              x: pb.placement.x,
+              y: pb.placement.y,
+              w: f.w,
+              h: f.h,
+            );
+          }(),
+      ];
+
+  /// Everything the shelves in [parts] carry: the books on them, whatever is
+  /// stacked on those, and the ornaments on either.
+  ({List<PlacedBook> books, List<RoomProp> props}) _carriedBy(
+    Iterable<PhysicalShelf> parts,
+  ) {
+    final ids = withStacks({
+      for (final part in parts)
+        for (final pb in _ridersOf(part)) pb.placement.id,
+    }, lyingOn(_boxes));
+    final books = [
+      for (final pb in _standing)
+        if (ids.contains(pb.placement.id)) pb,
+    ];
+    final propIds = {
+      for (final part in parts)
+        for (final prop in _propRidersOf(part)) prop.id,
+      for (final prop in _props)
+        if (books.any((pb) => _standsOn(prop, pb))) prop.id,
+    };
+    return (
+      books: books,
+      props: [
+        for (final prop in _props)
+          if (propIds.contains(prop.id)) prop,
+      ],
+    );
+  }
+
+  bool _standsOn(RoomProp prop, PlacedBook pb) {
+    final f = _footOf(pb);
+    return PropKind.parse(prop.kind).blocksBooks &&
+        (prop.y - pb.placement.y - f.h).abs() <= 0.002 &&
+        prop.x + prop.widthM > pb.placement.x &&
+        prop.x < pb.placement.x + f.w;
+  }
+
   /// The props resting on shelf [s], by the same test the books use.
   List<RoomProp> _propRidersOf(PhysicalShelf s) {
     final seg = SettleSegment(x1: s.x1, y1: s.y1, x2: s.x2, y2: s.y2);
@@ -413,8 +496,8 @@ class _EnvironmentEditorPageState extends State<EnvironmentEditorPage>
     ];
   }
 
-  /// The placed books resting on shelf [s], so they can travel with it when it
-  /// is moved (dragged or edited) instead of being stranded in mid-air.
+  /// The placed books resting on shelf [s] itself; see [_carriedBy] for all
+  /// that travels with it.
   List<PlacedBook> _ridersOf(PhysicalShelf s) {
     final seg = SettleSegment(x1: s.x1, y1: s.y1, x2: s.x2, y2: s.y2);
     return [
@@ -433,9 +516,11 @@ class _EnvironmentEditorPageState extends State<EnvironmentEditorPage>
   }
 
   /// Keep a shelf move on or above the floor (y = 0): a horizontal shelf can't
-  /// be dragged below the ground. The room is open sideways, so x is free.
-  Offset _clampShelfDelta(PhysicalShelf s, Offset delta) {
-    final base = math.min(s.y1, s.y2);
+  /// be dragged below the ground, nor can any part of its bookcase. The room is
+  /// open sideways, so x is free.
+  Offset _clampShelfDelta(Offset delta) {
+    final base =
+        _dragGroup.map((s) => math.min(s.y1, s.y2)).reduce(math.min);
     final dy = base + delta.dy < 0 ? -base : delta.dy;
     return Offset(delta.dx, dy);
   }
@@ -475,7 +560,9 @@ class _EnvironmentEditorPageState extends State<EnvironmentEditorPage>
 
   void _onScaleStart(ScaleStartDetails d) {
     _moved = false;
-    final focal = d.localFocalPoint;
+    final cameraOnly = _severalFingers || d.pointerCount > 1;
+    final focal =
+        cameraOnly ? d.localFocalPoint : _pressedAt ?? d.localFocalPoint;
     // The measure tool takes over the canvas while it is armed (plan 5 #29):
     // one drag, one distance. A modeless gesture would have to compete with
     // pan, zoom, drag-a-book and drag-a-shelf, and lose.
@@ -500,14 +587,17 @@ class _EnvironmentEditorPageState extends State<EnvironmentEditorPage>
     // back where it came from rather than floating, because unlike a book there
     // is no "not on a shelf any more" state for it to fall into.
     if (dragPropId != null) {
-      final prop = _props.firstWhere((p) => p.id == dragPropId);
-      if (_moved) {
+      final prop = _props.where((p) => p.id == dragPropId).firstOrNull;
+      if (prop != null && _moved) {
+        final y = math.max(0.0, _propDragPos.dy);
         final settled = _settle(
           draggedId: prop.id,
           x: _propDragPos.dx,
-          y: _propDragPos.dy,
+          y: y,
           w: prop.widthM,
           h: prop.heightM,
+          // Put down on the floor, not let go high above it.
+          withFloor: y < 0.1,
         );
         if (settled.onSurface) {
           _step(() => repo.layout.moveProp(
@@ -520,6 +610,9 @@ class _EnvironmentEditorPageState extends State<EnvironmentEditorPage>
       setState(() {});
       return;
     }
+    _camStartScale = _scale;
+    _camWorldFocal = _screenToWorld(d.localFocalPoint);
+    if (cameraOnly) return;
     // A prop drawn in front of the books is grabbed before them, so the
     // hit-test matches what is on top — the same order the painter uses.
     for (final prop in _props.reversed) {
@@ -582,25 +675,35 @@ class _EnvironmentEditorPageState extends State<EnvironmentEditorPage>
           // shelves rides along — dragging a side panel and leaving the shelves
           // behind would be a very surprising way to take a bookcase apart.
           _dragGroup = _groupOf(s);
-          _ridingIds = {
-            for (final part in _dragGroup)
-              for (final pb in _ridersOf(part)) pb.placement.id,
-          };
-          _ridingPropIds = {
-            for (final part in _dragGroup)
-              for (final prop in _propRidersOf(part)) prop.id,
-          };
+          final riding = _carriedBy(_dragGroup);
+          _ridingIds = {for (final pb in riding.books) pb.placement.id};
+          _ridingPropIds = {for (final prop in riding.props) prop.id};
           break;
         }
       }
     }
-    _camStartScale = _scale;
-    _camWorldFocal = _screenToWorld(focal);
+  }
+
+  /// While the parts of a new bookcase are being picked, ticks or unticks the
+  /// segment under [focal]. False when none are being picked.
+  bool _pickAt(Offset focal) {
+    final picking = _grouping;
+    if (picking == null) return false;
+    for (final s in _shelves.reversed) {
+      if (_shelfHitRect(s).contains(focal)) {
+        setState(() {
+          if (!picking.remove(s.id)) picking.add(s.id);
+        });
+        break;
+      }
+    }
+    return true;
   }
 
   /// Selects the topmost book under [focal], or clears the selection when the
   /// tap lands on anything else.
   void _selectAt(Offset focal) {
+    if (_pickAt(focal)) return;
     for (final pb in _placed.reversed) {
       if (_screenRectOf(pb).contains(focal)) {
         setState(() => _selectedId = pb.placement.id);
@@ -669,7 +772,7 @@ class _EnvironmentEditorPageState extends State<EnvironmentEditorPage>
     }
     // Drag the grabbed shelf — the painter and any riding books repaint from
     // _shelfDeltaVN. Clamp so the shelf can't be pushed below the floor.
-    final delta = _clampShelfDelta(_shelfStart!, _screenToWorld(focal) - _shelfGrabWorld);
+    final delta = _clampShelfDelta(_screenToWorld(focal) - _shelfGrabWorld);
     _shelfDelta = delta;
     _shelfDeltaVN.value = delta;
     if (delta.distance > 0.002 && !_moved) {
@@ -686,6 +789,9 @@ class _EnvironmentEditorPageState extends State<EnvironmentEditorPage>
       // classic way to make a measure tool useless.
       return;
     }
+    // A second finger came down: this was going to be a pinch, so what the
+    // first one had picked up goes back.
+    final abandoned = d.pointerCount > 1;
     final dragId = _dragId;
     final dragShelfId = _dragShelfId;
     final propRiders = [
@@ -709,18 +815,22 @@ class _EnvironmentEditorPageState extends State<EnvironmentEditorPage>
     // back where it came from rather than floating, because unlike a book there
     // is no "not on a shelf any more" state for it to fall into.
     if (dragPropId != null) {
-      final prop = _props.firstWhere((p) => p.id == dragPropId);
+      final prop = _props.where((p) => p.id == dragPropId).firstOrNull;
+      final put = prop != null && _moved && !abandoned;
       // On the wall or the floor it stays where it was let go.
-      if (_moved && !PropKind.parse(prop.kind).blocksBooks) {
+      if (put && !PropKind.parse(prop.kind).blocksBooks) {
         _step(() => repo.layout
             .moveProp(prop.id, x: _propDragPos.dx, y: _propDragPos.dy));
-      } else if (_moved) {
+      } else if (put) {
+        final y = math.max(0.0, _propDragPos.dy);
         final settled = _settle(
           draggedId: prop.id,
           x: _propDragPos.dx,
-          y: _propDragPos.dy,
+          y: y,
           w: prop.widthM,
           h: prop.heightM,
+          // Put down on the floor, not let go high above it.
+          withFloor: y < 0.1,
         );
         if (settled.onSurface) {
           _step(() => repo.layout.moveProp(
@@ -739,8 +849,10 @@ class _EnvironmentEditorPageState extends State<EnvironmentEditorPage>
     if (dragShelfId != null) {
       final s = _shelfStart;
       final delta = _shelfDelta;
-      if (_moved && s != null) {
+      if (_moved && s != null && !abandoned) {
         _step(() async {
+          // How far the shelf really went, snap included.
+          var shift = delta;
           final group = s.groupId;
           if (group != null) {
             await repo.layout.moveGroup(group, delta);
@@ -758,6 +870,10 @@ class _EnvironmentEditorPageState extends State<EnvironmentEditorPage>
               holdsBooks: ShelfKind.parse(s.kind).holdsBooks,
               uprights: _uprights(exceptId: s.id),
             );
+            shift = Offset(
+              math.min(moved.x1, moved.x2) - math.min(s.x1, s.x2),
+              delta.dy,
+            );
             await repo.layout.updateShelf(
               s.id,
               x1: moved.x1,
@@ -770,16 +886,16 @@ class _EnvironmentEditorPageState extends State<EnvironmentEditorPage>
           for (final pb in riders) {
             await repo.layout.updatePlacement(
               pb.placement.id,
-              x: pb.placement.x + delta.dx,
-              y: pb.placement.y + delta.dy,
+              x: pb.placement.x + shift.dx,
+              y: pb.placement.y + shift.dy,
             );
           }
           // Ornaments travel with the shelf too, by the same delta.
           for (final prop in propRiders) {
             await repo.layout.moveProp(
               prop.id,
-              x: prop.x + delta.dx,
-              y: prop.y + delta.dy,
+              x: prop.x + shift.dx,
+              y: prop.y + shift.dy,
             );
           }
           await _applyGravity();
@@ -798,7 +914,11 @@ class _EnvironmentEditorPageState extends State<EnvironmentEditorPage>
       setState(() => _selectedId = dragId);
       return;
     }
-    final pb = _placed.firstWhere((p) => p.placement.id == dragId);
+    final pb = _placed.where((p) => p.placement.id == dragId).firstOrNull;
+    if (pb == null || abandoned) {
+      setState(() {});
+      return;
+    }
     final f = _footOf(pb);
     final settled = _settle(
       draggedId: dragId,
@@ -1030,53 +1150,77 @@ class _EnvironmentEditorPageState extends State<EnvironmentEditorPage>
 
   /// Re-shapes a bookcase in place: same corner, new numbers.
   ///
-  /// The segments are rewritten rather than nudged, because changing the shelf
-  /// count changes how many there are — there is nothing to nudge. The books
-  /// stay where they are and the gravity pass catches whatever is left
-  /// unsupported, which is the same thing that happens when a shelf is moved by
-  /// hand.
+  /// What stays is the same shelf as before, with its id (printed labels carry
+  /// it), its own name and its lock; see `reshapeBookcase`. Its books go with
+  /// it, as when a shelf is moved by hand, and the gravity pass catches
+  /// whatever is left unsupported.
   Future<void> _editBookcase(String groupId) async {
     final parts = _shelves.where((s) => s.groupId == groupId).toList();
     if (parts.isEmpty) return;
-    final left = parts.map((s) => math.min(s.x1, s.x2)).reduce(math.min);
-    final right = parts.map((s) => math.max(s.x1, s.x2)).reduce(math.max);
-    final bottom = parts.map((s) => math.min(s.y1, s.y2)).reduce(math.min);
-    final top = parts.map((s) => math.max(s.y1, s.y2)).reduce(math.max);
-    final shelfCount =
-        parts.where((s) => ShelfKind.parse(s.kind).holdsBooks).length;
-    final label = parts.map((s) => s.label).firstWhere(
-          (l) => l != null && l.isNotEmpty,
-          orElse: () => null,
-        );
+    final now = BookcaseShape.of(parts);
 
     final spec = await showDialog<BookcaseSpec>(
       context: context,
       builder: (_) => BookcaseDialog(
-        initialWidth: right - left,
-        initialHeight: top - bottom,
-        initialShelves: shelfCount,
-        initialLabel: label,
+        initialStyle:
+            now.hasSides ? BookcaseStyle.billy : BookcaseStyle.floating,
+        initialWidth: now.width,
+        initialHeight: now.height,
+        initialShelves: now.shelves,
+        initialLabel: now.label,
       ),
     );
     if (spec == null || !mounted) return;
 
+    final plan = reshapeBookcase(
+      parts,
+      style: spec.style,
+      width: spec.width,
+      height: spec.height,
+      shelves: spec.shelves,
+      label: spec.label,
+    );
+    final byId = {for (final part in parts) part.id: part};
+    final carried = {
+      for (final id in plan.kept.keys) id: _carriedBy([byId[id]!]),
+    };
     await _step(() async {
-      await repo.layout.deleteGroup(groupId);
-      await repo.layout.addBookcase(
-        widget.environmentId,
-        bookcaseSegments(
-          style: spec.style,
-          x: left,
-          y: bottom,
-          width: spec.width,
-          height: spec.height,
-          shelves: spec.shelves,
-          label: spec.label,
-        ),
-        // The same id, so anything still pointing at this bookcase keeps doing
-        // so.
-        groupId: groupId,
-      );
+      for (final id in plan.removed) {
+        await repo.layout.deleteShelf(id);
+      }
+      final moved = <String>{};
+      for (final MapEntry(key: id, value: to) in plan.kept.entries) {
+        await repo.layout.updateShelf(
+          id,
+          x1: to.x1,
+          y1: to.y1,
+          x2: to.x2,
+          y2: to.y2,
+          label: Value(to.label),
+        );
+        final up = to.y1 - byId[id]!.y1;
+        if (up.abs() < 1e-9) continue;
+        for (final pb in carried[id]!.books) {
+          if (!moved.add(pb.placement.id)) continue;
+          await repo.layout
+              .updatePlacement(pb.placement.id, y: pb.placement.y + up);
+        }
+        for (final prop in carried[id]!.props) {
+          if (!moved.add(prop.id)) continue;
+          await repo.layout.moveProp(prop.id, x: prop.x, y: prop.y + up);
+        }
+      }
+      // Under the same group, so anything still pointing at this bookcase
+      // keeps doing so.
+      await repo.layout
+          .addBookcase(widget.environmentId, plan.added, groupId: groupId);
+      if (plan.added.isNotEmpty && !parts.first.anchored) {
+        await repo.layout.setAnchored(
+          widget.environmentId,
+          [for (final s in await repo.layout.shelvesInGroup(groupId)) s.id],
+          anchored: false,
+        );
+      }
       await _applyGravity();
     });
     if (mounted) _say(L10n.of(context).roomBookcaseUpdated);
@@ -1245,9 +1389,9 @@ class _EnvironmentEditorPageState extends State<EnvironmentEditorPage>
     // shelf — a batch packs up to a divider and continues on the far side
     // rather than through it.
     final occupied = [
-      for (final pb in _standing)
-        if ((pb.placement.y - surface).abs() <= 0.02)
-          (start: pb.placement.x, end: pb.placement.x + _footOf(pb).w),
+      // Stacks too, which may hang over the plank beside them.
+      for (final pb in _carriedBy([shelf]).books)
+        (start: pb.placement.x, end: pb.placement.x + _footOf(pb).w),
       ..._fixedAt(surface),
     ];
 
@@ -1392,6 +1536,7 @@ class _EnvironmentEditorPageState extends State<EnvironmentEditorPage>
     final shelf = _shelfUnder(pb);
     final surface = shelf == null ? 0.0 : math.max(shelf.y1, shelf.y2);
     final size = _foot(pb.book, pb.placement.rotation, format, width, height);
+    final boxes = {for (final b in _boxes) b.id: b};
     final moves = makeRoomFor(
       pb.placement.id,
       width: size.w,
@@ -1399,13 +1544,7 @@ class _EnvironmentEditorPageState extends State<EnvironmentEditorPage>
       books: [
         for (final other in _standing)
           if (_shelfUnder(other)?.id == shelf?.id)
-            (
-              id: other.placement.id,
-              x: other.placement.x,
-              y: other.placement.y,
-              w: _footOf(other).w,
-              h: _footOf(other).h,
-            ),
+            boxes[other.placement.id]!,
       ],
       surface: surface,
       // The floor has no ends.
@@ -1462,6 +1601,8 @@ class _EnvironmentEditorPageState extends State<EnvironmentEditorPage>
   /// Long-press (touch) or right-click (desktop) a book — or, failing that, a
   /// shelf — for a quick menu.
   Future<void> _contextMenuAt(Offset local, Offset global) async {
+    if (_pickAt(local)) return;
+    // What is drawn on top answers first, as it does to a drag.
     final front = _propAt(local, PropLayer.front);
     if (front != null) return _propMenu(front, global);
     for (final pb in _placed.reversed) {
@@ -1474,13 +1615,6 @@ class _EnvironmentEditorPageState extends State<EnvironmentEditorPage>
     if (prop != null) return _propMenu(prop, global);
     for (final s in _shelves.reversed) {
       if (_shelfHitRect(s).contains(local)) {
-        final picking = _grouping;
-        if (picking != null) {
-          setState(() {
-            if (!picking.remove(s.id)) picking.add(s.id);
-          });
-          return;
-        }
         await _shelfMenu(s, global);
         return;
       }
@@ -1669,8 +1803,10 @@ class _EnvironmentEditorPageState extends State<EnvironmentEditorPage>
       case 'delete-case':
         await _deleteBookcase(s.groupId!);
       case 'group':
+        // The bar this brings up says what to do. A message as well would lie
+        // right on its buttons.
+        ScaffoldMessenger.of(context).clearSnackBars();
         setState(() => _grouping = {s.id});
-        _say(l10n.roomGroupHintSnack);
       case 'delete':
         await _step(() async {
           await repo.layout.deleteShelf(s.id);
@@ -1707,8 +1843,7 @@ class _EnvironmentEditorPageState extends State<EnvironmentEditorPage>
     // strand it in mid-air. Capture them (and the move delta) before the edit.
     final dx = result.left - math.min(s.x1, s.x2);
     final dy = result.y - math.max(s.y1, s.y2);
-    final riders = _ridersOf(s);
-    final propRiders = _propRidersOf(s);
+    final (books: riders, props: propRiders) = _carriedBy([s]);
 
     await _step(() async {
       await repo.layout.updateShelf(
@@ -1761,7 +1896,11 @@ class _EnvironmentEditorPageState extends State<EnvironmentEditorPage>
     });
     _pulse
       ..reset()
-      ..repeat(reverse: true, count: 6);
+      ..repeat(reverse: true, count: 6).then((_) {
+        if (mounted && _pulseId == placement.id) {
+          setState(() => _pulseId = null);
+        }
+      });
   }
 
   /// Runs the pending *Find my copy* once the canvas has a size and the
@@ -1977,9 +2116,14 @@ class _EnvironmentEditorPageState extends State<EnvironmentEditorPage>
   /// Re-packs the books resting on [s] in [sort] order, flush from its left end.
   Future<void> _tidyShelf(PhysicalShelf s, TidySort sort) async {
     final l10n = L10n.of(context);
-    final riders = _ridersOf(s);
-    final trashed = riders.where(_isTrashed).toList();
-    final seen = [for (final pb in riders) if (!_isTrashed(pb)) pb];
+    // A stack is tidied as one book, as wide as its widest reach.
+    final lying = lyingOn(_boxes);
+    final stacks = [
+      for (final pb in _ridersOf(s))
+        if (!lying.containsKey(pb.placement.id)) _stackOn(pb, lying),
+    ];
+    final trashed = [for (final st in stacks) if (_isTrashed(st.lead)) st];
+    final seen = [for (final st in stacks) if (!_isTrashed(st.lead)) st];
     if (seen.isEmpty) {
       _say(l10n.roomTidyNothing);
       return;
@@ -1991,15 +2135,16 @@ class _EnvironmentEditorPageState extends State<EnvironmentEditorPage>
     };
     if (!mounted) return;
 
-    List<TidyBook> tidyBooks(Iterable<PlacedBook> from) => [
-            for (final pb in from)
+    List<TidyBook> tidyBooks(Iterable<_Stack> from) => [
+            for (final st in from)
               TidyBook(
-                placementId: pb.placement.id,
-                width: _footOf(pb).w,
-                title: pb.book.title,
-                author: (_authorsByBook[pb.book.id] ?? const []).firstOrNull,
-                seriesName: seriesById[pb.book.seriesId],
-                seriesIndex: pb.book.seriesIndex,
+                placementId: st.id,
+                width: st.right - st.left,
+                title: st.lead.book.title,
+                author:
+                    (_authorsByBook[st.lead.book.id] ?? const []).firstOrNull,
+                seriesName: seriesById[st.lead.book.seriesId],
+                seriesIndex: st.lead.book.seriesIndex,
               ),
           ];
     final right = math.max(s.x1, s.x2);
@@ -2012,34 +2157,63 @@ class _EnvironmentEditorPageState extends State<EnvironmentEditorPage>
       ],
       shelfLeft: math.min(s.x1, s.x2),
       shelfRight: right,
-      currentX: {for (final pb in riders) pb.placement.id: pb.placement.x},
+      currentX: {for (final st in stacks) st.id: st.left},
       occupied: _fixedAt(math.max(s.y1, s.y2)),
     );
     final target = {for (final move in moves) move.placementId: move.x};
-    final moved =
-        riders.where((pb) => target.containsKey(pb.placement.id)).toList();
-    if (moved.every(_isTrashed)) {
+    final moved = [for (final st in stacks) if (target.containsKey(st.id)) st];
+    if (moved.every((st) => _isTrashed(st.lead))) {
       _say(l10n.roomTidyAlready);
       return;
     }
     // In order and around the dividers they can need more shelf than they
     // took before.
-    if (moved.any((pb) =>
-        target[pb.placement.id]! + _footOf(pb).w > right + 0.0005)) {
+    if (moved.any(
+        (st) => target[st.id]! + st.right - st.left > right + 0.0005)) {
       _sayNoRoom(s);
       return;
     }
     await _step(() async {
-      for (final move in moves) {
-        await repo.layout.updatePlacement(move.placementId, x: move.x);
+      for (final st in moved) {
+        final shift = target[st.id]! - st.left;
+        for (final pb in st.books) {
+          await repo.layout
+              .updatePlacement(pb.placement.id, x: pb.placement.x + shift);
+        }
+        for (final prop in _props) {
+          if (st.books.any((pb) => _standsOn(prop, pb))) {
+            await repo.layout.moveProp(prop.id, x: prop.x + shift, y: prop.y);
+          }
+        }
       }
-      // Books that were stacked on top of the ones just moved are now floating.
       await _applyGravity();
     });
     if (mounted) {
-      final changed = moved.where((pb) => !_isTrashed(pb)).length;
-      _say(l10n.roomTidied(changed, seen.length));
+      int count(Iterable<_Stack> of) => of
+          .expand((st) => st.books)
+          .where((pb) => !_isTrashed(pb))
+          .length;
+      _say(l10n.roomTidied(count(moved), count(seen)));
     }
+  }
+
+  /// [base] with everything lying on it. It goes by the name of its lowest book
+  /// that isn't in the trash.
+  _Stack _stackOn(PlacedBook base, Map<String, String> lying) {
+    final ids = withStacks([base.placement.id], lying);
+    final books = [
+      for (final pb in _standing)
+        if (ids.contains(pb.placement.id)) pb,
+    ]..sort((a, b) => a.placement.y.compareTo(b.placement.y));
+    return (
+      id: base.placement.id,
+      lead: books.where((pb) => !_isTrashed(pb)).firstOrNull ?? base,
+      books: books,
+      left: books.map((pb) => pb.placement.x).reduce(math.min),
+      right: books
+          .map((pb) => pb.placement.x + _footOf(pb).w)
+          .reduce(math.max),
+    );
   }
 
   Future<TidySort?> _askTidySort() => showDialog<TidySort>(
@@ -2069,7 +2243,8 @@ class _EnvironmentEditorPageState extends State<EnvironmentEditorPage>
           shelfId: s.id,
           environmentName: widget.environmentName,
           shelfName: s.label,
-          bookCount: _ridersOf(s)
+          bookCount: _carriedBy([s])
+              .books
               .where((pb) => !_isTrashed(pb))
               .length,
         ),
@@ -2362,6 +2537,16 @@ class _EnvironmentEditorPageState extends State<EnvironmentEditorPage>
                   // Forget the reusable visuals of books no longer here.
                   final ids = {for (final pb in _placed) pb.placement.id};
                   _visuals.removeWhere((id, _) => !ids.contains(id));
+                  // Selected and gone: the bar under it goes by itself, but
+                  // the button it hides is outside this builder.
+                  if (_selectedId != null && !ids.contains(_selectedId)) {
+                    WidgetsBinding.instance.addPostFrameCallback((_) {
+                      if (mounted &&
+                          !_placed.any((p) => p.placement.id == _selectedId)) {
+                        setState(() => _selectedId = null);
+                      }
+                    });
+                  }
                 }
                 return StreamBuilder<List<RoomProp>>(
                   stream: _propsStream,
@@ -2369,7 +2554,16 @@ class _EnvironmentEditorPageState extends State<EnvironmentEditorPage>
                 _props = propSnap.data ?? const [];
                 return LayoutBuilder(
                   builder: (context, constraints) {
-                    _origin ??= Offset(40, constraints.maxHeight - 90);
+                    // The floor stays where it is from the bottom edge, so a
+                    // window made shorter doesn't push the room out of it.
+                    final height = constraints.maxHeight;
+                    final origin = _origin;
+                    if (origin == null) {
+                      _origin = Offset(40, height - 90);
+                    } else if (height != _canvasHeight) {
+                      _origin = origin.translate(0, height - _canvasHeight);
+                    }
+                    _canvasHeight = height;
                     _maybeFocusInitial();
                     // The boundary is what `_saveSnapshot` captures, so it wraps
                     // the room and nothing else — no app bar, no snackbar.
@@ -2377,22 +2571,22 @@ class _EnvironmentEditorPageState extends State<EnvironmentEditorPage>
                     // The Semantics wrapper is the canvas's accessible
                     // alternative (plan 5 #42): a drag-and-drop spatial view
                     // has no useful traversal order, so it reports as a single
-                    // node describing the room shelf by shelf, and
-                    // ExcludeSemantics stops the individual spines underneath
-                    // from also announcing themselves out of any order.
+                    // node describing the room shelf by shelf, and the canvas
+                    // and its spines are excluded, or they would announce
+                    // themselves as well, out of any order. The bars over it
+                    // stay reachable.
                     return Semantics(
                       container: true,
+                      explicitChildNodes: true,
                       label: roomSemanticLabel(
                         l10n,
                         summarizeRoom(l10n,
                             shelves: _shelves, placed: _placed, props: _props),
                       ),
                       hint: l10n.roomSemanticsHint,
-                      child: ExcludeSemantics(
-                        child: RepaintBoundary(
-                          key: _canvasKey,
-                          child: _buildCanvas(constraints),
-                        ),
+                      child: RepaintBoundary(
+                        key: _canvasKey,
+                        child: _buildCanvas(constraints),
                       ),
                     );
                   },
@@ -2483,9 +2677,13 @@ class _EnvironmentEditorPageState extends State<EnvironmentEditorPage>
       child: Stack(
         children: [
         Positioned.fill(
-          child: Listener(
+          child: ExcludeSemantics(child: Listener(
+            onPointerDown: _onPointerDown,
+            onPointerUp: (event) => _fingers.remove(event.pointer),
+            onPointerCancel: (event) => _fingers.remove(event.pointer),
             onPointerSignal: (event) {
-              if (event is PointerScrollEvent) {
+              // Sideways is not a zoom either way.
+              if (event is PointerScrollEvent && event.scrollDelta.dy != 0) {
                 _zoomAt(event.localPosition, event.scrollDelta.dy < 0 ? 1.1 : 0.9);
               }
             },
@@ -2559,13 +2757,13 @@ class _EnvironmentEditorPageState extends State<EnvironmentEditorPage>
                 size: Size.infinite,
               ),
             ),
-          ),
+          )),
         ),
         // Everything that lives in the room — props, books, the one being
         // dragged — in one layer the camera moves by a transform. A pan changes
         // only the transform: the books are neither rebuilt nor repainted.
         Positioned.fill(
-          child: IgnorePointer(
+          child: ExcludeSemantics(child: IgnorePointer(
             child: ValueListenableBuilder<Offset?>(
               valueListenable: _originVN,
               child: RepaintBoundary(
@@ -2611,16 +2809,16 @@ class _EnvironmentEditorPageState extends State<EnvironmentEditorPage>
                 child: child,
               ),
             ),
-          ),
+          )),
         ),
         // Empty-state hint.
         if (_placed.isEmpty && _shelves.isEmpty)
           Center(
-            child: Text(
+            child: ExcludeSemantics(child: Text(
               l10n.roomEmptyHint,
               textAlign: TextAlign.center,
               style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
-            ),
+            )),
           ),
         // Persistent tip on how to edit — a small box top-right, under the
         // zoom icons.
@@ -2636,17 +2834,17 @@ class _EnvironmentEditorPageState extends State<EnvironmentEditorPage>
                 borderRadius: BorderRadius.circular(10),
                 border: Border.all(color: theme.colorScheme.outlineVariant),
               ),
-              child: Text(
+              child: ExcludeSemantics(child: Text(
                 l10n.roomEditTip,
                 style: theme.textTheme.bodySmall,
-              ),
+              )),
             ),
           ),
         // Scale readout.
         Positioned(
           left: 12,
           bottom: 12,
-          child: ScaleBar(scale: _scale),
+          child: ExcludeSemantics(child: ScaleBar(scale: _scale)),
         ),
         if (_grouping != null)
           Positioned(

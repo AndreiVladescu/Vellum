@@ -468,6 +468,7 @@ class BookcaseSpec {
 class BookcaseDialog extends StatefulWidget {
   const BookcaseDialog({
     super.key,
+    this.initialStyle = BookcaseStyle.billy,
     this.initialWidth,
     this.initialHeight,
     this.initialShelves,
@@ -476,6 +477,7 @@ class BookcaseDialog extends StatefulWidget {
 
   /// Set when re-shaping an existing bookcase, so the dialog opens on what is
   /// actually there rather than on a style's defaults.
+  final BookcaseStyle initialStyle;
   final double? initialWidth;
   final double? initialHeight;
   final int? initialShelves;
@@ -486,7 +488,7 @@ class BookcaseDialog extends StatefulWidget {
 }
 
 class _BookcaseDialogState extends State<BookcaseDialog> {
-  BookcaseStyle _style = BookcaseStyle.billy;
+  late BookcaseStyle _style = widget.initialStyle;
   late final _width = TextEditingController(
       text: '${widget.initialWidth ?? _style.width}');
   late final _height = TextEditingController(
@@ -618,7 +620,8 @@ class _BookcaseDialogState extends State<BookcaseDialog> {
           child: Text(l10n.cancel),
         ),
         FilledButton(
-          onPressed: spec == null ? null : () => Navigator.pop(context, spec),
+          // Read again on the press: typing a name doesn't rebuild the dialog.
+          onPressed: spec == null ? null : () => Navigator.pop(context, _spec),
           child: Text(widget.initialWidth == null ? l10n.roomAdd : l10n.save),
         ),
       ],

@@ -7,6 +7,7 @@ library;
 import 'dart:math' as math;
 
 import 'bulk_place.dart' show Occupied;
+import 'stacks.dart';
 
 /// A book as it stands: bottom-left corner and size, in metres.
 typedef StandingBook = ({String id, double x, double y, double w, double h});
@@ -35,6 +36,9 @@ Map<String, ({double x, double y})>? makeRoomFor(
 }) {
   const tol = 0.02;
   final book = books.firstWhere((b) => b.id == id);
+  final lying = lyingOn(books);
+  bool onShelf(StandingBook b) =>
+      (b.y - surface).abs() <= tol && !lying.containsKey(b.id);
   final x = {for (final b in books) b.id: b.x};
   final y = {for (final b in books) b.id: b.y};
   double wide(StandingBook b) => b.id == id ? width : b.w;
@@ -52,12 +56,12 @@ Map<String, ({double x, double y})>? makeRoomFor(
         to = math.min(to, o.start);
       }
     }
-    if ((book.y - surface).abs() > tol) {
+    if (!onShelf(book)) {
       if (book.x + width > to + epsilon) return null;
     } else {
       final row = [
         for (final b in books)
-          if ((b.y - surface).abs() <= tol &&
+          if (onShelf(b) &&
               b.x + b.w / 2 > from &&
               b.x + b.w / 2 < to)
             b,
@@ -91,7 +95,7 @@ Map<String, ({double x, double y})>? makeRoomFor(
   // Stacks, from the bottom up: each book follows the one it lies on most.
   final upward = [...books]..sort((a, b) => a.y.compareTo(b.y));
   for (final b in upward) {
-    if ((b.y - surface).abs() <= tol) continue;
+    if (onShelf(b)) continue;
     StandingBook? under;
     var most = 0.0;
     double? top;
