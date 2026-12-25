@@ -7,6 +7,7 @@
 library;
 
 import '../l10n/gen/app_localizations.dart';
+import 'page_spreads.dart';
 
 enum PageMetric {
   /// `128 / 340` — where you are and how long the book is.
@@ -38,24 +39,34 @@ enum PageMetric {
 /// until there are enough of them. Rather than invent a pace, *time left* falls
 /// back to the percentage: an honest coarser answer beats a confident wrong
 /// one, and the reader can see it is not a time.
+///
+/// [page] is the place in the book, as it is saved. [span] is what is on screen
+/// when that is two pages side by side: those are the pages named, and what is
+/// left is counted from the second.
 String pageMetricLabel(
   L10n l10n,
   PageMetric metric, {
   required int page,
   required int count,
   double? pagesPerMinute,
+  PageSpan? span,
 }) {
   if (count <= 0) return '$page'; // i18n-ignore
   final clamped = page.clamp(1, count);
+  final pair = span != null && span.first < span.last ? span : null;
+  final left = count - (pair?.last ?? clamped);
   switch (metric) {
     case PageMetric.pagesOf:
-      return l10n.readerCounterPagesOf(clamped, count);
+      return pair == null
+          ? l10n.readerCounterPagesOf(clamped, count)
+          : l10n.readerCounterPairOf(pair.first, pair.last, count);
     case PageMetric.percent:
       return l10n.readerCounterPercent(_percent(clamped, count));
     case PageMetric.pagesRead:
-      return l10n.readerCounterPage(clamped);
+      return pair == null
+          ? l10n.readerCounterPage(clamped)
+          : l10n.readerCounterPair(pair.first, pair.last);
     case PageMetric.pagesLeft:
-      final left = count - clamped;
       return left == 0
           ? l10n.readerCounterLastPage
           : l10n.readerCounterLeft(left);
@@ -64,7 +75,7 @@ String pageMetricLabel(
       if (pace == null || pace <= 0) {
         return l10n.readerCounterPercent(_percent(clamped, count));
       }
-      final minutes = ((count - clamped) / pace).round();
+      final minutes = (left / pace).round();
       if (minutes <= 0) return l10n.readerCounterNearlyDone;
       if (minutes < 60) return l10n.readerCounterAboutMinutes(minutes);
       final hours = minutes ~/ 60;
@@ -94,18 +105,22 @@ String readingModeStatus(
   required int count,
   double? pagesPerMinute,
   String unit = 'page',
+  PageSpan? span,
 }) {
   if (count <= 0) return l10n.readerStatusOnly(unit, page);
   final clamped = page.clamp(1, count);
+  final pair = span != null && span.first < span.last ? span : null;
   final parts = <String>[
-    l10n.readerStatusOf(unit, clamped, count),
+    pair == null
+        ? l10n.readerStatusOf(unit, clamped, count)
+        : l10n.readerStatusPairOf(pair.first, pair.last, count),
     l10n.readerStatusPercent(_percent(clamped, count)),
   ];
   final pace = pagesPerMinute;
   if (pace != null && pace > 0) {
     // The same wording as the counter, minus the "about" that reads as padding
     // in a line this short.
-    final minutes = ((count - clamped) / pace).round();
+    final minutes = ((count - (pair?.last ?? clamped)) / pace).round();
     if (minutes <= 0) {
       parts.add(l10n.readerCounterNearlyDone);
     } else if (minutes < 60) {

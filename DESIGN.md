@@ -978,6 +978,27 @@ matrix that inverts luminance while pulling toward a warm near-black — a naive
 text search with match navigation and a go-to-page field. These controls set the
 *book's* type; the surrounding UI keeps following the system text scale.
 
+**Two pages side by side** (PDF, `page_spreads.dart`) is a per-device setting: one
+page (the default), two, or automatic, plus "First page is a cover". Pages are paired
+by *number* alone, never by size, so a landscape page does not shift every pair after
+it and the pairs match the printed book. *Automatic* goes by the window, not the room
+the viewer has, so hiding the toolbar or opening a keyboard cannot flip it: half the
+window must be at least 480 logical pixels, and pairing must not cost a page more than
+30% of the size it would have alone. It works in both modes, through pdfrx's
+`layoutPages`.
+
+What is saved is still **one page number**, and the rule is what keeps devices from
+pushing each other back and forth: the page turned to is the left one of the pair, but
+a place that arrives from elsewhere (one page at a time, or KOReader) stands as it came
+for as long as its pair is up, even when it is the right-hand page. The one exception is
+the end: with the last page in view the place is the last page, so the book reads as
+finished. Turning a tablet upright from there saves nothing until a page is turned.
+Sittings record the same number, so page counts match what one page at a time gives.
+
+With two pages up, up to six are drawn ahead instead of three. They are drawn at the
+scale they are shown at rather than pdfrx's fixed 200 dpi, which keeps the memory about
+that of single pages on a dense screen and well under it on an ordinary one.
+
 EPUB position is stored as one **global fraction** across the book plus the 1-based
 chapter, and reopening splits it back into "chapter N, this far down" — closing
 plan 4 §E15's in-chapter scroll restore. The chapter index is authoritative if the

@@ -4427,6 +4427,25 @@
     }
   },
 
+  "readerCounterPairOf": "{first}–{last} / {count}",
+  "@readerCounterPairOf": {
+    "description": "Reader page counter with two pages side by side: both pages and the total.",
+    "placeholders": {
+      "first": {"type": "int"},
+      "last": {"type": "int"},
+      "count": {"type": "int", "format": "decimalPattern"}
+    }
+  },
+
+  "readerCounterPair": "pages {first}–{last}",
+  "@readerCounterPair": {
+    "description": "Reader page counter with two pages side by side: current pages only.",
+    "placeholders": {
+      "first": {"type": "int"},
+      "last": {"type": "int"}
+    }
+  },
+
   "readerCounterLastPage": "last page",
   "@readerCounterLastPage": {
     "description": "Reader page counter on the last page."
@@ -4501,6 +4520,16 @@
     "placeholders": {
       "unit": {"type": "String"},
       "position": {"type": "int"}
+    }
+  },
+
+  "readerStatusPairOf": "pages {first}–{last} of {count}",
+  "@readerStatusPairOf": {
+    "description": "Reading-mode status line with two pages side by side: where you are in the book.",
+    "placeholders": {
+      "first": {"type": "int"},
+      "last": {"type": "int"},
+      "count": {"type": "int", "format": "decimalPattern"}
     }
   },
 
@@ -4621,7 +4650,7 @@
     "description": "PDF movement choice: continuous scroll."
   },
 
-  "readerModePagedDescription": "One page at a time",
+  "readerModePagedDescription": "Turn the pages, as in a book",
   "@readerModePagedDescription": {
     "description": "Explanation under the PDF movement choice."
   },
@@ -4971,6 +5000,41 @@
   "readerSettingsPageFit": "Page fit",
   "@readerSettingsPageFit": {
     "description": "Heading of the PDF fit choice."
+  },
+
+  "readerSettingsSideBySide": "Pages side by side",
+  "@readerSettingsSideBySide": {
+    "description": "Heading of the PDF one page / two pages / automatic choice."
+  },
+
+  "readerPagesOne": "One page",
+  "@readerPagesOne": {
+    "description": "PDF choice: one page at a time. Short: three of these share a row on a phone."
+  },
+
+  "readerPagesTwo": "Two pages",
+  "@readerPagesTwo": {
+    "description": "PDF choice: two pages side by side. Short: three of these share a row on a phone."
+  },
+
+  "readerPagesAuto": "Automatic",
+  "@readerPagesAuto": {
+    "description": "PDF choice: one or two pages, by the width of the window. Short: three of these share a row on a phone."
+  },
+
+  "readerPagesAutoDescription": "Two pages when the window is wide enough to read them, one when it is not.",
+  "@readerPagesAutoDescription": {
+    "description": "Under the PDF pages choice when Automatic is selected."
+  },
+
+  "readerSettingsCover": "First page is a cover",
+  "@readerSettingsCover": {
+    "description": "Switch title, shown when PDF pages can be side by side."
+  },
+
+  "readerSettingsCoverSub": "Page 1 is shown alone, then 2–3, 4–5 and so on",
+  "@readerSettingsCoverSub": {
+    "description": "Switch subtitle."
   },
 
   "readerSettingsCounter": "The counter",

@@ -11,6 +11,7 @@ import 'package:vellum/data/library_repository.dart';
 import 'package:vellum/l10n/delegates.dart';
 import 'package:vellum/l10n/gen/app_localizations.dart';
 import 'package:vellum/reader/reader_page.dart';
+import 'package:vellum/reader/tts/tts_engine.dart';
 
 import 'small_pdf.dart';
 
@@ -37,6 +38,7 @@ class PdfReader {
     int lines = 1,
     ThemeData? theme,
     Locale? locale,
+    TtsEngine? speechEngine,
   }) async {
     tester.view.physicalSize = window * pixelRatio;
     tester.view.devicePixelRatio = pixelRatio;
@@ -78,6 +80,7 @@ class PdfReader {
           bookFile: bookFile,
           repository: repo,
           initialPage: initialPage,
+          speechEngine: speechEngine,
         ),
       ),
     ));

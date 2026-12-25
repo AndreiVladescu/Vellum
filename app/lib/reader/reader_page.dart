@@ -31,6 +31,7 @@ import 'annotations/highlight_palette.dart';
 import 'annotations/pdf_highlight_painter.dart';
 import 'night_mode.dart';
 import 'page_metric.dart';
+import 'page_spreads.dart';
 import 'peek.dart';
 import 'edge_turn.dart';
 import 'reader_gestures.dart';
@@ -38,6 +39,7 @@ import 'reader_hotkeys.dart';
 import 'tts/read_aloud.dart';
 import 'tts/read_aloud_widgets.dart';
 import 'tts/tts_controller.dart';
+import 'tts/tts_engine.dart';
 import 'tts/tts_text.dart';
 import 'reader_search_field.dart';
 import 'pdf_paged_view.dart';
@@ -59,6 +61,7 @@ class ReaderPage extends StatefulWidget {
     this.bookFile,
     required this.repository,
     this.initialPage,
+    @visibleForTesting this.speechEngine,
   });
 
   /// The book to read, carrying the place to open at (`lastReadPage`): for a
@@ -76,6 +79,9 @@ class ReaderPage extends StatefulWidget {
   /// left alone until the page is turned (see [Peek]), so a look at page 300
   /// doesn't quietly throw away your bookmark at page 12.
   final int? initialPage;
+
+  /// The voice read aloud uses; the platform's own when null.
+  final TtsEngine? speechEngine;
 
   @override
   State<ReaderPage> createState() => _ReaderPageState();
@@ -112,14 +118,28 @@ class _ReaderPageState extends State<ReaderPage>
         widget.file.path,
         key: PdfDocumentRefKey(widget.file.path, [_viewerAttempt]),
       );
+
+  /// The page being read. With two pages up it is the one turned to, or the one
+  /// the place was saved at — either may be on the left or the right.
   int? _page;
   int? _pageCount;
+
+  /// Which pages are shown together, as [build] last worked it out.
+  PageSpreads _spreads = const PageSpreads.single(0);
+
+  /// The pages on screen: one, or the two side by side.
+  PageSpan get _span => _spreads.of(_page ?? 1);
+
+  /// The place last saved, which is what the sitting ends at.
+  int? _place;
 
   /// Keeps a look at a search hit from moving the saved place.
   late final Peek _peek = Peek(looking: widget.initialPage != null);
 
-  /// True while [_applyFit] is placing the page.
+  /// True while [_applyFit] is placing the page. An animation that another one
+  /// replaces never finishes, so only the latest may say it is over.
   bool _framing = false;
+  int _framings = 0;
 
   AnnotationStore get _annotations => widget.repository.annotations;
 
@@ -222,7 +242,8 @@ class _ReaderPageState extends State<ReaderPage>
 
   /// Read aloud (roadmap v1.4.3). Created with the page so that closing it
   /// silences it.
-  late final ReadAloud _readAloud = ReadAloud(source: _PdfSpeech(this));
+  late final ReadAloud _readAloud =
+      ReadAloud(source: _PdfSpeech(this), engine: widget.speechEngine);
   bool _speaking = false;
 
   void _onSpeechChanged() {
@@ -336,6 +357,7 @@ class _ReaderPageState extends State<ReaderPage>
   }
 
   void _scrollBy(double dy) {
+    _untouched = false;
     // From the top-left corner, which is what `goToPosition` places; measured
     // from the centre, a "page down" went a screen and a half and skipped text.
     _controller.goToPosition(
@@ -442,7 +464,7 @@ class _ReaderPageState extends State<ReaderPage>
     _controller.removeListener(_sitting.active);
     // Closing the sitting is fire-and-forget: the widget is going away, and a
     // dropped write costs one session row, not correctness.
-    _sitting.close(page: _page);
+    _sitting.close(page: _place ?? _page);
     _annotationsSub?.cancel();
     _highlights.dispose();
     _searcher?.removeListener(_onSearchChanged);
@@ -467,22 +489,267 @@ class _ReaderPageState extends State<ReaderPage>
 
   /// Re-anchors the current page for the chosen fit. `topCenter` leaves a tall
   /// page free to scroll (fit width); `all` frames the whole page.
-  Future<void> _applyFit() async {
+  Future<void> _applyFit({Duration duration = _moveTime}) async {
     final page = _page;
     if (page == null || !_controller.isReady) return;
     // Also what re-frames the page when the mode changes, so switching to
     // paged mode lands on a page rather than leaving you across a seam.
+    final framing = ++_framings;
     _framing = true;
     try {
-      if (_settings?.pdfFit == PdfFit.page) {
-        await _unclamped(() =>
-            _controller.goToPage(pageNumber: page, anchor: PdfPageAnchor.all));
+      if (_placesPages) {
+        await _placePages(page,
+            zoom: _restingZoom(page) ?? _controller.currentZoom,
+            duration: duration);
+      } else if (_settings?.pdfFit == PdfFit.page) {
+        // `goToPage` only ever zooms out (see [_fitWidth]); coming back from
+        // two pages, one page has to grow.
+        final zoom = _restingZoom(page);
+        if (zoom != null && _controller.currentZoom < zoom * 0.99) {
+          await _controller.goToArea(
+            rect: _controller.layout.pageLayouts[page - 1].inflate(_pageMargin),
+            anchor: PdfPageAnchor.all,
+            duration: Duration.zero,
+          );
+        }
+        await _controller.goToPage(
+            pageNumber: page, anchor: PdfPageAnchor.all, duration: duration);
       } else {
-        await _fitWidth(page);
+        await _fitWidth(page, duration);
       }
     } finally {
-      _framing = false;
+      if (framing == _framings) _framing = false;
     }
+  }
+
+  /// Whether the book is still as it opened, nobody having moved it.
+  bool _untouched = true;
+
+  /// How long the view takes to move to another page: pdfrx's own time.
+  static const _moveTime = Duration(milliseconds: 200);
+
+  /// The gap round each page, which is pdfrx's default.
+  static const _pageMargin = 8.0;
+
+  /// Whether this page puts the view on its pages itself: whenever pages are
+  /// turned, and whenever two are side by side. pdfrx only knows how to go to
+  /// one page of a scroll.
+  bool get _placesPages => _spreads.twoUp || _mode == PdfPageMode.paged;
+
+  /// The zoom at which the pages shown with [page] fit the window as chosen.
+  double? _restingZoom(int page) {
+    final pages = _controller.layout.pageLayouts;
+    if (page < 1 || page > pages.length) return null;
+    final rect = fitRect(pages, _spreads, page);
+    final view = _controller.viewSize;
+    if (rect.isEmpty || view.isEmpty) return null;
+    return _settings?.pdfFit == PdfFit.page
+        ? math.min(view.width / (rect.width + _pageMargin * 2),
+            view.height / (rect.height + _pageMargin * 2))
+        : view.width / rect.width;
+  }
+
+  /// Puts the view on the pages shown with [page], at [zoom]: in the middle
+  /// when they fit the window, from the top when they do not.
+  Future<void> _placePages(
+    int page, {
+    required double zoom,
+    Duration duration = _moveTime,
+  }) async {
+    final pages = _controller.layout.pageLayouts;
+    if (page < 1 || page > pages.length || zoom <= 0) return;
+    final fit = fitRect(pages, _spreads, page);
+    final paper = spanRect(pages, _spreads.of(page));
+    final paged = _mode == PdfPageMode.paged;
+    final view = _controller.viewSize / zoom;
+    // Zoomed into a pair, the middle is the fold; the reading starts at the
+    // left.
+    final x = _spreads.twoUp && fit.width > view.width * 1.01
+        ? paper.left + view.width / 2
+        : fit.center.dx;
+    final y = paged && fit.height <= view.height
+        ? fit.center.dy
+        : fit.top - (paged ? 0 : _pageMargin) + view.height / 2;
+    _aimedAt = page;
+    _aimReached = false;
+    final to = _controller.calcMatrixFor(Offset(x, y), zoom: zoom);
+    Future<void> move() => _controller.goTo(to, duration: duration);
+    // A scroll still has the ends of the document to stop at.
+    await (paged ? _unclamped(move) : move());
+    if (mounted && _controller.isReady) _controller.setCurrentPageNumber(page);
+  }
+
+  /// The page last placed, and whether it has come into view since. It is the
+  /// one being read while it stays in view, whatever else is.
+  int? _aimedAt;
+  bool _aimReached = false;
+
+  /// The page that stands while the pages are being laid out afresh. The view
+  /// is over the wrong part of the document until it has been placed again, and
+  /// whatever page it happens to be over then has not been turned to.
+  int? _held;
+
+  int? _pageInView(
+      Rect visible, List<Rect> pages, PdfViewerController controller) {
+    if (_held case final held?) return held;
+    final page = pageInView(
+      visible: visible,
+      pages: pages,
+      spreads: _spreads,
+      current: controller.pageNumber,
+      target: _aimedAt,
+    );
+    if (page == _aimedAt) {
+      _aimReached = true;
+    } else if (_aimReached) {
+      _aimedAt = null;
+    }
+    return page;
+  }
+
+  /// Decides how many pages are side by side in a window of [window], and
+  /// re-frames the page being read when that changes. Called by [build], so the
+  /// viewer is given the new layout in the same frame.
+  ///
+  /// By the window rather than the room the viewer has: that changes when the
+  /// toolbar hides or a keyboard opens, neither of which should turn two pages
+  /// into one.
+  void _syncSpreads(Size window) {
+    final settings = _settings;
+    final count = _pageCount ?? 0;
+    final cover = settings?.pdfFirstPageIsCover ?? true;
+    final two = settings != null &&
+        _controller.isReady &&
+        PageSpreads.hasPairs(count, cover: cover) &&
+        switch (settings.pdfPages) {
+          PdfPages.one => false,
+          PdfPages.two => true,
+          PdfPages.auto =>
+            twoPagesFit(window: window, page: _typicalPage ?? Size.zero),
+        };
+    final next = two
+        ? PageSpreads.pairs(count, cover: cover)
+        : PageSpreads.single(count);
+    if (next == _spreads) return;
+    final relaid =
+        next.twoUp != _spreads.twoUp || next.cover != _spreads.cover;
+    _spreads = next;
+    if (relaid && _page != null) _reframe(relaid: true);
+  }
+
+  /// What most pages of this document measure, of those measured so far.
+  Size? get _typicalPage {
+    final pages = _controller.pages;
+    if (!identical(pages, _typicalOf)) {
+      _typicalOf = pages;
+      _typical = typicalPageSize([
+        for (final page in pages)
+          if (page.isLoaded) page.size,
+      ]);
+    }
+    return _typical;
+  }
+
+  List<PdfPage>? _typicalOf;
+  Size? _typical;
+
+  /// The room the viewer has, to notice it change.
+  Size? _viewerSize;
+
+  /// Keeps the pages fitted as the window is resized or the tablet turned, for
+  /// anyone who has asked for more than one page; zoomed in, the view is left
+  /// where it is.
+  void _syncViewerSize(Size size) {
+    final before = _viewerSize;
+    _viewerSize = size;
+    if (before == null || before == size) return;
+    if ((_settings?.pdfPages ?? PdfPages.one) == PdfPages.one) return;
+    if (_atRestingZoom) _reframe(relaid: false);
+  }
+
+  bool _reframing = false;
+  bool _relaid = false;
+
+  /// Places the page being read again once the viewer has its new shape.
+  void _reframe({required bool relaid}) {
+    final page = _held ??= _page;
+    _relaid |= relaid;
+    if (page == null || _reframing) return;
+    _reframing = true;
+    // pdfrx moves the view for a new size in a microtask of its own, asked for
+    // during this frame's build; this has to come after it.
+    WidgetsBinding.instance.addPostFrameCallback((_) => scheduleMicrotask(() {
+          final relaid = _relaid;
+          _reframing = _relaid = false;
+          if (!mounted) return;
+          if (_controller.isReady) {
+            if (relaid || _mode == PdfPageMode.paged) {
+              _applyFit(duration: Duration.zero);
+            } else {
+              _refitInPlace();
+            }
+          }
+          setState(() => _held = null);
+          if (!relaid) return;
+          _refreshBookmark(page);
+          // The end may have come into view beside the page being read. The
+          // other way round is not a turn back, so nothing is saved for it.
+          if (_spreads.placeOf(page) != page) _record(page);
+        }));
+  }
+
+  /// Fits the width again in a scroll without going back to a page's top.
+  void _refitInPlace() {
+    final page = _page;
+    final zoom = page == null ? null : _restingZoom(page);
+    if (page == null || zoom == null) return;
+    final top = _controller.visibleRect.top;
+    final fit = fitRect(_controller.layout.pageLayouts, _spreads, page);
+    _controller.goTo(
+      _controller.calcMatrixFor(
+        Offset(fit.center.dx, top + _controller.viewSize.height / zoom / 2),
+        zoom: zoom,
+      ),
+      duration: Duration.zero,
+    );
+  }
+
+  /// The pages in pairs. pdfrx asks again on every frame of a scroll, so the
+  /// answer is kept until the pages (which are measured as the document loads)
+  /// or the pairing change.
+  PdfPageLayout _layOutPairs(List<PdfPage> pages, PdfViewerParams params) {
+    final kept = _pairs;
+    if (kept != null && identical(pages, _pairsOf) && _pairsBy == _spreads) {
+      return kept;
+    }
+    final laid = layOutSpreads([for (final page in pages) page.size], _spreads,
+        margin: params.margin);
+    _pairsOf = pages;
+    _pairsBy = _spreads;
+    return _pairs =
+        PdfPageLayout(pageLayouts: laid.pages, documentSize: laid.size);
+  }
+
+  PdfPageLayout? _pairs;
+  List<PdfPage>? _pairsOf;
+  PageSpreads? _pairsBy;
+
+  /// How finely pages are drawn ahead of time with two side by side.
+  ///
+  /// pdfrx draws each page near the window whole, at 200 dpi, and keeps it: 15
+  /// MB for an A4 page. A screenful either way is three pages in a scroll of
+  /// single ones and six in pairs. Drawn as finely as they are shown instead,
+  /// and no finer, six cost about what those three do; what is zoomed into is
+  /// drawn sharp on top, as it always was. In steps, so that dragging a
+  /// window's edge does not draw everything again at every pixel.
+  double _pairRenderingScale(BuildContext context, PdfPage page,
+      PdfViewerController controller, double estimated) {
+    final largest = math.max(page.width, page.height);
+    final most = math.min(estimated, largest > 2000 ? 2000 / largest : estimated);
+    final zoom = _restingZoom(page.pageNumber);
+    if (zoom == null) return most;
+    final shown = zoom * MediaQuery.devicePixelRatioOf(context);
+    return math.min(most, (shown * 4).ceil() / 4);
   }
 
   /// Zooms so the page's *width* fills the viewport.
@@ -498,21 +765,22 @@ class _ReaderPageState extends State<ReaderPage>
   /// `goToArea` applies no such clamp. Handing it a rect as wide as the page
   /// and shaped like the viewport makes both terms of that `min` equal
   /// `viewW / pageWidth`, which is fit-width exactly.
-  Future<void> _fitWidth(int page) async {
+  Future<void> _fitWidth(int page, Duration duration) async {
     final pages = _controller.layout.pageLayouts;
     if (page < 1 || page > pages.length) return;
     final rect = pages[page - 1];
     final view = _controller.viewSize;
     if (view.width <= 0 || view.height <= 0) return;
-    await _unclamped(() => _controller.goToArea(
-          rect: Rect.fromLTWH(
-            rect.left,
-            rect.top,
-            rect.width,
-            rect.width * view.height / view.width,
-          ),
-          anchor: PdfPageAnchor.topCenter,
-        ));
+    await _controller.goToArea(
+      rect: Rect.fromLTWH(
+        rect.left,
+        rect.top,
+        rect.width,
+        rect.width * view.height / view.width,
+      ),
+      anchor: PdfPageAnchor.topCenter,
+      duration: duration,
+    );
   }
 
   Future<void> _promptPageJump() async {
@@ -550,6 +818,7 @@ class _ReaderPageState extends State<ReaderPage>
 
   void _onPageChanged(int? page) {
     if (page == null || !_controller.isReady) return;
+    if (_held != null && page != _held) return;
     // The document is up: whatever the clock was waiting for has happened.
     _openTimer?.cancel();
     setState(() {
@@ -557,11 +826,17 @@ class _ReaderPageState extends State<ReaderPage>
       _page = page;
       _pageCount = _controller.pageCount;
     });
-    if (_peek.counts(page, settling: _framing)) _savePlace(page);
-    _sitting
-      ..open(page: page)
-      ..active(page: page);
+    _record(page);
     _refreshBookmark(page);
+  }
+
+  /// Saves where the book is read to, and counts it in the sitting.
+  void _record(int page) {
+    final place = _place = _spreads.placeOf(page);
+    if (_peek.counts(page, settling: _framing)) _savePlace(place);
+    _sitting
+      ..open(page: place)
+      ..active(page: place);
   }
 
   void _savePlace(int page) {
@@ -646,31 +921,46 @@ class _ReaderPageState extends State<ReaderPage>
   /// list, the voice moving on.
   Future<void> _goToPage(int page) async {
     if (!_controller.isReady) return;
-    await _unclamped(() => _controller.goToPage(
-          pageNumber: page,
-          anchor: _mode == PdfPageMode.paged ? _turnAnchor : null,
-        ));
+    _untouched = false;
+    if (!_placesPages) {
+      await _controller.goToPage(pageNumber: page);
+      return;
+    }
+    final resting = _restingZoom(page);
+    if (resting == null) return;
+    final now = _controller.currentZoom;
+    final double zoom;
+    if (_mode == PdfPageMode.scroll) {
+      // No wider than the window, and otherwise as it is.
+      final fit = fitRect(_controller.layout.pageLayouts, _spreads, page);
+      zoom = math.min(
+          now, _controller.viewSize.width / (fit.width + _pageMargin * 2));
+    } else {
+      zoom = _settings?.pdfFit == PdfFit.page || _atRestingZoom ? resting : now;
+    }
+    await _placePages(page, zoom: zoom);
   }
-
-  /// How a page is placed when it is turned to: whole, or from its top.
-  PdfPageAnchor get _turnAnchor => _settings?.pdfFit == PdfFit.page
-      ? PdfPageAnchor.all
-      : PdfPageAnchor.topCenter;
 
   /// Brings a search hit into view, in either mode.
   ///
   /// Paged mode needs the page turned first: pdfrx only scrolls far enough to
   /// uncover the words, which would leave the view across two pages.
   Future<void> _showMatch(PdfPageTextRange match) async {
-    if (_mode != PdfPageMode.paged || !_controller.isReady) return;
-    final page = _controller.layout.pageLayouts[match.pageNumber - 1];
+    if (!_controller.isReady) return;
+    _untouched = false;
+    _aimedAt = match.pageNumber;
+    _aimReached = false;
+    if (_mode != PdfPageMode.paged) return;
+    final pages = _controller.layout.pageLayouts;
     final words = _controller.calcRectForRectInsidePage(
         pageNumber: match.pageNumber, rect: match.bounds);
-    final zoom = _controller.currentZoom;
+    final zoom = _atRestingZoom
+        ? _restingZoom(match.pageNumber) ?? _controller.currentZoom
+        : _controller.currentZoom;
     final view = _controller.viewSize;
     final centre = clampToPage(
       centre: words.center,
-      page: page,
+      page: spanRect(pages, _spreads.of(match.pageNumber)),
       viewport: Size(view.width / zoom, view.height / zoom),
     );
     await _unclamped(
@@ -682,11 +972,9 @@ class _ReaderPageState extends State<ReaderPage>
   Future<void> _step(int direction) async {
     if (!_controller.isReady) return;
     final page = _page;
-    final count = _pageCount;
-    if (page == null || count == null) return;
-    final target = page + direction;
-    if (target < 1 || target > count) return;
-    await _goToPage(target);
+    if (page == null || _pageCount == null) return;
+    final target = _spreads.step(page, direction);
+    if (target != null) await _goToPage(target);
   }
 
   /// Pages a minute, from this reader's own recorded sittings. Null until
@@ -749,13 +1037,24 @@ class _ReaderPageState extends State<ReaderPage>
         max: maxAutoScrollPagesPerMinute,
       );
 
-  /// The current page as drawn, which is what "a page a minute" means on screen.
-  double get _pageHeightOnScreen {
-    final page = _page;
+  /// A page as drawn, which is what a pen's width is measured against.
+  double _heightOnScreen(int? page) {
     if (page == null || !_controller.isReady) return 0;
     final pages = _controller.layout.pageLayouts;
     if (page < 1 || page > pages.length) return 0;
     return pages[page - 1].height * _controller.currentZoom;
+  }
+
+  /// How far down a page's worth of reading goes, which is what "a page a
+  /// minute" means on screen: with two side by side, half of their height.
+  double get _pageTravelOnScreen {
+    if (_page == null || !_controller.isReady) return 0;
+    final pages = _controller.layout.pageLayouts;
+    final span = _span;
+    if (span.last > pages.length) return 0;
+    return spanRect(pages, span).height *
+        _controller.currentZoom /
+        (span.last - span.first + 1);
   }
 
   void _toggleAutoScroll() {
@@ -771,7 +1070,7 @@ class _ReaderPageState extends State<ReaderPage>
     // A drag that ended in a lock would otherwise pin the horizontal offset for
     // the whole of the scroll.
     _lockedX = null;
-    _axisDecided = false;
+    _axisDecided = _untouched = false;
     _autoY = null;
     _autoHeld = false;
     _autoStuckFrames = 0;
@@ -797,7 +1096,7 @@ class _ReaderPageState extends State<ReaderPage>
     }
     final speed = autoScrollPixelsPerSecond(
       unitsPerMinute: _autoSpeed,
-      unitHeightPixels: _pageHeightOnScreen,
+      unitHeightPixels: _pageTravelOnScreen,
     );
     if (speed <= 0) return;
     final before = _controller.value.row1[3];
@@ -987,6 +1286,11 @@ class _ReaderPageState extends State<ReaderPage>
   /// that runs off the bottom of one page does not jump onto the next.
   int? _inkPage;
 
+  double _liveStrokeWidth() => _inkWidth * _heightOnScreen(_inkPage ?? _page);
+
+  /// The page last written on, which is the one *undo* means.
+  int? _writtenOn;
+
   /// Where a text-tool touch went down, to tell a tap from a drag.
   Offset? _textDownAt;
 
@@ -1066,6 +1370,7 @@ class _ReaderPageState extends State<ReaderPage>
           if (hit != null && hit.page == page) fractions.add(hit.at);
         }
         if (fractions.isEmpty) return;
+        _writtenOn = page;
         await _annotations.setInk(
           widget.book.id,
           page,
@@ -1356,6 +1661,7 @@ class _ReaderPageState extends State<ReaderPage>
   Future<void> _writeText(int page, Offset at) async {
     final text = await _promptForText('');
     if (text == null) return;
+    _writtenOn = page;
     await _annotations.setInk(
       widget.book.id,
       page,
@@ -1400,12 +1706,25 @@ class _ReaderPageState extends State<ReaderPage>
     return text.trim();
   }
 
+  /// The page *undo* takes a mark from: of the ones on screen, the one written
+  /// on last, or else any that has something to take back.
+  int? get _undoPage {
+    final page = _page;
+    if (page == null) return null;
+    final span = _span;
+    for (final p in [?_writtenOn, page, span.first, span.last]) {
+      if (p >= span.first && p <= span.last && !_ink.markupOf(p).isEmpty) {
+        return p;
+      }
+    }
+    return null;
+  }
+
   /// Takes back the last mark on the page you are looking at.
   Future<void> _undoInk() async {
-    final page = _page;
+    final page = _undoPage;
     if (page == null) return;
     final markup = _ink.markupOf(page);
-    if (markup.isEmpty) return;
     await _annotations.setInk(widget.book.id, page, markup.withoutLast());
   }
 
@@ -1441,7 +1760,7 @@ class _ReaderPageState extends State<ReaderPage>
     if (page == null) return false;
     final pages = _controller.layout.pageLayouts;
     if (page < 1 || page > pages.length) return false;
-    final rect = pages[page - 1];
+    final rect = fitRect(pages, _spreads, page);
     final view = _controller.viewSize;
     if (rect.width <= 0 || view.width <= 0) return false;
     final fit = _settings?.pdfFit == PdfFit.page
@@ -1457,7 +1776,7 @@ class _ReaderPageState extends State<ReaderPage>
     if (page == null || !_controller.isReady) return false;
     final pages = _controller.layout.pageLayouts;
     if (page < 1 || page > pages.length) return false;
-    return pages[page - 1].height * _controller.currentZoom >
+    return spanRect(pages, _span).height * _controller.currentZoom >
         _controller.viewSize.height * 1.02;
   }
 
@@ -1465,6 +1784,8 @@ class _ReaderPageState extends State<ReaderPage>
     // Holds the self-scroller still rather than stopping it: touching the page
     // to steady it is not the same as wanting to stop reading.
     if (_autoScrolling) _autoHeld = true;
+    // A touch stops the view where it is, so nothing is being placed any more.
+    _framing = _untouched = false;
     _pointerDownAt = event.position;
     _pointerDownTime = DateTime.now();
     _lockedX = null;
@@ -1506,6 +1827,15 @@ class _ReaderPageState extends State<ReaderPage>
     _step(turn == SwipeTurn.forward ? 1 : -1);
   }
 
+  /// The paper the view may move over: the page nearest [centre], and with two
+  /// side by side the other one too.
+  Rect _paperNearest(List<Rect> pages, Offset centre) {
+    final nearest = nearestPage(pages, centre);
+    return _spreads.count == pages.length
+        ? spanRect(pages, _spreads.of(nearest + 1))
+        : pages[nearest];
+  }
+
   /// Pins the viewport inside one page, so paged mode is genuinely paged: you
   /// cannot scroll a second page into view, and you cannot come to rest across
   /// the seam between two. See [clampToPage].
@@ -1538,7 +1868,7 @@ class _ReaderPageState extends State<ReaderPage>
       // While a vertical drag is in progress the offset is held outright — the
       // axis lock — and otherwise it is held inside the page.
       final centre = bounded.calcPosition(viewSize);
-      final page = layout.pageLayouts[nearestPage(layout.pageLayouts, centre)];
+      final page = _paperNearest(layout.pageLayouts, centre);
       final x = _lockedX == null
           ? clampToPageHorizontally(
               centreX: centre.dx,
@@ -1582,7 +1912,7 @@ class _ReaderPageState extends State<ReaderPage>
     // very next frame this hook sees.
     if ((zoom - controller.currentZoom).abs() > 1e-6) return matrix;
     final centre = matrix.calcPosition(viewSize);
-    final page = layout.pageLayouts[nearestPage(layout.pageLayouts, centre)];
+    final page = _paperNearest(layout.pageLayouts, centre);
     final clamped = clampToPage(
       centre: centre,
       page: page,
@@ -1593,7 +1923,14 @@ class _ReaderPageState extends State<ReaderPage>
   }
 
   Future<void> _refreshBookmark(int page) async {
-    final existing = await _annotations.bookmarkAtPage(widget.book.id, page);
+    // Either of two pages up may carry it, whichever was being read when it
+    // was put there.
+    final span = _spreads.of(page);
+    var existing = await _annotations.bookmarkAtPage(widget.book.id, page);
+    for (var p = span.first; existing == null && p <= span.last; p++) {
+      if (p == page) continue;
+      existing = await _annotations.bookmarkAtPage(widget.book.id, p);
+    }
     if (!mounted) return;
     setState(() => _bookmarkOnPage = existing?.id);
   }
@@ -1606,6 +1943,7 @@ class _ReaderPageState extends State<ReaderPage>
       await _annotations.delete(existing);
       if (!mounted) return;
       setState(() => _bookmarkOnPage = null);
+      if (_spreads.twoUp) await _refreshBookmark(page);
       return;
     }
     final id = await _annotations.add(
@@ -1688,14 +2026,20 @@ class _ReaderPageState extends State<ReaderPage>
     if (wholePage || passage.isEmpty) {
       if (page == null) return;
       what = 'page';
+      // Everything on screen: with two pages up, "this page" is both.
+      final span = _span;
       passage = await _controller.useDocument(
             (document) async {
-              // pdfrx loads pages progressively, and an unloaded page reads as
-              // empty text, so wait for this one before reading it.
-              final loaded = await document.pages[page - 1]
-                  .waitForLoaded(timeout: const Duration(seconds: 5));
-              if (loaded == null) return '';
-              return (await loaded.loadStructuredText()).fullText;
+              final texts = <String>[];
+              for (final p in {span.first, span.last}) {
+                // pdfrx loads pages progressively, and an unloaded page reads
+                // as empty text, so wait for this one before reading it.
+                final loaded = await document.pages[p - 1]
+                    .waitForLoaded(timeout: const Duration(seconds: 5));
+                if (loaded == null) continue;
+                texts.add((await loaded.loadStructuredText()).fullText);
+              }
+              return texts.join('\n');
             },
           ) ??
           '';
@@ -1886,6 +2230,9 @@ class _ReaderPageState extends State<ReaderPage>
   Widget build(BuildContext context) {
     final l10n = L10n.of(context);
     final settings = _settings;
+    _syncSpreads(MediaQuery.sizeOf(context));
+    // The counter names both pages when there are two, so it needs the room.
+    final counterWidth = _spreads.twoUp ? kCounterWidth + 36 : kCounterWidth;
     final dark = settings?.nightMode ?? false;
     final readerTheme = settings?.effectiveTheme ?? ReaderTheme.light;
     return Scaffold(
@@ -1944,7 +2291,7 @@ class _ReaderPageState extends State<ReaderPage>
               // Width-capped, because the bar's budget below has to know what
               // this costs — an uncapped counter would eat the buttons.
               ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: kCounterWidth),
+                constraints: BoxConstraints(maxWidth: counterWidth),
                 child: GestureDetector(
                   onLongPress: () {
                     final s = _settings;
@@ -1968,7 +2315,8 @@ class _ReaderPageState extends State<ReaderPage>
                       pageMetricLabel(
                         l10n,
                         settings?.pageMetric ?? PageMetric.pagesOf,
-                        page: _page!,
+                        page: _spreads.placeOf(_page!),
+                        span: _span,
                         count: _pageCount!,
                         pagesPerMinute: _pace,
                       ),
@@ -1984,7 +2332,7 @@ class _ReaderPageState extends State<ReaderPage>
             ReaderActionBar(
               foreground: readerTheme.foreground,
               reserved: kLeadingWidth +
-                  (_page != null && _pageCount != null ? kCounterWidth : 0),
+                  (_page != null && _pageCount != null ? counterWidth : 0),
               actions: _barActions(settings),
               menuExtras: [
                 PopupMenuItem(
@@ -2010,6 +2358,7 @@ class _ReaderPageState extends State<ReaderPage>
         ],
       ),
       body: LayoutBuilder(builder: (context, constraints) {
+        _syncViewerSize(constraints.biggest);
         // A PDF has no measure to hang the strips off, so they take a tenth of
         // the width — which for a page fitted to the window is its own margin.
         final strip =
@@ -2018,6 +2367,8 @@ class _ReaderPageState extends State<ReaderPage>
           Listener(
             // Observes; does not compete. See [_onPointerDown].
             onPointerDown: _onPointerDown,
+            onPointerSignal: (_) => _untouched = false,
+            onPointerPanZoomStart: (_) => _untouched = false,
             onPointerMove: _onPointerMove,
             onPointerUp: _onPointerUp,
             child: GestureDetector(
@@ -2051,7 +2402,23 @@ class _ReaderPageState extends State<ReaderPage>
           // the one we want: a dark background here would come out white.
           backgroundColor:
               dark ? ReaderTheme.light.background : readerTheme.background,
+          layoutPages: _spreads.twoUp ? _layOutPairs : null,
+          getPageRenderingScale: _spreads.twoUp ? _pairRenderingScale : null,
+          // pdfrx's own guess serves a plain scroll. It takes pages side by
+          // side for a mosaic, and reckons the page from how far down the
+          // document the view is.
+          calculateCurrentPageNumber:
+              _placesPages || _held != null ? _pageInView : null,
           onPageChanged: _onPageChanged,
+          // Every page has been measured. Until then each was taken to be as
+          // big as the first, so the page opened at may need fitting again —
+          // unless the reader has moved on it already — and *Automatic* can
+          // only now be sure of what most of them are like.
+          onDocumentLoadFinished: (_, _) {
+            if (!mounted) return;
+            if (_untouched) _applyFit(duration: Duration.zero);
+            if (_settings?.pdfPages == PdfPages.auto) setState(() {});
+          },
           // Seven times pdfrx's default. Its 0.2 is a crawl on a desktop
           // mouse — a notch moved about ten pixels — and reading a PDF is
           // mostly wheel work.
@@ -2081,7 +2448,9 @@ class _ReaderPageState extends State<ReaderPage>
             // disabled, and the edge buttons — which turn from `_page` — did
             // nothing at all. Opening the book *is* arriving on a page.
             if (_page == null) _onPageChanged(_controller.pageNumber);
-            _applyFit();
+            // At once: measuring the other pages moves the document under an
+            // animation, which leaves it where it had got to.
+            _applyFit(duration: Duration.zero);
             // Now the controller has a document, so the searcher can exist.
             if (_searcher == null && mounted) {
               setState(() {
@@ -2191,8 +2560,7 @@ class _ReaderPageState extends State<ReaderPage>
                     painter: _LiveStrokePainter(
                       points: _livePoints,
                       color: Color(_inkColor),
-                      width: _inkWidth *
-                          (_page == null ? 0 : _pageHeightOnScreen),
+                      width: _liveStrokeWidth,
                     ),
                   ),
                 ),
@@ -2242,7 +2610,7 @@ class _ReaderPageState extends State<ReaderPage>
                     tool: _tool,
                     color: _inkColor,
                     width: _inkWidth,
-                    canUndo: _page != null && !_ink.markupOf(_page!).isEmpty,
+                    canUndo: _undoPage != null,
                     onTool: (tool) => setState(() {
                       _tool = tool;
                       // A selection belongs to the select tool; leaving it with
@@ -2272,7 +2640,8 @@ class _ReaderPageState extends State<ReaderPage>
                 child: Text(
                   readingModeStatus(
                     l10n,
-                    page: _page!,
+                    page: _spreads.placeOf(_page!),
+                    span: _span,
                     count: _pageCount!,
                     pagesPerMinute: _pace,
                   ),
@@ -2481,7 +2850,10 @@ class _LiveStrokePainter extends CustomPainter {
   /// widget tree.
   final ValueListenable<List<Offset>> points;
   final Color color;
-  final double width;
+
+  /// Asked for with every point: which of two pages the pen is on, and so how
+  /// wide its line will be, is only known once it is down.
+  final double Function() width;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -2489,7 +2861,7 @@ class _LiveStrokePainter extends CustomPainter {
     if (points.isEmpty) return;
     final paint = Paint()
       ..color = color
-      ..strokeWidth = width.clamp(0.5, 64.0)
+      ..strokeWidth = width().clamp(0.5, 64.0)
       ..strokeCap = StrokeCap.round
       ..strokeJoin = StrokeJoin.round
       ..style = PaintingStyle.stroke
@@ -2576,8 +2948,14 @@ class _PdfSpeech implements TtsSource {
     state._sitting.active();
     // Only when the voice has moved on to another page: the sentence itself is
     // not located on the page, so within one the view is left alone.
-    if (state._page != section + 1) {
-      state._goToPage(section + 1);
+    final page = section + 1;
+    if (state._page == page) return;
+    final span = state._span;
+    if (page >= span.first && page <= span.last) {
+      // On to the page beside it, which is in view already.
+      state._controller.setCurrentPageNumber(page);
+    } else {
+      state._goToPage(page);
     }
   }
 

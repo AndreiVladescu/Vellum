@@ -70,6 +70,12 @@ enum PdfFit { width, page }
 /// paged view you can nudge half a page leaves you reading across a seam.
 enum PdfPageMode { paged, scroll }
 
+/// How many pages of a PDF are shown side by side.
+///
+/// [auto] is two when the window is wide enough for both to be readable (see
+/// `twoPagesFit`) and one otherwise, following the window as it changes.
+enum PdfPages { one, two, auto }
+
 /// How the EPUB reader shows a chapter (roadmap v1.4.0).
 ///
 /// [scrolled] is one long column you scroll through; [paged] cuts the same
@@ -148,6 +154,8 @@ class ReaderSettings extends ChangeNotifier {
   static const _nightModeKey = 'reader.pdfNightMode';
   static const _immersiveKey = 'reader.immersive';
   static const _pdfModeKey = 'reader.pdfMode';
+  static const _pdfPagesKey = 'reader.pdfPages';
+  static const _pdfCoverKey = 'reader.pdfFirstPageIsCover';
   static const _epubLayoutKey = 'reader.epubLayout';
   static const _highlightColorKey = 'reader.highlightColor';
   static const _pageMetricKey = 'reader.pageMetric';
@@ -294,6 +302,27 @@ class ReaderSettings extends ChangeNotifier {
 
   Future<void> setPdfMode(PdfPageMode value) async {
     await _prefs.setString(_pdfModeKey, value.name);
+    notifyListeners();
+  }
+
+  /// One page unless chosen, which is what every PDF opened as before.
+  PdfPages get pdfPages {
+    final stored = _prefs.getString(_pdfPagesKey);
+    return PdfPages.values.where((p) => p.name == stored).firstOrNull ??
+        PdfPages.one;
+  }
+
+  Future<void> setPdfPages(PdfPages value) async {
+    await _prefs.setString(_pdfPagesKey, value.name);
+    notifyListeners();
+  }
+
+  /// Whether page 1 stands alone when pages are side by side, so that the
+  /// pairs are the ones that face each other in the printed book.
+  bool get pdfFirstPageIsCover => _prefs.getBool(_pdfCoverKey) ?? true;
+
+  Future<void> setPdfFirstPageIsCover(bool value) async {
+    await _prefs.setBool(_pdfCoverKey, value);
     notifyListeners();
   }
 

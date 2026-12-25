@@ -434,6 +434,14 @@ extension PdfFitL10n on PdfFit {
   };
 }
 
+extension PdfPagesL10n on PdfPages {
+  String labelOf(L10n l10n) => switch (this) {
+    PdfPages.one => l10n.readerPagesOne,
+    PdfPages.two => l10n.readerPagesTwo,
+    PdfPages.auto => l10n.readerPagesAuto,
+  };
+}
+
 extension PdfPageModeL10n on PdfPageMode {
   String labelOf(L10n l10n) => switch (this) {
     PdfPageMode.paged => l10n.readerModePaged,

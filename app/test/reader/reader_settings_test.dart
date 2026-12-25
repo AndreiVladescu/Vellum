@@ -24,6 +24,8 @@ void main() {
     // arrives zoomed into the top third with no clue how much is missing —
     // reported from Windows as "it opens zoomed in" (issue #10 item 1).
     expect(settings.pdfFit, PdfFit.page);
+    expect(settings.pdfPages, PdfPages.one);
+    expect(settings.pdfFirstPageIsCover, true);
     expect(settings.nightMode, false);
     expect(settings.immersive, false);
   });
@@ -36,6 +38,8 @@ void main() {
     await settings.setLineHeight(1.8);
     await settings.setMeasure(900);
     await settings.setPdfFit(PdfFit.width);
+    await settings.setPdfPages(PdfPages.auto);
+    await settings.setPdfFirstPageIsCover(false);
     await settings.setNightMode(true);
     await settings.setImmersive(true);
     await settings.setAutoPageSeconds(12.5);
@@ -48,6 +52,8 @@ void main() {
     expect(reloaded.lineHeight, 1.8);
     expect(reloaded.measure, 900);
     expect(reloaded.pdfFit, PdfFit.width);
+    expect(reloaded.pdfPages, PdfPages.auto);
+    expect(reloaded.pdfFirstPageIsCover, false);
     expect(reloaded.nightMode, true);
     expect(reloaded.immersive, true);
     expect(reloaded.autoPageSeconds, 12.5);

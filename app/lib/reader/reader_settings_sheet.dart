@@ -182,6 +182,40 @@ class ReaderSettingsSheet extends StatelessWidget {
                     selected: {settings.pdfFit},
                     onSelectionChanged: (s) => settings.setPdfFit(s.first),
                   ),
+                  const SizedBox(height: 8),
+                  _Label(l10n.readerSettingsSideBySide),
+                  // Three choices are a little wider than a small phone, more
+                  // so with large text: made to fit, rather than breaking a
+                  // word in the middle.
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: SegmentedButton<PdfPages>(
+                      segments: [
+                        for (final pages in PdfPages.values)
+                          ButtonSegment(
+                              value: pages, label: Text(pages.labelOf(l10n))),
+                      ],
+                      selected: {settings.pdfPages},
+                      onSelectionChanged: (s) => settings.setPdfPages(s.first),
+                    ),
+                  ),
+                  if (settings.pdfPages == PdfPages.auto)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: Text(
+                        l10n.readerPagesAutoDescription,
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    ),
+                  if (settings.pdfPages != PdfPages.one)
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(l10n.readerSettingsCover),
+                      subtitle: Text(l10n.readerSettingsCoverSub),
+                      value: settings.pdfFirstPageIsCover,
+                      onChanged: settings.setPdfFirstPageIsCover,
+                    ),
+                  const SizedBox(height: 8),
                 ],
                 _Label(l10n.readerSettingsCounter),
                 // The same list the long-press cycles. Both exist because the
