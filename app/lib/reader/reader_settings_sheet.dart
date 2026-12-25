@@ -129,30 +129,33 @@ class ReaderSettingsSheet extends StatelessWidget {
                   _Label(l10n.readerSettingsTypeface),
                   TypefaceSection(settings: settings),
                   const SizedBox(height: 8),
-                  _Slider(
-                    label: l10n.readerSettingsTextSize,
-                    value: settings.fontSize,
-                    min: ReaderSettings.minFontSize,
-                    max: ReaderSettings.maxFontSize,
-                    display: '${settings.fontSize.round()}',
-                    onChanged: settings.setFontSize,
-                  ),
-                  _Slider(
-                    label: l10n.readerSettingsLineSpacing,
-                    value: settings.lineHeight,
-                    min: ReaderSettings.minLineHeight,
-                    max: ReaderSettings.maxLineHeight,
-                    display: l10n.formatDecimal(settings.lineHeight, digits: 2),
-                    onChanged: settings.setLineHeight,
-                  ),
-                  _Slider(
-                    label: l10n.readerSettingsLineLength,
-                    value: settings.measure,
-                    min: ReaderSettings.minMeasure,
-                    max: ReaderSettings.maxMeasure,
-                    display: '${settings.measure.round()}',
-                    onChanged: settings.setMeasure,
-                  ),
+                  _Sliders([
+                    _Slider(
+                      label: l10n.readerSettingsTextSize,
+                      value: settings.fontSize,
+                      min: ReaderSettings.minFontSize,
+                      max: ReaderSettings.maxFontSize,
+                      display: '${settings.fontSize.round()}',
+                      onChanged: settings.setFontSize,
+                    ),
+                    _Slider(
+                      label: l10n.readerSettingsLineSpacing,
+                      value: settings.lineHeight,
+                      min: ReaderSettings.minLineHeight,
+                      max: ReaderSettings.maxLineHeight,
+                      display:
+                          l10n.formatDecimal(settings.lineHeight, digits: 2),
+                      onChanged: settings.setLineHeight,
+                    ),
+                    _Slider(
+                      label: l10n.readerSettingsLineLength,
+                      value: settings.measure,
+                      min: ReaderSettings.minMeasure,
+                      max: ReaderSettings.maxMeasure,
+                      display: '${settings.measure.round()}',
+                      onChanged: settings.setMeasure,
+                    ),
+                  ]),
                 ],
                 if (showPdfOptions) ...[
                   const SizedBox(height: 16),
@@ -392,7 +395,77 @@ class _Label extends StatelessWidget {
       );
 }
 
-class _Slider extends StatelessWidget {
+/// The sliders' rows, laid out alike: each label and value beside its slider
+/// while all of them fit there on one line, and above it when they don't (large
+/// system text on a phone).
+class _Sliders extends StatelessWidget {
+  const _Sliders(this.rows);
+
+  final List<_Slider> rows;
+
+  /// The least a slider can be dragged along comfortably.
+  static const _track = 150.0;
+
+  @override
+  Widget build(BuildContext context) {
+    final style = DefaultTextStyle.of(context).style;
+    final scaler = MediaQuery.textScalerOf(context);
+    final direction = Directionality.of(context);
+    double widest(Iterable<String> texts, double atLeast) {
+      var width = atLeast;
+      for (final text in texts) {
+        final painter = TextPainter(
+          text: TextSpan(text: text, style: style),
+          textDirection: direction,
+          textScaler: scaler,
+        )..layout();
+        if (painter.width > width) width = painter.width.ceilToDouble();
+        painter.dispose();
+      }
+      return width;
+    }
+
+    final label = widest(rows.map((r) => r.label), 100);
+    final value = widest(rows.map((r) => r.display), 44);
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final beside = label + value + _track <= constraints.maxWidth;
+        return Column(
+          children: [
+            for (final row in rows)
+              if (beside)
+                Row(
+                  children: [
+                    SizedBox(width: label, child: Text(row.label)),
+                    Expanded(child: row.slider),
+                    SizedBox(
+                      width: value,
+                      child: Text(row.display, textAlign: TextAlign.end),
+                    ),
+                  ],
+                )
+              else ...[
+                // The value drops under the label when even they don't fit
+                // side by side.
+                SizedBox(
+                  width: double.infinity,
+                  child: Wrap(
+                    alignment: WrapAlignment.spaceBetween,
+                    spacing: 8,
+                    children: [Text(row.label), Text(row.display)],
+                  ),
+                ),
+                row.slider,
+              ],
+          ],
+        );
+      },
+    );
+  }
+}
+
+/// One of [_Sliders]' rows.
+class _Slider {
   const _Slider({
     required this.label,
     required this.value,
@@ -409,21 +482,11 @@ class _Slider extends StatelessWidget {
   final String display;
   final ValueChanged<double> onChanged;
 
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      children: [
-        SizedBox(width: 100, child: Text(label)),
-        Expanded(
-          child: Slider(
-            value: value.clamp(min, max),
-            min: min,
-            max: max,
-            onChanged: onChanged,
-          ),
-        ),
-        SizedBox(width: 44, child: Text(display, textAlign: TextAlign.end)),
-      ],
-    );
-  }
+  Widget get slider => Slider(
+        value: value.clamp(min, max),
+        min: min,
+        max: max,
+        semanticFormatterCallback: (_) => '$label, $display',
+        onChanged: onChanged,
+      );
 }
