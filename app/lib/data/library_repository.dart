@@ -259,14 +259,12 @@ class LibraryRepository {
     List<String>? authors,
     int? publishedYear,
     String? description,
-    String? isbn,
   }) => writes.createCustomBook(
     title: title,
     author: author,
     authors: authors,
     publishedYear: publishedYear,
     description: description,
-    isbn: isbn,
   );
   Future<void> updateBookDetails(
     String id, {

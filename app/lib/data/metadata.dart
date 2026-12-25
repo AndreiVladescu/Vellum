@@ -86,27 +86,6 @@ class BookSearchResult {
     return coverUrl;
   }
 
-  /// The same result under the barcode on the copy in the reader's hand, which
-  /// is what the library dedupes and searches by.
-  BookSearchResult withIsbn(String isbn13) => BookSearchResult(
-        workKey: workKey,
-        title: title,
-        subtitle: subtitle,
-        authors: authors,
-        firstPublishYear: firstPublishYear,
-        isbn: isbn13,
-        coverId: coverId,
-        coverUrl: coverUrl,
-        description: description,
-        subjects: subjects,
-        publisher: publisher,
-        pageCount: pageCount,
-        isbns: [isbn13],
-        sources: sources,
-        otherCovers: otherCovers,
-        confirmed: confirmed,
-      );
-
   /// Open Library's *books* API (`/api/books?jscmd=data`), which answers from
   /// the edition records rather than the search index — see
   /// [OpenLibraryClient.lookupEdition] for why that is a different question.
@@ -304,56 +283,6 @@ class MetadataService {
       throw const CataloguesUnreachable();
     }
     return rankResults(withoutRepeats(found), matchWords(words));
-  }
-
-  /// Books for a cover that was photographed: [title] and [author] as they were
-  /// read off it, [printed] everything that was.
-  ///
-  /// Reading a cover goes wrong in ordinary ways — a publisher's name taken for
-  /// the author, a letter misread — so it asks again with less until something
-  /// comes back that is really on the cover, and puts the books whose title and
-  /// author are printed there first.
-  Future<List<BookSearchResult>> searchByCover({
-    required String title,
-    String author = '',
-    List<String> printed = const [],
-  }) async {
-    final onCover = [
-      ...matchWords(title),
-      ...matchWords(author),
-      for (final line in printed) ...matchWords(line),
-    ];
-    final attempts = <(String, String?)>{
-      if (title.isNotEmpty && author.isNotEmpty) (title, author),
-      // The two mixed up, or the wrong line taken for a name.
-      if (title.isNotEmpty) (title, null),
-      if (onCover.isNotEmpty)
-        (
-          [for (final w in onCover.toSet()) if (w.length > 2) w].take(6).join(' '),
-          null
-        ),
-    };
-    final found = <BookSearchResult>[];
-    Object? failure;
-    for (final (words, by) in attempts) {
-      if (words.isEmpty) continue;
-      try {
-        found.addAll(await search(words, author: by));
-        failure = null;
-      } on CataloguesUnreachable catch (e) {
-        failure = e;
-      }
-      if (found.any((r) => coverScore(r, onCover) >= 1.5)) break;
-    }
-    if (found.isEmpty && failure != null) throw failure;
-    final scored = [
-      for (final (i, r) in withoutRepeats(found).indexed)
-        (i, coverScore(r, onCover), r),
-    ]..sort((a, b) {
-        final byScore = b.$2.compareTo(a.$2);
-        return byScore != 0 ? byScore : a.$1.compareTo(b.$1);
-      });
-    return [for (final (_, score, r) in scored) if (score > 0.4) r];
   }
 
   /// The one book behind a scanned barcode, or null if nothing knows it
@@ -625,23 +554,6 @@ List<BookSearchResult> withoutRepeats(List<BookSearchResult> found) {
     kept.add(r);
   }
   return kept;
-}
-
-/// How sure it is that [r] is the book with [onCover] printed on it, from 0 to
-/// 2: how much of its title is there, plus how much of its author's name.
-///
-/// A word counts when it is one letter off, which is what a misread letter is.
-double coverScore(BookSearchResult r, List<String> onCover) {
-  final printed = onCover.toSet();
-  bool there(String word) =>
-      printed.contains(word) ||
-      (word.length >= 5 && printed.any((p) => oneLetterOff(p, word)));
-  double part(List<String> words) => words.isEmpty
-      ? 0
-      : words.where(there).length / words.length;
-  // One of several authors is enough: covers name the first and leave the rest.
-  final authors = [for (final a in r.authors) part(matchWords(a))]..sort();
-  return part(matchWords(r.title)) + (authors.lastOrNull ?? 0);
 }
 
 /// [found] with the closest matches for [wanted] words first. Results that

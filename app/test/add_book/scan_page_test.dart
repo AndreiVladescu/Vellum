@@ -13,9 +13,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
-import 'package:vellum/add_book/add_book_page.dart';
-import 'package:vellum/add_book/cover/cover_text.dart';
-import 'package:vellum/add_book/cover/scan_cover.dart';
 import 'package:vellum/add_book/scan_page.dart';
 import 'package:vellum/data/database.dart';
 import 'package:vellum/data/library_repository.dart';
@@ -52,29 +49,6 @@ MockClient _metadataServer(Map<String, String> known) =>
       return http.Response('{}', 200);
     });
 
-/// A cover as if it had just been photographed and read.
-class _Cover extends CoverScanner {
-  const _Cover(this.text);
-
-  final CoverText? text;
-
-  @override
-  Future<bool> available() async => true;
-
-  @override
-  Future<CoverText?> scan(BuildContext context, {VoidCallback? onReading}) async {
-    onReading?.call();
-    return text;
-  }
-}
-
-class _NoCovers extends CoverScanner {
-  const _NoCovers();
-
-  @override
-  Future<bool> available() async => false;
-}
-
 void main() {
   late Directory dir;
   setUp(() => dir = Directory.systemTemp.createTempSync('vellum_scan_test'));
@@ -97,17 +71,16 @@ void main() {
     WidgetTester tester, {
     Map<String, String> known = const {'9780441013593': 'Dune'},
     bool initialWishlist = false,
-    CoverScanner covers = const _NoCovers(),
-    http.Client? client,
   }) async {
     late LibraryRepository repo;
     late StreamController<String> codes;
     late Widget app;
     await tester.runAsync(() async {
+      final client = _metadataServer(known);
       repo = await LibraryRepository.forTesting(
         VellumDatabase(NativeDatabase.memory()),
         dir,
-        metadata: MetadataService(client: client ?? _metadataServer(known)),
+        metadata: MetadataService(client: client),
       );
       codes = StreamController<String>();
       app = MaterialApp(
@@ -118,7 +91,6 @@ void main() {
           barcodes: codes.stream,
           cameraAvailable: false,
           initialWishlist: initialWishlist,
-          covers: covers,
         ),
       );
     });
@@ -360,200 +332,6 @@ void main() {
     await tester.runAsync(() async {
       expect(await t.repo.wishlist.watchWishlist().first, hasLength(1),
           reason: 'the second scan followed the toggle');
-    });
-  });
-
-  group('a book no catalogue knows', () {
-    const unknown = '9780441013593';
-
-    testWidgets('is added by hand, and keeps its number', (tester) async {
-      final t = await build(tester, known: const {});
-      await tester.pumpWidget(t.app);
-      await settle(tester);
-      t.codes.add(unknown);
-      await settle(tester);
-
-      expect(find.text('Read the cover'), findsNothing,
-          reason: 'this device cannot');
-      await tester.tap(find.text('Add by hand'));
-      await settle(tester);
-      expect(find.textContaining('978-0-4410-1359-3'), findsWidgets);
-      await tester.enterText(find.byType(TextField).first, 'O carte rară');
-      await tester.tap(find.text('Create book'));
-      await settle(tester);
-
-      expect(find.byType(AddBookPage), findsNothing);
-      expect(find.text('O carte rară'), findsOneWidget);
-      expect(find.text('Add by hand'), findsNothing, reason: 'it is settled');
-      final book = await t.repo.db.select(t.repo.db.books).getSingle();
-      expect(book.isbn, unknown);
-    });
-
-    testWidgets('goes to the wishlist when that is where scans go',
-        (tester) async {
-      final t = await build(tester, known: const {}, initialWishlist: true);
-      await tester.pumpWidget(t.app);
-      await settle(tester);
-      t.codes.add(unknown);
-      await settle(tester);
-      await tester.tap(find.text('Add by hand'));
-      await settle(tester);
-      await tester.enterText(find.byType(TextField).first, 'O carte rară');
-      await tester.tap(find.text('Create book'));
-      await settle(tester);
-
-      await tester.runAsync(() async {
-        final wanted = await t.repo.wishlist.watchWishlist().first;
-        expect(wanted.single.isbn, unknown);
-      });
-    });
-
-    testWidgets('a price barcode beside it does not take the offer away',
-        (tester) async {
-      final t = await build(tester, known: const {});
-      await tester.pumpWidget(t.app);
-      await settle(tester);
-      t.codes.add(unknown);
-      await settle(tester);
-      t.codes.add('4006381333931');
-      await settle(tester);
-
-      expect(find.text('Add by hand'), findsOneWidget);
-    });
-
-    testWidgets('scanning it again later offers the same again',
-        (tester) async {
-      final t = await build(tester, known: const {'9780575081581': 'Other'});
-      await tester.pumpWidget(t.app);
-      await settle(tester);
-      t.codes.add(unknown);
-      await settle(tester);
-      t.codes.add('9780575081581');
-      await settle(tester);
-      expect(find.text('Add by hand'), findsNothing);
-
-      t.codes.add(unknown);
-      await settle(tester);
-      expect(find.text('Add by hand'), findsOneWidget);
-    });
-  });
-
-  testWidgets('offline is said, and the same book can be scanned again',
-      (tester) async {
-    var online = false;
-    final server = _metadataServer(const {'9780441013593': 'Dune'});
-    final t = await build(
-      tester,
-      client: MockClient((req) async {
-        if (!online) throw const SocketException('offline');
-        return http.Response.fromStream(await server.send(
-            http.Request('GET', req.url)));
-      }),
-    );
-    await tester.pumpWidget(t.app);
-    await settle(tester);
-    t.codes.add('9780441013593');
-    await settle(tester);
-    expect(find.textContaining('Couldn’t reach'), findsOneWidget);
-    expect(find.text('Add by hand'), findsNothing);
-
-    online = true;
-    t.codes.add('9780441013593');
-    await settle(tester);
-    expect(find.text('Dune'), findsOneWidget);
-  });
-
-  testWidgets('a book whose record lacks the number is marked', (tester) async {
-    final t = await build(
-      tester,
-      client: MockClient((req) async => req.url.path == '/search.json'
-          ? http.Response(
-              jsonEncode({
-                'docs': [
-                  {'key': '/works/OL1W', 'title': 'Dune'},
-                ],
-              }),
-              200)
-          : http.Response('{}', 200)),
-    );
-    await tester.pumpWidget(t.app);
-    await settle(tester);
-    t.codes.add('9780441013593');
-    await settle(tester);
-
-    expect(find.textContaining('without its ISBN'), findsOneWidget);
-  });
-
-  group('reading a cover', () {
-    /// Knows one book by its words, and one by its number.
-    MockClient byWords() => MockClient((req) async {
-          final q = req.url.queryParameters['q'] ?? '';
-          final hit = req.url.path == '/search.json' &&
-              q.toLowerCase().contains('dune');
-          final exact = q == 'isbn:9780441013593';
-          return http.Response(
-              jsonEncode({
-                'docs': [
-                  if (hit || exact)
-                    {
-                      'key': '/works/OL1W',
-                      'title': 'Dune',
-                      'author_name': ['Frank Herbert'],
-                      'isbn': ['9780441013593'],
-                    },
-                ],
-              }),
-              200);
-        });
-
-    testWidgets('fills the form and searches; a tap adds the book',
-        (tester) async {
-      final t = await build(
-        tester,
-        client: byWords(),
-        covers: const _Cover(CoverText(
-            title: 'Dune', author: 'Frank Herbert', lines: ['DUNE'])),
-      );
-      await tester.pumpWidget(t.app);
-      await settle(tester);
-      await tester.tap(find.byTooltip('Read the cover'));
-      await settle(tester, rounds: 90);
-
-      expect(find.textContaining('Read from the cover'), findsOneWidget);
-      expect(find.widgetWithText(TextField, 'Frank Herbert'), findsOneWidget);
-      await tester.tap(find.widgetWithText(ListTile, 'Dune'));
-      await settle(tester, rounds: 40);
-
-      expect(find.byType(AddBookPage), findsNothing);
-      expect(find.text('1 added'), findsOneWidget);
-    });
-
-    testWidgets('a number printed on it is looked up like a scan',
-        (tester) async {
-      final t = await build(
-        tester,
-        client: byWords(),
-        covers: const _Cover(
-            CoverText(title: 'x', author: '', isbn13: '9780441013593')),
-      );
-      await tester.pumpWidget(t.app);
-      await settle(tester);
-      await tester.tap(find.byTooltip('Read the cover'));
-      await settle(tester);
-
-      expect(find.byType(AddBookPage), findsNothing);
-      expect(find.text('Dune'), findsOneWidget);
-    });
-
-    testWidgets('says so when there was nothing to read', (tester) async {
-      final t = await build(tester,
-          covers: const _Cover(CoverText(title: '', author: '')));
-      await tester.pumpWidget(t.app);
-      await settle(tester);
-      await tester.tap(find.byTooltip('Read the cover'));
-      await settle(tester);
-
-      expect(find.textContaining('No text found'), findsOneWidget);
     });
   });
 }

@@ -4,14 +4,9 @@ import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../data/library_repository.dart';
-import '../data/metadata.dart';
 import '../import/import_plan.dart';
 import '../widgets/page_insets.dart';
-import '../settings/app_settings.dart';
-import 'add_book_page.dart';
 import 'barcode_camera.dart';
-import 'cover/cover_text.dart';
-import 'cover/scan_cover.dart';
 import 'isbn.dart';
 import '../l10n/gen/app_localizations.dart';
 
@@ -23,20 +18,10 @@ class ScannedBook {
     required this.title,
     this.duplicateOf,
     this.wanted = false,
-    this.sources = const [],
-    this.confirmed = true,
   });
 
   final String bookId;
-
-  /// Null for a book added from its cover, which has no number to show.
-  final String? isbn13;
-
-  /// The catalogues that knew it.
-  final List<String> sources;
-
-  /// False when the record found does not carry the scanned ISBN.
-  final bool confirmed;
+  final String isbn13;
   final String title;
 
   /// True when this scan went to the wishlist rather than the library
@@ -65,9 +50,6 @@ class ScannedBook {
 ///   may genuinely own two copies, and refusing the scan would be wrong.
 /// - **It degrades instead of dead-ending.** No camera (desktop) or a denied
 ///   permission leaves a manual ISBN field driving exactly the same code path.
-///   A book with no barcode, or one that no catalogue knows, can be read off
-///   its cover ([CoverScanner]) or typed in, and keeps the number that was
-///   scanned.
 class ScanPage extends StatefulWidget {
   const ScanPage({
     super.key,
@@ -76,16 +58,9 @@ class ScanPage extends StatefulWidget {
     this.cameraAvailable,
     this.initialWishlist = false,
     this.shelfId,
-    this.settings,
-    this.covers = const CoverScanner(),
   });
 
   final LibraryRepository repository;
-
-  /// Passed on to the add-book form.
-  final AppSettingsStore? settings;
-
-  final CoverScanner covers;
 
   /// The shelf that was open when scanning started, if any. A scanned book
   /// joins it, the same as one added by hand — but only when it is going into
@@ -111,7 +86,6 @@ class ScanPage extends StatefulWidget {
 
 class _ScanPageState extends State<ScanPage> {
   final _manualIsbn = TextEditingController();
-  final _listScroll = ScrollController();
   final _added = <ScannedBook>[];
 
   /// Barcodes already handled this session, so the camera re-reading the same
@@ -123,18 +97,6 @@ class _ScanPageState extends State<ScanPage> {
   StreamSubscription<String>? _subscription;
   bool _busy = false;
   String? _message;
-
-  /// The last number that no catalogue knew, while [_message] is about it.
-  String? _unknownIsbn;
-
-  /// Every number of this session that no catalogue knew.
-  final _unknown = <String>{};
-
-  bool _canReadCovers = false;
-
-  /// While the form or the photo camera is in front, whatever this camera still
-  /// sees is not being scanned.
-  bool _away = false;
 
   /// Where the next scan goes. Session state, not a preference: you're either
   /// cataloguing your shelves or standing in a shop, and which one is obvious
@@ -153,35 +115,23 @@ class _ScanPageState extends State<ScanPage> {
     if (injected != null) {
       _subscription = injected.listen(_onBarcode);
     }
-    unawaited(widget.covers.available().then((can) {
-      if (mounted && can) setState(() => _canReadCovers = true);
-    }));
   }
 
   @override
   void dispose() {
     _subscription?.cancel();
     _manualIsbn.dispose();
-    _listScroll.dispose();
     super.dispose();
   }
 
   Future<void> _onBarcode(String raw) async {
-    if (_away) return;
     final isbn13 = toIsbn13(raw);
     if (isbn13 == null) {
       // Not a book. Say so quietly and keep scanning — this is the common case
       // when a camera is pointed at anything else.
-      // It must not wipe out the offer to add the last book by hand, though:
-      // many books carry a second, non-book barcode beside the first.
-      if (mounted && _unknownIsbn == null) {
+      if (mounted) {
         setState(() => _message = L10n.of(context).scanNotABook(raw.trim()));
       }
-      return;
-    }
-    if (_unknown.contains(isbn13) && _unknownIsbn != isbn13 && !_busy) {
-      // Back to a book that was not found: offer again what can be done.
-      _tellUnknown(isbn13);
       return;
     }
     if (_seen.contains(isbn13)) return;
@@ -190,26 +140,17 @@ class _ScanPageState extends State<ScanPage> {
     await _add(isbn13);
   }
 
-  void _tellUnknown(String isbn13) {
-    setState(() {
-      _message = L10n.of(context).scanNoOnlineMatch(formatIsbn13(isbn13));
-      _unknownIsbn = isbn13;
-    });
-    if (_listScroll.hasClients) _listScroll.jumpTo(0);
-  }
-
   Future<void> _add(String isbn13) async {
     setState(() {
       _busy = true;
       _message = null;
-      _unknownIsbn = null;
     });
     try {
       final result = await widget.repository.metadata.lookupByIsbn(isbn13);
       if (result == null) {
         if (!mounted) return;
-        _unknown.add(isbn13);
-        _tellUnknown(isbn13);
+        setState(() => _message =
+            L10n.of(context).scanNoOnlineMatch(formatIsbn13(isbn13)));
         return;
       }
       // Flag (don't block) a book that looks like one already here.
@@ -232,8 +173,6 @@ class _ScanPageState extends State<ScanPage> {
             title: result.title,
             duplicateOf: existing,
             wanted: wanted,
-            sources: result.sources,
-            confirmed: result.confirmed,
           ),
         );
       });
@@ -241,116 +180,10 @@ class _ScanPageState extends State<ScanPage> {
       if (!mounted) return;
       // Offline, or the lookup failed: allow a retry of this exact barcode.
       _seen.remove(isbn13);
-      final l10n = L10n.of(context);
-      setState(() => _message = e is CataloguesUnreachable
-          ? l10n.cataloguesUnreachable
-          : l10n.scanLookupFailed('$e'));
+      setState(() => _message = L10n.of(context).scanLookupFailed('$e'));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
-  }
-
-  /// Reads the book's cover instead of its barcode. A number printed on it is
-  /// looked up like a scanned one; otherwise the add-book form opens with what
-  /// was read, because words off a cover are a guess and an edition is a choice.
-  Future<void> _readCover() async {
-    _away = true;
-    final cover = await widget.covers.scan(
-      context,
-      onReading: () {
-        if (mounted) setState(() => _busy = true);
-      },
-    );
-    _away = false;
-    if (!mounted) return;
-    setState(() => _busy = false);
-    if (cover == null) return;
-    final isbn13 = cover.isbn13;
-    if (isbn13 != null && isbn13 != _unknownIsbn && _seen.add(isbn13)) {
-      await _add(isbn13);
-      return;
-    }
-    if (cover.title.isEmpty && cover.author.isEmpty) {
-      setState(() => _message = L10n.of(context).coverNothingRead);
-      return;
-    }
-    await _addByHand(cover: cover);
-  }
-
-  /// Opens the add-book form for the book in hand, with the number that was
-  /// scanned kept.
-  Future<void> _addByHand({CoverText? cover}) async {
-    final isbn13 = _unknownIsbn;
-    final wanted = _toWishlist;
-    _away = true;
-    await Navigator.of(context).push<String>(MaterialPageRoute(
-      builder: (_) => AddBookPage(
-        repository: widget.repository,
-        settings: widget.settings,
-        shelfId: widget.shelfId,
-        isbn13: isbn13,
-        initialCover: cover,
-        wanted: wanted,
-        covers: widget.covers,
-        onAdded: (bookId, title) {
-          if (!mounted) return;
-          setState(() {
-            _message = null;
-            _unknownIsbn = null;
-            _unknown.remove(isbn13);
-            _added.insert(
-              0,
-              ScannedBook(
-                bookId: bookId,
-                isbn13: isbn13,
-                title: title,
-                wanted: wanted,
-              ),
-            );
-          });
-        },
-      ),
-    ));
-    _away = false;
-  }
-
-  Widget _bookTile(L10n l10n, ScannedBook book) {
-    return ListTile(
-      dense: true,
-      leading: Icon(book.duplicateOf != null
-          ? Icons.copy_outlined
-          : !book.confirmed
-              ? Icons.help_outline
-              : book.wanted
-                  ? Icons.bookmark_added_outlined
-                  : Icons.check_circle_outline),
-      title: Text(book.title,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis),
-      subtitle: switch (_lineFor(l10n, book)) {
-        '' => null,
-        final line => Text(line,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis),
-      },
-      trailing: TextButton(
-        onPressed: () => _undo(book),
-        child: Text(l10n.undo),
-      ),
-    );
-  }
-
-  /// The second line of a book on the strip.
-  String _lineFor(L10n l10n, ScannedBook book) {
-    final duplicate = book.duplicateOf;
-    if (duplicate != null) return l10n.scanPossibleDuplicate(duplicate);
-    if (!book.confirmed) return l10n.scanCheckMatch;
-    final isbn = switch (book.isbn13) {
-      final isbn? => formatIsbn13(isbn),
-      null => null,
-    };
-    if (book.wanted) return isbn == null ? '' : l10n.scanWishlistLine(isbn);
-    return [?isbn, ...book.sources].join(' · ');
   }
 
   /// Title of an existing book matching this ISBN or title+author, via #15's
@@ -523,68 +356,60 @@ class _ScanPageState extends State<ScanPage> {
                               onPressed: _busy ? null : _submitManual,
                               child: Text(l10n.scanAdd),
                             ),
-                            // Offered in words below while a book is unknown.
-                            if (_canReadCovers && _unknownIsbn == null)
-                              IconButton(
-                                tooltip: l10n.coverRead,
-                                onPressed: _busy ? null : _readCover,
-                                icon: const Icon(Icons.photo_camera_outlined),
-                              ),
                           ],
                         ),
                       ),
-                      // Everything of a length nobody can know scrolls, so the
-                      // field above stays put on a short screen.
+                      if (_message != null)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 16),
+                          child: Row(
+                            children: [
+                              const Icon(Icons.info_outline, size: 18),
+                              const SizedBox(width: 8),
+                              Expanded(child: Text(_message!)),
+                            ],
+                          ),
+                        ),
                       Flexible(
-                        child: ListView(
-                          controller: _listScroll,
-                          shrinkWrap: true,
-                          padding: pageInsets(context, EdgeInsets.zero),
-                          children: [
-                            if (_message != null)
-                              Padding(
-                                padding: const EdgeInsets.symmetric(horizontal: 16),
-                                child: Row(
-                                  children: [
-                                    const Icon(Icons.info_outline, size: 18),
-                                    const SizedBox(width: 8),
-                                    Expanded(child: Text(_message!)),
-                                  ],
-                                ),
-                              ),
-                            if (_unknownIsbn != null)
-                              Padding(
-                                padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
-                                child: Wrap(
-                                  spacing: 8,
-                                  children: [
-                                    if (_canReadCovers)
-                                      TextButton.icon(
-                                        onPressed: _busy ? null : _readCover,
-                                        icon:
-                                            const Icon(Icons.photo_camera_outlined),
-                                        label: Text(l10n.coverRead),
-                                      ),
-                                    TextButton.icon(
-                                      onPressed: _busy ? null : _addByHand,
-                                      icon: const Icon(Icons.edit_outlined),
-                                      label: Text(l10n.scanAddByHand),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            if (_added.isEmpty && _message == null)
-                              Padding(
+                        child: _added.isEmpty
+                            ? Padding(
                                 padding:
                                     const EdgeInsets.fromLTRB(24, 8, 24, 12),
                                 child: Text(
                                   l10n.scanEmptyHint,
                                   textAlign: TextAlign.center,
                                 ),
+                              )
+                            : ListView.builder(
+                                shrinkWrap: true,
+                                padding: pageInsets(context, EdgeInsets.zero),
+                                itemCount: _added.length,
+                                itemBuilder: (context, i) {
+                                  final book = _added[i];
+                                  return ListTile(
+                                    dense: true,
+                                    leading: Icon(book.duplicateOf != null
+                                        ? Icons.copy_outlined
+                                        : book.wanted
+                                            ? Icons.bookmark_added_outlined
+                                            : Icons.check_circle_outline),
+                                    title: Text(book.title,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis),
+                                    subtitle: Text(book.duplicateOf != null
+                                        ? l10n.scanPossibleDuplicate(
+                                            book.duplicateOf!)
+                                        : book.wanted
+                                            ? l10n.scanWishlistLine(
+                                                formatIsbn13(book.isbn13))
+                                            : formatIsbn13(book.isbn13)),
+                                    trailing: TextButton(
+                                      onPressed: () => _undo(book),
+                                      child: Text(l10n.undo),
+                                    ),
+                                  );
+                                },
                               ),
-                            for (final book in _added) _bookTile(l10n, book),
-                          ],
-                        ),
                       ),
                     ],
                   ),

@@ -1117,56 +1117,6 @@
     "description": "Shown in the scanner panel before any book has been added."
   },
 
-  "cataloguesUnreachable": "Couldn’t reach the book catalogues. Check your connection and try again.",
-  "@cataloguesUnreachable": {
-    "description": "Shown when looking a book up online got no answer from any catalogue, usually because the device is offline."
-  },
-  "scanAddByHand": "Add by hand",
-  "@scanAddByHand": {
-    "description": "Button in the scanner after an ISBN was not found: opens the add-book form with the ISBN kept."
-  },
-  "coverRead": "Read the cover",
-  "@coverRead": {
-    "description": "Button that takes a picture of a book’s cover and reads the title and author from it."
-  },
-  "coverReading": "Reading the cover…",
-  "@coverReading": {
-    "description": "Shown for the second or two it takes to read the text in a picture of a cover."
-  },
-  "coverScanHint": "Fill the frame with the front cover, straight and in good light. The picture is read on this device and isn’t kept.",
-  "@coverScanHint": {
-    "description": "Advice under the camera and gallery choices when reading a cover."
-  },
-  "coverScanFailed": "Couldn’t read that picture: {error}",
-  "@coverScanFailed": {
-    "description": "Shown when a picture of a cover could not be taken or read; error is the technical reason.",
-    "placeholders": {
-      "error": {
-        "type": "String"
-      }
-    }
-  },
-  "coverNothingRead": "No text found in that picture. Try closer, straighter or in better light.",
-  "@coverNothingRead": {
-    "description": "Shown when a picture of a cover had no readable text."
-  },
-  "coverCheck": "Read from the cover. Correct the title and author if needed, then pick your edition.",
-  "@coverCheck": {
-    "description": "Shown on the add-book form after it was filled in from a picture of a cover."
-  },
-  "addBookKeepsIsbn": "ISBN {isbn} will be saved with the book",
-  "@addBookKeepsIsbn": {
-    "description": "Shown on the add-book form when it was opened for a scanned ISBN that no catalogue knew; isbn is formatted.",
-    "placeholders": {
-      "isbn": {
-        "type": "String"
-      }
-    }
-  },
-  "scanCheckMatch": "Found, but without its ISBN. Check it’s the right book.",
-  "@scanCheckMatch": {
-    "description": "Subtitle of a just-scanned book when the catalogue’s record did not carry the scanned ISBN."
-  },
   "scanPossibleDuplicate": "Possible duplicate of “{title}”",
   "@scanPossibleDuplicate": {
     "description": "Subtitle of a just-scanned book that looks like one already in the library.",

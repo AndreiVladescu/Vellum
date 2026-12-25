@@ -46,7 +46,6 @@ class BookWriteService {
     List<String>? authors,
     int? publishedYear,
     String? description,
-    String? isbn,
   }) async {
     final id = _uuid.v4();
     final names = [
@@ -65,7 +64,6 @@ class BookWriteService {
               id: id,
               title: title.trim(),
               description: Value(_blankToNull(description)),
-              isbn: Value(_blankToNull(isbn)),
               publishedYear: Value(publishedYear),
               spineStyle: Value(spine.toJson()),
             ),
