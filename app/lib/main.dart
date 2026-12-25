@@ -146,6 +146,10 @@ Future<void> main() async {
     }()
         .catchError((_) {}));
   }
+  // Not awaited: it reads a little of each EPUB whose language isn't known yet,
+  // off this thread, and the shelf fills in as they are found.
+  unawaited(
+      repository.files.fillLanguagesFromEpubs().catchError((Object _) {}));
   runApp(VellumApp(
     repository: repository,
     profile: profile,
@@ -282,6 +286,8 @@ class _LibraryPageState extends State<LibraryPage> {
   // text query so a genre filter and a text search can be on at once, and so it
   // can be shown/cleared as a chip rather than hidden in the search box.
   String? _genreFilter;
+  // The language facet, as a code, or null for any.
+  String? _languageFilter;
   // The reading-status facet (plan 5 #18), or null for "any status".
   ReadingStatus? _statusFilter;
   // The Audiobooks facet (v1.5.2): only books with an audio part. A chip in the
@@ -783,6 +789,7 @@ class _LibraryPageState extends State<LibraryPage> {
       order: _otherOrderOn == shelf?.id ? null : rules?.sort,
       query: _query,
       genre: _genreFilter,
+      language: _languageFilter,
       status: _statusFilter?.name,
       audioOnly: _audioOnly,
       sort: widget.settings.shelfSort,
@@ -1185,6 +1192,7 @@ class _LibraryPageState extends State<LibraryPage> {
         (shelf != null ||
             _query.trim().isNotEmpty ||
             _genreFilter != null ||
+            _languageFilter != null ||
             _statusFilter != null ||
             _audioOnly)) {
       final view = await _watchView(shelf).first;
@@ -1315,6 +1323,7 @@ class _LibraryPageState extends State<LibraryPage> {
       _searchOpen = false;
       _query = '';
       _genreFilter = null;
+      _languageFilter = null;
       _statusFilter = null;
       _audioOnly = false;
       _searchInsideBooks = false;
@@ -1563,6 +1572,11 @@ class _LibraryPageState extends State<LibraryPage> {
                     books.data ?? const [],
                     genres.data ?? const {},
                   ),
+                  languages: {
+                    for (final b in books.data ?? const <Book>[])
+                      if (b.language case final code? when code.isNotEmpty)
+                        code,
+                  }.toList(),
                 ),
               ),
             ),
@@ -1583,6 +1597,7 @@ class _LibraryPageState extends State<LibraryPage> {
     required List<Shelf> shelves,
     required bool hasAudio,
     required List<String> genres,
+    required List<String> languages,
   }) {
     final l10n = L10n.of(context);
     final settings = widget.settings;
@@ -1618,6 +1633,9 @@ class _LibraryPageState extends State<LibraryPage> {
       genres: genres,
       genre: _genreFilter,
       onGenre: (g) => setState(() => _genreFilter = g),
+      languages: languages,
+      language: _languageFilter,
+      onLanguage: (code) => setState(() => _languageFilter = code),
       hasAudio: hasAudio,
       audioOnly: _audioOnly,
       onAudioOnly: (v) => setState(() => _audioOnly = v),
@@ -1642,17 +1660,30 @@ class _LibraryPageState extends State<LibraryPage> {
 
   final _groupMemo = GroupMemo();
 
-  /// A removable chip shown above the shelf while a genre filter is active,
-  /// so the filter is visible and can be cleared with one tap.
-  Widget _activeGenreBar() {
+  /// Removable chips shown above the shelf while a genre or language filter is
+  /// active, so it is visible and can be cleared with one tap.
+  Widget _activeFilterBar() {
     return Align(
       alignment: Alignment.centerLeft,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
-        child: InputChip(
-          avatar: const Icon(Icons.filter_alt, size: 18),
-          label: Text(_genreFilter!),
-          onDeleted: () => setState(() => _genreFilter = null),
+        child: Wrap(
+          spacing: 8,
+          runSpacing: 4,
+          children: [
+            if (_genreFilter case final genre?)
+              InputChip(
+                avatar: const Icon(Icons.filter_alt, size: 18),
+                label: Text(genre),
+                onDeleted: () => setState(() => _genreFilter = null),
+              ),
+            if (_languageFilter case final code?)
+              InputChip(
+                avatar: const Icon(Icons.language, size: 18),
+                label: Text(languageName(L10n.of(context), code)),
+                onDeleted: () => setState(() => _languageFilter = null),
+              ),
+          ],
         ),
       ),
     );
@@ -1681,7 +1712,8 @@ class _LibraryPageState extends State<LibraryPage> {
             final rules = active?.smartRules;
             return Column(
               children: [
-                if (_genreFilter != null) _activeGenreBar(),
+                if (_genreFilter != null || _languageFilter != null)
+                  _activeFilterBar(),
                 if (_contentSearchAvailable && _query.trim().isNotEmpty)
                   Padding(
                     padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
@@ -1811,6 +1843,7 @@ class _LibraryPageState extends State<LibraryPage> {
                   setState(() {
                     _query = '';
                     _genreFilter = null;
+                    _languageFilter = null;
                     _statusFilter = null;
                     _audioOnly = false;
                   });
@@ -1994,16 +2027,20 @@ class _LibraryPageState extends State<LibraryPage> {
   String _noMatchMessage(L10n l10n) {
     final q = _query.trim();
     final genre = _genreFilter;
+    final language = _languageFilter;
     if (genre != null && q.isNotEmpty) {
       return l10n.noBooksInGenreMatch(genre, q);
     }
     if (q.isNotEmpty) return l10n.noBooksMatch(q);
     final status = _statusFilter;
     // One filter can be named; with several, any of them may be the reason.
-    return switch ((genre, status, _audioOnly)) {
-      (final genre?, null, false) => l10n.noBooksInGenre(genre),
-      (null, final status?, false) => l10n.noBooksWithStatus(status.labelOf(l10n)),
-      (null, null, true) => l10n.noAudiobooksHere,
+    return switch ((genre, language, status, _audioOnly)) {
+      (final genre?, null, null, false) => l10n.noBooksInGenre(genre),
+      (null, final code?, null, false) =>
+        l10n.noBooksInLanguage(languageName(l10n, code)),
+      (null, null, final status?, false) =>
+        l10n.noBooksWithStatus(status.labelOf(l10n)),
+      (null, null, null, true) => l10n.noAudiobooksHere,
       _ => l10n.noBooksMatchFilters,
     };
   }
@@ -2038,6 +2075,7 @@ class _LibraryPageState extends State<LibraryPage> {
   SmartRules? _filtersAsRules(Shelf? shelf) {
     final filtered = _statusFilter != null ||
         _genreFilter != null ||
+        _languageFilter != null ||
         _audioOnly ||
         _query.trim().isNotEmpty;
     // What is inside books is another search, with no rule for it.
@@ -2046,6 +2084,7 @@ class _LibraryPageState extends State<LibraryPage> {
     return SmartRules.fromFilters(
       status: _statusFilter,
       genre: _genreFilter,
+      language: _languageFilter,
       audioOnly: _audioOnly,
       query: _query,
       shelfId: within == null ? shelf?.id : null,

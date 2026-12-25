@@ -39,11 +39,11 @@ void main() {
   group('the console export round-trips', () {
     // Exactly the header `exportCSV()` writes in server/web/console.js.
     const consoleCsv = 'title,subtitle,authors,published_year,publisher,isbn,'
-        'page_count,file_count,has_cover,tags,created_at\n'
-        'Dune,,"Frank Herbert",1965,Chilton Books,9780441013593,412,1,yes,'
+        'page_count,language,file_count,has_cover,tags,created_at\n'
+        'Dune,,"Frank Herbert",1965,Chilton Books,9780441013593,412,en,1,yes,'
         '"Science Fiction; Classics",2026-01-01\n'
         '"Gödel, Escher, Bach",An Eternal Golden Braid,'
-        '"Douglas Hofstadter",1979,Basic Books,9780465026562,777,1,yes,'
+        '"Douglas Hofstadter",1979,Basic Books,9780465026562,777,,1,yes,'
         'Philosophy,2026-01-02\n';
 
     test('every column the console writes is read back', () {
@@ -57,6 +57,8 @@ void main() {
       expect(dune.publisher, 'Chilton Books');
       expect(dune.isbn, '9780441013593');
       expect(dune.pageCount, 412);
+      expect(dune.language, 'en');
+      expect(entries.last.language, isNull);
       expect(dune.genres, ['Science Fiction', 'Classics']);
     });
 

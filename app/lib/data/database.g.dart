@@ -315,6 +315,17 @@ class $BooksTable extends Books with TableInfo<$BooksTable, Book> {
     type: DriftSqlType.string,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _languageMeta = const VerificationMeta(
+    'language',
+  );
+  @override
+  late final GeneratedColumn<String> language = GeneratedColumn<String>(
+    'language',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _seriesIdMeta = const VerificationMeta(
     'seriesId',
   );
@@ -675,6 +686,7 @@ class $BooksTable extends Books with TableInfo<$BooksTable, Book> {
     pageCount,
     coverPath,
     spineStyle,
+    language,
     seriesId,
     seriesIndex,
     readingProgress,
@@ -782,6 +794,12 @@ class $BooksTable extends Books with TableInfo<$BooksTable, Book> {
       context.handle(
         _spineStyleMeta,
         spineStyle.isAcceptableOrUnknown(data['spine_style']!, _spineStyleMeta),
+      );
+    }
+    if (data.containsKey('language')) {
+      context.handle(
+        _languageMeta,
+        language.isAcceptableOrUnknown(data['language']!, _languageMeta),
       );
     }
     if (data.containsKey('series_id')) {
@@ -1055,6 +1073,10 @@ class $BooksTable extends Books with TableInfo<$BooksTable, Book> {
         DriftSqlType.string,
         data['${effectivePrefix}spine_style'],
       ),
+      language: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}language'],
+      ),
       seriesId: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}series_id'],
@@ -1191,6 +1213,13 @@ class Book extends DataClass implements Insertable<Book> {
   final int? pageCount;
   final String? coverPath;
   final String? spineStyle;
+
+  /// The language the book is in, as `languageCode` writes it (`ro`). Synced.
+  ///
+  /// Null is "nobody has said": the book's own file or a catalogue may still
+  /// fill it in, and it is not sent, so a device that doesn't know never erases
+  /// what another one does. `''` is "none, on purpose": it stays, and it is.
+  final String? language;
   final String? seriesId;
   final double? seriesIndex;
   final double? readingProgress;
@@ -1320,6 +1349,7 @@ class Book extends DataClass implements Insertable<Book> {
     this.pageCount,
     this.coverPath,
     this.spineStyle,
+    this.language,
     this.seriesId,
     this.seriesIndex,
     this.readingProgress,
@@ -1378,6 +1408,9 @@ class Book extends DataClass implements Insertable<Book> {
     }
     if (!nullToAbsent || spineStyle != null) {
       map['spine_style'] = Variable<String>(spineStyle);
+    }
+    if (!nullToAbsent || language != null) {
+      map['language'] = Variable<String>(language);
     }
     if (!nullToAbsent || seriesId != null) {
       map['series_id'] = Variable<String>(seriesId);
@@ -1475,6 +1508,9 @@ class Book extends DataClass implements Insertable<Book> {
       spineStyle: spineStyle == null && nullToAbsent
           ? const Value.absent()
           : Value(spineStyle),
+      language: language == null && nullToAbsent
+          ? const Value.absent()
+          : Value(language),
       seriesId: seriesId == null && nullToAbsent
           ? const Value.absent()
           : Value(seriesId),
@@ -1561,6 +1597,7 @@ class Book extends DataClass implements Insertable<Book> {
       pageCount: serializer.fromJson<int?>(json['pageCount']),
       coverPath: serializer.fromJson<String?>(json['coverPath']),
       spineStyle: serializer.fromJson<String?>(json['spineStyle']),
+      language: serializer.fromJson<String?>(json['language']),
       seriesId: serializer.fromJson<String?>(json['seriesId']),
       seriesIndex: serializer.fromJson<double?>(json['seriesIndex']),
       readingProgress: serializer.fromJson<double?>(json['readingProgress']),
@@ -1610,6 +1647,7 @@ class Book extends DataClass implements Insertable<Book> {
       'pageCount': serializer.toJson<int?>(pageCount),
       'coverPath': serializer.toJson<String?>(coverPath),
       'spineStyle': serializer.toJson<String?>(spineStyle),
+      'language': serializer.toJson<String?>(language),
       'seriesId': serializer.toJson<String?>(seriesId),
       'seriesIndex': serializer.toJson<double?>(seriesIndex),
       'readingProgress': serializer.toJson<double?>(readingProgress),
@@ -1655,6 +1693,7 @@ class Book extends DataClass implements Insertable<Book> {
     Value<int?> pageCount = const Value.absent(),
     Value<String?> coverPath = const Value.absent(),
     Value<String?> spineStyle = const Value.absent(),
+    Value<String?> language = const Value.absent(),
     Value<String?> seriesId = const Value.absent(),
     Value<double?> seriesIndex = const Value.absent(),
     Value<double?> readingProgress = const Value.absent(),
@@ -1697,6 +1736,7 @@ class Book extends DataClass implements Insertable<Book> {
     pageCount: pageCount.present ? pageCount.value : this.pageCount,
     coverPath: coverPath.present ? coverPath.value : this.coverPath,
     spineStyle: spineStyle.present ? spineStyle.value : this.spineStyle,
+    language: language.present ? language.value : this.language,
     seriesId: seriesId.present ? seriesId.value : this.seriesId,
     seriesIndex: seriesIndex.present ? seriesIndex.value : this.seriesIndex,
     readingProgress: readingProgress.present
@@ -1759,6 +1799,7 @@ class Book extends DataClass implements Insertable<Book> {
       spineStyle: data.spineStyle.present
           ? data.spineStyle.value
           : this.spineStyle,
+      language: data.language.present ? data.language.value : this.language,
       seriesId: data.seriesId.present ? data.seriesId.value : this.seriesId,
       seriesIndex: data.seriesIndex.present
           ? data.seriesIndex.value
@@ -1838,6 +1879,7 @@ class Book extends DataClass implements Insertable<Book> {
           ..write('pageCount: $pageCount, ')
           ..write('coverPath: $coverPath, ')
           ..write('spineStyle: $spineStyle, ')
+          ..write('language: $language, ')
           ..write('seriesId: $seriesId, ')
           ..write('seriesIndex: $seriesIndex, ')
           ..write('readingProgress: $readingProgress, ')
@@ -1883,6 +1925,7 @@ class Book extends DataClass implements Insertable<Book> {
     pageCount,
     coverPath,
     spineStyle,
+    language,
     seriesId,
     seriesIndex,
     readingProgress,
@@ -1927,6 +1970,7 @@ class Book extends DataClass implements Insertable<Book> {
           other.pageCount == this.pageCount &&
           other.coverPath == this.coverPath &&
           other.spineStyle == this.spineStyle &&
+          other.language == this.language &&
           other.seriesId == this.seriesId &&
           other.seriesIndex == this.seriesIndex &&
           other.readingProgress == this.readingProgress &&
@@ -1969,6 +2013,7 @@ class BooksCompanion extends UpdateCompanion<Book> {
   final Value<int?> pageCount;
   final Value<String?> coverPath;
   final Value<String?> spineStyle;
+  final Value<String?> language;
   final Value<String?> seriesId;
   final Value<double?> seriesIndex;
   final Value<double?> readingProgress;
@@ -2010,6 +2055,7 @@ class BooksCompanion extends UpdateCompanion<Book> {
     this.pageCount = const Value.absent(),
     this.coverPath = const Value.absent(),
     this.spineStyle = const Value.absent(),
+    this.language = const Value.absent(),
     this.seriesId = const Value.absent(),
     this.seriesIndex = const Value.absent(),
     this.readingProgress = const Value.absent(),
@@ -2052,6 +2098,7 @@ class BooksCompanion extends UpdateCompanion<Book> {
     this.pageCount = const Value.absent(),
     this.coverPath = const Value.absent(),
     this.spineStyle = const Value.absent(),
+    this.language = const Value.absent(),
     this.seriesId = const Value.absent(),
     this.seriesIndex = const Value.absent(),
     this.readingProgress = const Value.absent(),
@@ -2095,6 +2142,7 @@ class BooksCompanion extends UpdateCompanion<Book> {
     Expression<int>? pageCount,
     Expression<String>? coverPath,
     Expression<String>? spineStyle,
+    Expression<String>? language,
     Expression<String>? seriesId,
     Expression<double>? seriesIndex,
     Expression<double>? readingProgress,
@@ -2137,6 +2185,7 @@ class BooksCompanion extends UpdateCompanion<Book> {
       if (pageCount != null) 'page_count': pageCount,
       if (coverPath != null) 'cover_path': coverPath,
       if (spineStyle != null) 'spine_style': spineStyle,
+      if (language != null) 'language': language,
       if (seriesId != null) 'series_id': seriesId,
       if (seriesIndex != null) 'series_index': seriesIndex,
       if (readingProgress != null) 'reading_progress': readingProgress,
@@ -2183,6 +2232,7 @@ class BooksCompanion extends UpdateCompanion<Book> {
     Value<int?>? pageCount,
     Value<String?>? coverPath,
     Value<String?>? spineStyle,
+    Value<String?>? language,
     Value<String?>? seriesId,
     Value<double?>? seriesIndex,
     Value<double?>? readingProgress,
@@ -2225,6 +2275,7 @@ class BooksCompanion extends UpdateCompanion<Book> {
       pageCount: pageCount ?? this.pageCount,
       coverPath: coverPath ?? this.coverPath,
       spineStyle: spineStyle ?? this.spineStyle,
+      language: language ?? this.language,
       seriesId: seriesId ?? this.seriesId,
       seriesIndex: seriesIndex ?? this.seriesIndex,
       readingProgress: readingProgress ?? this.readingProgress,
@@ -2290,6 +2341,9 @@ class BooksCompanion extends UpdateCompanion<Book> {
     }
     if (spineStyle.present) {
       map['spine_style'] = Variable<String>(spineStyle.value);
+    }
+    if (language.present) {
+      map['language'] = Variable<String>(language.value);
     }
     if (seriesId.present) {
       map['series_id'] = Variable<String>(seriesId.value);
@@ -2401,6 +2455,7 @@ class BooksCompanion extends UpdateCompanion<Book> {
           ..write('pageCount: $pageCount, ')
           ..write('coverPath: $coverPath, ')
           ..write('spineStyle: $spineStyle, ')
+          ..write('language: $language, ')
           ..write('seriesId: $seriesId, ')
           ..write('seriesIndex: $seriesIndex, ')
           ..write('readingProgress: $readingProgress, ')
@@ -13637,6 +13692,7 @@ typedef $$BooksTableCreateCompanionBuilder = BooksCompanion Function({
   Value<int?> pageCount,
   Value<String?> coverPath,
   Value<String?> spineStyle,
+  Value<String?> language,
   Value<String?> seriesId,
   Value<double?> seriesIndex,
   Value<double?> readingProgress,
@@ -13679,6 +13735,7 @@ typedef $$BooksTableUpdateCompanionBuilder = BooksCompanion Function({
   Value<int?> pageCount,
   Value<String?> coverPath,
   Value<String?> spineStyle,
+  Value<String?> language,
   Value<String?> seriesId,
   Value<double?> seriesIndex,
   Value<double?> readingProgress,
@@ -13974,6 +14031,11 @@ class $$BooksTableFilterComposer
 
   ColumnFilters<String> get spineStyle => $composableBuilder(
     column: $table.spineStyle,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get language => $composableBuilder(
+    column: $table.language,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -14450,6 +14512,11 @@ class $$BooksTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get language => $composableBuilder(
+    column: $table.language,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<double> get seriesIndex => $composableBuilder(
     column: $table.seriesIndex,
     builder: (column) => ColumnOrderings(column),
@@ -14658,6 +14725,9 @@ class $$BooksTableAnnotationComposer
     column: $table.spineStyle,
     builder: (column) => column,
   );
+
+  GeneratedColumn<String> get language =>
+      $composableBuilder(column: $table.language, builder: (column) => column);
 
   GeneratedColumn<double> get seriesIndex => $composableBuilder(
     column: $table.seriesIndex,
@@ -15101,6 +15171,7 @@ class $$BooksTableTableManager
                 Value<int?> pageCount = const Value.absent(),
                 Value<String?> coverPath = const Value.absent(),
                 Value<String?> spineStyle = const Value.absent(),
+                Value<String?> language = const Value.absent(),
                 Value<String?> seriesId = const Value.absent(),
                 Value<double?> seriesIndex = const Value.absent(),
                 Value<double?> readingProgress = const Value.absent(),
@@ -15142,6 +15213,7 @@ class $$BooksTableTableManager
                 pageCount: pageCount,
                 coverPath: coverPath,
                 spineStyle: spineStyle,
+                language: language,
                 seriesId: seriesId,
                 seriesIndex: seriesIndex,
                 readingProgress: readingProgress,
@@ -15185,6 +15257,7 @@ class $$BooksTableTableManager
                 Value<int?> pageCount = const Value.absent(),
                 Value<String?> coverPath = const Value.absent(),
                 Value<String?> spineStyle = const Value.absent(),
+                Value<String?> language = const Value.absent(),
                 Value<String?> seriesId = const Value.absent(),
                 Value<double?> seriesIndex = const Value.absent(),
                 Value<double?> readingProgress = const Value.absent(),
@@ -15226,6 +15299,7 @@ class $$BooksTableTableManager
                 pageCount: pageCount,
                 coverPath: coverPath,
                 spineStyle: spineStyle,
+                language: language,
                 seriesId: seriesId,
                 seriesIndex: seriesIndex,
                 readingProgress: readingProgress,

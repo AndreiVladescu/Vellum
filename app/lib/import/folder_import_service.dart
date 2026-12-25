@@ -472,6 +472,7 @@ class FolderImportService {
       authors: entry?.authors ?? c.meta.authors,
       publishedYear: entry?.year ?? c.meta.year,
       description: entry?.description,
+      language: entry?.language,
     );
     final publisher = entry?.publisher ?? c.meta.publisher;
     if (publisher != null || entry != null) {

@@ -367,6 +367,20 @@ async fn search_matches_titles_and_authors_and_stays_well_formed_when_empty() {
 }
 
 #[tokio::test]
+async fn a_book_says_its_language_only_when_it_has_one() {
+    let app = app(false).await;
+    let token = register(&app).await;
+    for (title, language) in [("Maitreyi", "ro"), ("Dune", "")] {
+        let book = serde_json::json!({ "title": title, "language": language });
+        add_book(&app, &token, book).await;
+    }
+    let all = feed(&app, "/opds/search?q=maitreyi").await;
+    assert!(all.contains("<dc:language>ro</dc:language>"), "{all}");
+    let none = feed(&app, "/opds/search?q=dune").await;
+    assert!(!none.contains("dc:language"), "{none}");
+}
+
+#[tokio::test]
 async fn search_honours_rbac() {
     // The catalogue is a second way to read the library; it must not be a
     // looser one.

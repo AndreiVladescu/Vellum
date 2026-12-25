@@ -444,8 +444,24 @@ slow one now blocks every other writer rather than just racing them.
   - *Missing details.* A book without a page count is neither under nor over 300
     pages; a book in no series does pass "series is not Dune". A rule can name
     only shelves filled by hand, so rules cannot go in circles.
-  - *No language rule yet:* the library stores no language for a book. The format
-    can take one later without a new `v`.
+
+**A book's language** (migration 0050 / app `books.language`, schema 47). Library
+data, so it is on the book row and in the book payload. A two-letter ISO 639 code
+where there is one, else three; `language.rs` and `language.dart` hold the same
+table and a test compares them. Never guessed from an ISBN.
+
+  - *Null is "nobody has said", `''` is "none, on purpose".* A source fills null
+    only. A push leaves the key out for null, and the server leaves its own
+    alone when the key is absent or is no language it knows, so no older app can
+    erase one; a pulled null never replaces one here either.
+  - *EPUBs fill it quietly.* App and server each read the package file of the
+    EPUBs they hold, at upload and once at start, without moving the book's
+    clock: a new stamp would beat an edit another device has not sent yet, and a
+    book shared read-only could not be pushed.
+  - *Meeting a server that has it.* Books that did not change are in no delta, so
+    the first pull after both ends are updated lists the whole library once.
+    That it happened is a mark on the end of the stored cursor, and so is
+    forgotten whenever the cursor is.
 
 **Who added a book** (both). `book.owner_id` has always been server-side; what
 was missing was a readable form of it, so a shared library's books all looked

@@ -45,6 +45,9 @@ pub struct BookSearchResult {
     pub publisher: Option<String>,
     #[serde(default)]
     pub page_count: Option<i64>,
+    /// ISO 639 code, when the catalogue says which language the edition is in.
+    #[serde(default)]
+    pub language: Option<String>,
     /// Covers to try after the result's own, from the other catalogues.
     #[serde(default)]
     pub other_covers: Vec<String>,
@@ -443,6 +446,7 @@ fn combine_lookups(found: &[BookSearchResult], isbn13: &str) -> Option<BookSearc
             .unwrap_or_default(),
         publisher: first(&agreeing, |r| r.publisher.clone()),
         page_count: first(&agreeing, |r| r.page_count),
+        language: first(&agreeing, |r| r.language.clone()),
         other_covers,
         sources,
         unconfirmed: certain.is_empty(),
@@ -899,10 +903,12 @@ mod tests {
         b.authors = vec!["Frank Herbert".into()];
         let mut c = record("Other Book", "C");
         c.page_count = Some(99);
+        c.language = Some("fr".into());
         let found = combine_lookups(&[a, b, c], DUNE13).unwrap();
         assert_eq!(found.publisher.as_deref(), Some("Ace"));
         assert_eq!(found.authors, ["Frank Herbert"]);
         assert_eq!(found.page_count, None);
+        assert_eq!(found.language, None);
     }
 
     #[test]

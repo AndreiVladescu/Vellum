@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import '../l10n/gen/app_localizations.dart';
+import '../data/language.dart';
 import 'catalog_entry.dart';
 
 /// Reads a CSV or JSON catalogue (plan 5 #21c).
@@ -119,6 +120,7 @@ class CsvImport {
   static const _publisherKeys = {'publisher'};
   static const _subtitleKeys = {'subtitle'};
   static const _pagesKeys = {'page_count', 'pages', 'number of pages'};
+  static const _languageKeys = {'language', 'languages', 'lang'};
   static const _tagKeys = {'tags', 'genres', 'bookshelves', 'subjects'};
   static const _descriptionKeys = {'description', 'comments', 'summary'};
   static const _seriesKeys = {'series'};
@@ -155,6 +157,7 @@ class CsvImport {
       seriesIndex: _double(row, _seriesIndexKeys),
       year: _int(row, _yearKeys),
       pageCount: _int(row, _pagesKeys),
+      language: languageCode(_string(row, _languageKeys)),
       genres: _list(row, _tagKeys),
       status: readingStatusFromExport(_string(row, _statusKeys)),
       rating: ratingFromExport(_double(row, _ratingKeys)),

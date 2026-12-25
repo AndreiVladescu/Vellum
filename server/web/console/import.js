@@ -119,6 +119,7 @@ export const IMP_COLS = {
   publisher: ['publisher'],
   isbn:      ['isbn','isbn13','isbn_13','isbn/uid'],
   pages:     ['pages','page_count','number of pages'],
+  language:  ['language','languages','lang'],
 };
 
 /// An ISBN as typed, without the `="…"` Goodreads wraps it in so that a
@@ -154,6 +155,7 @@ export function parseCatalogue(text){
         isbn: cleanIsbn(raw.isbn),
         published_year: Number.isFinite(+raw.year) ? +raw.year : (Number.isFinite(+raw.published_year) ? +raw.published_year : null),
         page_count: Number.isFinite(+raw.pages) ? +raw.pages : (Number.isFinite(+raw.page_count) ? +raw.page_count : null),
+        language: raw.language || null,
       });
     }
     return items.length ? { items } : { error:'No rows with a title.' };
@@ -183,6 +185,7 @@ export function parseCatalogue(text){
       isbn: at.isbn>=0 ? cleanIsbn(row[at.isbn]) : null,
       published_year: num(at.year),
       page_count: num(at.pages),
+      language: at.language>=0 ? (row[at.language]||'').trim() || null : null,
     });
   }
   return items.length ? { items } : { error:'No rows with a title.' };
@@ -334,6 +337,8 @@ export async function importDo(){
         isbn: it.isbn || null,
         first_publish_year: it.published_year || null,
         page_count: it.page_count || null,
+        // A code or a name; the server keeps only what it knows.
+        language: it.language || null,
       });
       if (it.file) await xhrUpload('POST','/api/books/'+book.id+'/files?filename='+encodeURIComponent(it.file.name), it.file, it.file.type || 'application/octet-stream');
       ok++;

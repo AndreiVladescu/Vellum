@@ -20,6 +20,12 @@ const ICONS = {
 export function icon(name){
   return `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONS[name]}"/></svg>`;
 }
+/// "Romanian" for "ro"; the code itself where the browser knows no name.
+export function languageName(code){
+  if (!code) return '';
+  try { return new Intl.DisplayNames(['en'], { type:'language' }).of(code) || code; }
+  catch(_){ return code; }
+}
 export function plural(n, one, many){ return n + ' ' + (n === 1 ? one : many || one + 's'); }
 
 export function key(g,b){ return g+'|'+b; }

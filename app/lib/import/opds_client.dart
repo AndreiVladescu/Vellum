@@ -1,6 +1,7 @@
 import 'package:http/http.dart' as http;
 import 'package:xml/xml.dart';
 
+import '../data/language.dart';
 import '../l10n/gen/app_localizations.dart';
 import 'catalog_entry.dart';
 
@@ -114,6 +115,7 @@ class OpdsEntry {
         publisher: publisher,
         isbn: _isbnOf(identifier),
         year: _yearOf(issued),
+        language: languageCode(language),
         genres: categories,
         sourceId: id,
       );

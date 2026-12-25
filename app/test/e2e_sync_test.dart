@@ -306,6 +306,51 @@ void main() {
         reason: "A's pull adopts B's reordered shelf");
   }, skip: skip);
 
+  test('a language crosses, and an app without them does not erase it',
+      () async {
+    final dirA = Directory.systemTemp.createTempSync('vellum_e2e_lang_a');
+    final dirB = Directory.systemTemp.createTempSync('vellum_e2e_lang_b');
+    addTearDown(() {
+      dirA.deleteSync(recursive: true);
+      dirB.deleteSync(recursive: true);
+    });
+    final repoA = await LibraryRepository.forTesting(
+        VellumDatabase(NativeDatabase.memory()), dirA);
+    final repoB = await LibraryRepository.forTesting(
+        VellumDatabase(NativeDatabase.memory()), dirB);
+    final id = await repoA.createCustomBook(title: 'Maitreyi', language: 'ro');
+    expect((await SyncService(repoA).sync(client)).issues, isEmpty);
+    expect((await SyncService(repoB).sync(client)).issues, isEmpty);
+    Future<Book> on(LibraryRepository repo) async =>
+        (await repo.watchBook(id).first)!;
+    expect((await on(repoB)).language, 'ro');
+
+    // What an app from before languages sends for an edit.
+    await Future<void>.delayed(const Duration(seconds: 2));
+    final now = DateTime.now().toUtc().toIso8601String();
+    final res = await http.put(
+      Uri.parse('$url/api/books/$id'),
+      headers: {
+        'authorization': 'Bearer $token',
+        'content-type': 'application/json',
+      },
+      body: '{"title":"Maitreyi 2","updated_at":'
+          '"${now.substring(0, 10)} ${now.substring(11, 19)}"}',
+    );
+    expect(res.statusCode, 200);
+    await SyncService(repoB).sync(client);
+    expect((await on(repoB)).title, 'Maitreyi 2');
+    expect((await on(repoB)).language, 'ro');
+
+    // Taken away on purpose.
+    await Future<void>.delayed(const Duration(seconds: 2));
+    await repoB.updateBookDetails(id,
+        title: 'Maitreyi 2', language: const Value(''));
+    await SyncService(repoB).sync(client);
+    await SyncService(repoA).sync(client);
+    expect((await on(repoA)).language, '');
+  }, skip: skip);
+
   test('a smart shelf fills itself on the other device', () async {
     final dirA = Directory.systemTemp.createTempSync('vellum_e2e_smart_a');
     final dirB = Directory.systemTemp.createTempSync('vellum_e2e_smart_b');

@@ -115,6 +115,15 @@ class LibraryQueries {
       .map((row) => row.read<bool>('has'))
       .distinct();
 
+  /// The languages of the books in the library, as codes.
+  Future<List<String>> languagesInUse() => db
+      .customSelect(
+        'SELECT DISTINCT language AS code FROM books '
+        "WHERE ${BookPredicates.owned} AND language <> ''",
+      )
+      .map((row) => row.read<String>('code'))
+      .get();
+
   /// All books, alphabetically — reactive: the shelf UI rebuilds on changes.
   Stream<List<Book>> watchAllBooks() => db.watchAllBooks();
 
@@ -309,6 +318,7 @@ class LibraryQueries {
     SmartRules? rules,
     String query = '',
     String? genre,
+    String? language,
     String? status,
     bool audioOnly = false,
     ShelfSort sort = ShelfSort.title,
@@ -320,6 +330,7 @@ class LibraryQueries {
           rules: rules,
           query: query,
           genre: genre,
+          language: language,
           status: status,
           audioOnly: audioOnly,
           order: order ?? SmartSort.values.byName(sort.name)),
@@ -415,6 +426,7 @@ class LibraryQueries {
     required SmartRules? rules,
     required String query,
     required String? genre,
+    required String? language,
     required String? status,
     required bool audioOnly,
     required SmartSort order,
@@ -437,6 +449,7 @@ class LibraryQueries {
         const BookPredicate("books.status <> 'wishlist'"),
       if (audioOnly) _where.hasAudio,
       if (genre != null && genre.isNotEmpty) _where.genre([genre]),
+      if (language != null) _where.language([language]),
       ?_where.search(query),
     ];
 

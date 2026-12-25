@@ -293,7 +293,8 @@ class _MergeDialogState extends State<_MergeDialog> {
                             ButtonSegment(
                               value: MergeChoice.keeper,
                               label: Text(
-                                _short(conflict.keeperValue),
+                                _short(conflict.valueOf(
+                                    l10n, conflict.keeperValue)),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                               ),
@@ -301,7 +302,8 @@ class _MergeDialogState extends State<_MergeDialog> {
                             ButtonSegment(
                               value: MergeChoice.loser,
                               label: Text(
-                                _short(conflict.loserValue),
+                                _short(conflict.valueOf(
+                                    l10n, conflict.loserValue)),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                               ),

@@ -11,6 +11,7 @@ import '../shelf/spine_style.dart';
 import 'cover_service.dart';
 import 'cover_thumbnails.dart';
 import 'database.dart';
+import 'language.dart';
 import 'sync_clock.dart';
 import 'metadata.dart';
 
@@ -47,6 +48,7 @@ class BookWriteService {
     int? publishedYear,
     String? description,
     String? isbn,
+    String? language,
   }) async {
     final id = _uuid.v4();
     final names = [
@@ -67,6 +69,7 @@ class BookWriteService {
               description: Value(_blankToNull(description)),
               isbn: Value(_blankToNull(isbn)),
               publishedYear: Value(publishedYear),
+              language: Value(languageCode(language)),
               spineStyle: Value(spine.toJson()),
             ),
           );
@@ -90,7 +93,8 @@ class BookWriteService {
 
   /// Applies edited details (from the detail-page edit form). Empty subtitle /
   /// description clear the field; a null [publishedYear] / [pageCount] clears
-  /// that field. The page count drives the physical spine width.
+  /// that field. The page count drives the physical spine width. [language] is
+  /// a code, or '' for none; left out, it stays as it is.
   Future<void> updateBookDetails(
     String id, {
     required String title,
@@ -98,9 +102,11 @@ class BookWriteService {
     int? publishedYear,
     int? pageCount,
     String? description,
+    Value<String> language = const Value.absent(),
   }) async {
     await (db.update(db.books)..where((b) => b.id.equals(id))).write(
       BooksCompanion(
+        language: language,
         title: Value(title.trim()),
         subtitle: Value(_blankToNull(subtitle)),
         publishedYear: Value(publishedYear),
@@ -290,6 +296,10 @@ class BookWriteService {
         publisher: Value(m['publisher'] as String?),
         publishedYear: Value(m['publishedYear'] as int?),
         pageCount: Value(m['pageCount'] as int?),
+        // A source that never said leaves the language as it is.
+        language: m['language'] is String
+            ? Value(m['language'] as String)
+            : const Value.absent(),
       ),
     );
     await stampSyncClock(db, SyncedRow.book, book.id);
@@ -396,6 +406,7 @@ class BookWriteService {
       'publisher': result.publisher,
       'publishedYear': result.firstPublishYear,
       'pageCount': result.pageCount,
+      'language': ?result.language,
       'coverUrl': result.largeCoverUrl?.toString(),
     });
 
@@ -412,6 +423,7 @@ class BookWriteService {
               publisher: Value(result.publisher),
               publishedYear: Value(result.firstPublishYear),
               pageCount: Value(result.pageCount),
+              language: Value(result.language),
               coverPath: Value(coverPath),
               spineStyle: Value(spine.toJson()),
               sourceMetadata: Value(source),
@@ -498,6 +510,10 @@ class BookWriteService {
           pageCount: book.pageCount == null
               ? Value(result.pageCount)
               : const Value.absent(),
+          // Null only: '' is a language taken away on purpose.
+          language: book.language == null && result.language != null
+              ? Value(result.language)
+              : const Value.absent(),
           sourceMetadata: book.sourceMetadata == null
               ? Value(jsonEncode({
                   'title': result.title,
@@ -507,6 +523,7 @@ class BookWriteService {
                   'publisher': result.publisher,
                   'publishedYear': result.firstPublishYear,
                   'pageCount': result.pageCount,
+                  'language': ?result.language,
                   'coverUrl': result.largeCoverUrl?.toString(),
                 }))
               : const Value.absent(),

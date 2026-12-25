@@ -21,6 +21,7 @@ const _acquisitionFeed = '''
     <author><name>Frank Herbert</name></author>
     <dc:publisher>Chilton Books</dc:publisher>
     <dc:issued>1965-08-01</dc:issued>
+    <dc:language>en-US</dc:language>
     <dc:identifier>urn:isbn:9780441013593</dc:identifier>
     <category term="sf" label="Science Fiction"/>
     <category term="classics"/>
@@ -97,6 +98,7 @@ void main() {
       expect(catalog.isbn, '9780441013593',
           reason: 'dug out of the urn: identifier');
       expect(catalog.year, 1965);
+      expect(catalog.language, 'en');
       expect(catalog.genres, ['Science Fiction', 'classics']);
       expect(catalog.filePath, isNull,
           reason: 'the file is fetched separately, only if the user wants it');

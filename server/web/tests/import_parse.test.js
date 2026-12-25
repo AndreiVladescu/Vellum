@@ -88,14 +88,15 @@ check('a title that looks like a formula is guarded, and comes back as it was', 
 check('understands the aliases a real export uses', () => {
   // A Goodreads-shaped header, which is the whole point of having aliases.
   const { items } = parseCatalogue(
-    'Book Title,Primary Author,Original Publication Year,ISBN/UID,Number of Pages\n' +
-      'Piranesi,Susanna Clarke,2020,9781526622426,272',
+    'Book Title,Primary Author,Original Publication Year,ISBN/UID,Number of Pages,Language\n' +
+      'Piranesi,Susanna Clarke,2020,9781526622426,272,English',
   );
   assert.strictEqual(items[0].title, 'Piranesi');
   assert.deepEqual(items[0].authors, ['Susanna Clarke']);
   assert.strictEqual(items[0].published_year, 2020);
   assert.strictEqual(items[0].isbn, '9781526622426');
   assert.strictEqual(items[0].page_count, 272);
+  assert.strictEqual(items[0].language, 'English');
 });
 
 check('an ISBN loses the ="..." Goodreads wraps it in', () => {

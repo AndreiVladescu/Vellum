@@ -36,6 +36,9 @@ pub struct BookDto {
     /// library shows several people's books side by side, and "added by" is
     /// only useful if it says a name the reader recognises.
     pub owner_name: Option<String>,
+    /// ISO 639 code. `None` is "nobody has said"; `""` is "taken away on
+    /// purpose", which a client must be told apart so it can take it away too.
+    pub language: Option<String>,
 }
 
 /// The book DTO's select list, aliased on `book b`.
@@ -48,7 +51,7 @@ pub(crate) const BOOK_COLUMNS: &str = "b.id, b.title, b.subtitle, b.description,
     b.updated_at, (SELECT s.name FROM series s WHERE s.id = b.series_id) AS series, \
     b.series_index, \
     (SELECT COALESCE(NULLIF(u.display_name, ''), u.email) FROM app_user u \
-        WHERE u.id = b.owner_id) AS owner_name";
+        WHERE u.id = b.owner_id) AS owner_name, b.language";
 
 #[derive(Deserialize)]
 pub struct BookInput {
@@ -82,6 +85,19 @@ pub struct BookInput {
     /// Genre names. Same replace-or-leave semantics as [`authors`].
     #[serde(default)]
     pub genres: Option<Vec<String>>,
+    /// The book's language. `None` (older clients, and one that does not know)
+    /// leaves what is stored; `Some("")` takes it away.
+    #[serde(default)]
+    pub language: Option<String>,
+}
+
+/// What to store for a `language` a client sent, or `None` to leave the stored
+/// one: nothing was sent, or it is no language we know.
+fn given_language(sent: Option<&str>) -> Option<String> {
+    match sent.map(str::trim)? {
+        "" => Some(String::new()),
+        text => crate::language::language_code(text),
+    }
 }
 
 /// Partial update: every field optional; omitted fields are left unchanged.
@@ -96,6 +112,8 @@ pub struct BookUpdate {
     pub page_count: Option<i64>,
     pub cover_path: Option<String>,
     pub spine_style: Option<String>,
+    /// `""` takes it away.
+    pub language: Option<String>,
 }
 
 /// Every book the caller can see: the ones they own, plus everything reachable
@@ -644,8 +662,8 @@ pub async fn create(
     let cover_path = own_cover_path(&id, input.cover_path.as_deref())?;
     sqlx::query(
         "INSERT INTO book (id, title, subtitle, description, isbn, publisher, \
-            published_year, page_count, cover_path, spine_style, owner_id) \
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            published_year, page_count, cover_path, spine_style, language, owner_id) \
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(&id)
     .bind(input.title.trim())
@@ -657,6 +675,7 @@ pub async fn create(
     .bind(input.page_count)
     .bind(&cover_path)
     .bind(&input.spine_style)
+    .bind(given_language(input.language.as_deref()))
     .bind(&user.id)
     .execute(&state.db)
     .await?;
@@ -712,6 +731,7 @@ async fn upsert_one(
         return Err(AppError::BadRequest("title is required".into()));
     }
     let cover_path = own_cover_path(id, input.cover_path.as_deref())?;
+    let language = given_language(input.language.as_deref());
     let existing: Option<(Option<String>, String)> =
         sqlx::query_as("SELECT owner_id, updated_at FROM book WHERE id = ?")
             .bind(id)
@@ -767,7 +787,10 @@ async fn upsert_one(
             && input
                 .spine_style
                 .as_ref()
-                .is_none_or(|s| current.spine_style.as_ref() == Some(s));
+                .is_none_or(|s| current.spine_style.as_ref() == Some(s))
+            && language
+                .as_ref()
+                .is_none_or(|l| current.language.as_ref() == Some(l));
         let authors_same = match &input.authors {
             None => true,
             Some(a) => book_author_names(state, id).await? == normalize_names(a),
@@ -813,6 +836,7 @@ async fn upsert_one(
                 publisher = ?, published_year = ?, page_count = ?, \
                 cover_path = COALESCE(?, cover_path), \
                 spine_style = COALESCE(?, spine_style), \
+                language = COALESCE(?, language), \
                 updated_at = datetime('now') \
              WHERE id = ?",
         )
@@ -825,14 +849,15 @@ async fn upsert_one(
         .bind(input.page_count)
         .bind(&cover_path)
         .bind(&input.spine_style)
+        .bind(&language)
         .bind(id)
         .execute(&mut *tx)
         .await?;
     } else {
         sqlx::query(
             "INSERT INTO book (id, title, subtitle, description, isbn, publisher, \
-                published_year, page_count, cover_path, spine_style, owner_id) \
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                published_year, page_count, cover_path, spine_style, language, owner_id) \
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         )
         .bind(id)
         .bind(input.title.trim())
@@ -844,6 +869,7 @@ async fn upsert_one(
         .bind(input.page_count)
         .bind(&cover_path)
         .bind(&input.spine_style)
+        .bind(&language)
         .bind(&user.id)
         .execute(&mut *tx)
         .await?;
@@ -1159,6 +1185,12 @@ pub async fn update(
         ));
     }
     let cover_path = own_cover_path(&id, input.cover_path.as_deref())?;
+    let language = given_language(input.language.as_deref());
+    if language.is_none() && input.language.is_some() {
+        return Err(AppError::BadRequest(
+            "write a language, such as \"Romanian\" or \"ro\"".into(),
+        ));
+    }
     sqlx::query(
         "UPDATE book SET \
             title = COALESCE(?, title), \
@@ -1170,6 +1202,7 @@ pub async fn update(
             page_count = COALESCE(?, page_count), \
             cover_path = COALESCE(?, cover_path), \
             spine_style = COALESCE(?, spine_style), \
+            language = COALESCE(?, language), \
             updated_at = datetime('now') \
          WHERE id = ?",
     )
@@ -1182,6 +1215,7 @@ pub async fn update(
     .bind(input.page_count)
     .bind(&cover_path)
     .bind(&input.spine_style)
+    .bind(&language)
     .bind(&id)
     .execute(&state.db)
     .await?;

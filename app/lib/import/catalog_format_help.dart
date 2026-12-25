@@ -21,9 +21,9 @@ import '../snack_bars.dart';
 /// [catalogFormatHelpTest] keeps this honest by importing it: if the reader and
 /// the template ever disagree, the test fails rather than the user.
 const catalogTemplateCsv = '''
-title,authors,published_year,publisher,isbn,page_count,series,series_index,tags,description
-The Left Hand of Darkness,Ursula K. Le Guin,1969,Ace Books,9780441007318,304,Hainish Cycle,4,"science fiction; classics",An envoy to a world without fixed gender.
-Good Omens,Terry Pratchett & Neil Gaiman,1990,Gollancz,9780575048003,288,,,"fantasy; humour",The world ends on Saturday. Just before dinner.
+title,authors,published_year,publisher,isbn,page_count,language,series,series_index,tags,description
+The Left Hand of Darkness,Ursula K. Le Guin,1969,Ace Books,9780441007318,304,English,Hainish Cycle,4,"science fiction; classics",An envoy to a world without fixed gender.
+Good Omens,Terry Pratchett & Neil Gaiman,1990,Gollancz,9780575048003,288,English,,,"fantasy; humour",The world ends on Saturday. Just before dinner.
 ''';
 
 /// The columns the reader understands, and what else each may be called.
@@ -38,6 +38,7 @@ const catalogColumns = <(String, String, String)>[
   ('Publisher', '', 'publisher'),
   ('Year', '', 'published_year, year, year published'),
   ('Pages', '', 'page_count, pages, number of pages'),
+  ('Language', '', 'language, languages, lang'),
   ('Series', '', 'series'),
   ('Number in series', '', 'series_index, volume'),
   ('Genres', '', 'tags, genres, bookshelves, subjects'),
@@ -190,6 +191,7 @@ String _columnName(L10n l10n, String name) => switch (name) {
       'Publisher' => l10n.catalogHelpColPublisher,
       'Year' => l10n.catalogHelpColYear,
       'Pages' => l10n.catalogHelpColPages,
+      'Language' => l10n.bookLanguage,
       'Series' => l10n.catalogHelpColSeries,
       'Number in series' => l10n.catalogHelpColSeriesNumber,
       'Genres' => l10n.catalogHelpColGenres,

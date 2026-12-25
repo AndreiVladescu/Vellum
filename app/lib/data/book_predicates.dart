@@ -76,6 +76,15 @@ class BookPredicates {
     );
   }
 
+  /// In one of these languages, by code.
+  BookPredicate language(List<String> any) {
+    final (marks, vars) = _list([
+      for (final code in any) code == RuleKind.languageNotKnown ? '' : code,
+    ]);
+    return BookPredicate("COALESCE(books.language, '') IN ($marks)",
+        vars: vars);
+  }
+
   /// On one of these shelves, by hand.
   BookPredicate onShelf(List<String> ids) {
     final (marks, vars) = _list(ids);
@@ -154,6 +163,8 @@ class BookPredicates {
           ),
         'pages' => const BookPredicate('books.page_count IS NULL'),
         'year' => const BookPredicate('books.published_year IS NULL'),
+        'language' =>
+          const BookPredicate("COALESCE(books.language, '') = ''"),
         'rating' => const BookPredicate('books.rating IS NULL'),
         _ => throw ArgumentError.value(what, 'what'),
       };
@@ -192,6 +203,7 @@ class BookPredicates {
       RuleKind.genre => genre(values),
       RuleKind.author => author(values),
       RuleKind.series => series(values),
+      RuleKind.language => language(values),
       RuleKind.format => _join(values.map(_format), 'OR'),
       RuleKind.pages => _number('books.page_count', rule),
       RuleKind.year => _number('books.published_year', rule),

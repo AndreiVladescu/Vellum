@@ -172,6 +172,10 @@ class _SmartShelfEditorState extends State<SmartShelfEditor> {
             .expand((names) => names),
         RuleKind.series => (await repository.seriesService.watchAll().first)
             .map((series) => series.name),
+        RuleKind.language => [
+            RuleKind.languageNotKnown,
+            ...await repository.queries.languagesInUse(),
+          ],
         _ => _shelfNames.keys,
       },
       // What the rule already names, even if the library no longer has it.
@@ -183,7 +187,14 @@ class _SmartShelfEditorState extends State<SmartShelfEditor> {
           value: v,
           label: kind.valueLabel(l10n, v, shelfNames: _shelfNames),
         ),
-    ]..sort((a, b) => a.label.toLowerCase().compareTo(b.label.toLowerCase()));
+    ]..sort((a, b) {
+        // "Not known" is no language, so it goes after them.
+        final last = [a, b].map((o) =>
+            kind == RuleKind.language && o.value == RuleKind.languageNotKnown);
+        return last.first != last.last
+            ? (last.first ? 1 : -1)
+            : a.label.toLowerCase().compareTo(b.label.toLowerCase());
+      });
   }
 
   Future<void> _add() async {

@@ -122,6 +122,8 @@ class ServerBook {
     this.series,
     this.seriesIndex,
     this.ownerName,
+    this.language,
+    this.knowsLanguages = false,
     this.files = const [],
   });
 
@@ -161,6 +163,13 @@ class ServerBook {
   /// than this field, or where the owning account has since been removed.
   final String? ownerName;
 
+  /// The book's language: null when nobody has said, '' for none on purpose.
+  final String? language;
+
+  /// Whether the server has languages at all (migration 0050). One that doesn't
+  /// sends no `language`, which says nothing about the book.
+  final bool knowsLanguages;
+
   bool get hasCover => coverPath != null && coverPath!.isNotEmpty;
 
   /// Server timestamps are `datetime('now')` UTC strings ("YYYY-MM-DD HH:MM:SS").
@@ -183,6 +192,8 @@ class ServerBook {
     series: j['series'] as String?,
     seriesIndex: (j['series_index'] as num?)?.toDouble(),
     ownerName: j['owner_name'] as String?,
+    language: j['language'] as String?,
+    knowsLanguages: j.containsKey('language'),
     authors: _stringList(j['authors']),
     genres: _stringList(j['genres']),
     files: j['files'] is List
@@ -303,6 +314,7 @@ class BookPushItem {
     this.genres,
     this.series,
     this.seriesIndex,
+    this.language,
   });
 
   final String id;
@@ -314,6 +326,7 @@ class BookPushItem {
   final int? publishedYear;
   final int? pageCount;
   final String? spineStyle;
+  final String? language;
   final DateTime? updatedAt;
   final List<String>? authors;
   final List<String>? genres;
@@ -739,6 +752,7 @@ class VellumServerClient {
     List<String>? genres,
     String? series,
     double? seriesIndex,
+    String? language,
   }) => {
     'title': title,
     'subtitle': subtitle,
@@ -757,6 +771,8 @@ class VellumServerClient {
     // say"; an empty string clears the membership.
     'series': ?series,
     'series_index': ?seriesIndex,
+    // Left out when nobody has said; '' is "none, on purpose".
+    'language': ?language,
   };
 
   /// Upsert a book at [id] (create or update). Used to push local books up.
@@ -778,6 +794,7 @@ class VellumServerClient {
     List<String>? genres,
     String? series,
     double? seriesIndex,
+    String? language,
   }) async {
     final res = await _http.put(
       _uri('/api/books/$id'),
@@ -796,6 +813,7 @@ class VellumServerClient {
         genres: genres,
         series: series,
         seriesIndex: seriesIndex,
+        language: language,
       )),
     );
     _body(res);
@@ -832,6 +850,7 @@ class VellumServerClient {
                 genres: it.genres,
                 series: it.series,
                 seriesIndex: it.seriesIndex,
+                language: it.language,
               ),
             },
         ],

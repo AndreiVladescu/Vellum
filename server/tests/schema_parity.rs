@@ -79,6 +79,8 @@ async fn synced_tables_have_the_expected_columns() {
                 // both sides carry these.
                 "series_id",
                 "series_index",
+                // Migration 0050. NULL is "nobody has said", '' "none".
+                "language",
             ],
         ),
         ("author", &["id", "name"]),

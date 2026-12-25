@@ -581,6 +581,8 @@ pub async fn upload_file(
             // An EPUB declares its cover in the OPF manifest; extract and store
             // it (store_epub_cover updates cover_path itself).
             let _ = store_epub_cover(&bg, &bg_id).await;
+            // `apply_filename_metadata` below stamps the book as changed.
+            fill_language(&bg, &bg_id, bg_full).await;
         }
         // Fill still-missing author / title / publisher / year from the file-name
         // convention (so a later online lookup can search a clean title).
@@ -710,6 +712,49 @@ pub(crate) async fn store_epub_cover(state: &AppState, book_id: &str) -> Option<
     }
     invalidate_thumbs(state, book_id).await;
     Some(out_rel)
+}
+
+/// Sets a book's language to the one its EPUB names, unless somebody has
+/// already said (which includes saying "none").
+async fn fill_language(state: &AppState, book_id: &str, epub: PathBuf) {
+    let language = tokio::task::spawn_blocking(move || epub_language(&epub)).await;
+    if let Ok(Some(language)) = language {
+        let _ = sqlx::query("UPDATE book SET language = ? WHERE id = ? AND language IS NULL")
+            .bind(language)
+            .bind(book_id)
+            .execute(&state.db)
+            .await;
+    }
+}
+
+/// Fills the language of every book with an EPUB that was stored before there
+/// was a column for it. Run at startup; it reads the package file only.
+///
+/// The books are not stamped as changed: that would make every device drop an
+/// edit it has not sent yet. The app lists the whole library once when it meets
+/// a server that knows languages, and gets them then.
+pub async fn fill_languages_from_epubs(state: &AppState) {
+    let files: Vec<(String, String)> = sqlx::query_as(
+        "SELECT f.book_id, f.path FROM book_file f JOIN book b ON b.id = f.book_id \
+         WHERE f.format = 'epub' AND b.language IS NULL ORDER BY f.added_at",
+    )
+    .fetch_all(&state.db)
+    .await
+    .unwrap_or_default();
+    for (book_id, path) in files {
+        fill_language(state, &book_id, state.data_dir.join(path)).await;
+    }
+}
+
+/// The language an EPUB's package names, as a code. Of several, the first.
+fn epub_language(path: &Path) -> Option<String> {
+    let file = std::fs::File::open(path).ok()?;
+    let mut zip = zip::ZipArchive::new(file).ok()?;
+    let (_, opf) = epub_package(&mut zip)?;
+    crate::language::first_language(opf.split("<language").skip(1).filter_map(|rest| {
+        let (_, text) = rest.split_once('>')?;
+        text.split('<').next()
+    }))
 }
 
 /// Pull an EPUB's declared cover-image bytes out of its zip (EPUB3

@@ -58,12 +58,18 @@ async fn test_app() -> axum::Router {
 /// A fresh app plus a clone of its database pool, for tests that assert on
 /// tables the HTTP API doesn't expose (e.g. orphan cleanup).
 async fn test_app_with_db() -> (axum::Router, sqlx::SqlitePool) {
+    let state = test_state().await;
+    let db = state.db.clone();
+    (router(state), db)
+}
+
+async fn test_state() -> AppState {
     let id = uuid::Uuid::new_v4();
     let path = std::env::temp_dir().join(format!("vellum_test_{id}.db"));
     let data_dir = std::env::temp_dir().join(format!("vellum_test_data_{id}"));
     let db = connect_db(path.to_str().unwrap()).await.unwrap();
-    let app = router(AppState {
-        db: db.clone(),
+    AppState {
+        db,
         public_base_url: "http://test.local".into(),
         data_dir,
         http: reqwest::Client::new(),
@@ -93,8 +99,7 @@ async fn test_app_with_db() -> (axum::Router, sqlx::SqlitePool) {
         audit: true,
         text_notify: std::sync::Arc::new(tokio::sync::Notify::new()),
         tls_cert: None,
-    });
-    (app, db)
+    }
 }
 
 /// Send one request and return the status plus the parsed JSON body (or Null).
@@ -3987,7 +3992,7 @@ fn make_epub_with_cover() -> Vec<u8> {
     const OPF: &str = "<?xml version=\"1.0\"?>\
         <package xmlns=\"http://www.idpf.org/2007/opf\" version=\"2.0\">\
         <metadata xmlns:dc=\"http://purl.org/dc/elements/1.1/\">\
-        <dc:title>Tiny</dc:title><meta name=\"cover\" content=\"cov\"/></metadata>\
+        <dc:title>Tiny</dc:title><dc:language id=\"l\">\n ro-RO </dc:language><meta name=\"cover\" content=\"cov\"/></metadata>\
         <manifest>\
         <item id=\"cov\" href=\"cover.png\" media-type=\"image/png\"/>\
         <item id=\"c1\" href=\"ch1.xhtml\" media-type=\"application/xhtml+xml\"/>\
@@ -4046,6 +4051,184 @@ async fn epub_upload_extracts_declared_cover() {
         tokio::time::sleep(std::time::Duration::from_millis(20)).await;
     }
     assert!(got_cover, "the EPUB's declared cover should be served");
+}
+
+async fn put_book(app: &axum::Router, token: &str, id: &str, body: Value) -> Value {
+    let (status, book) = call(
+        app,
+        "PUT",
+        &format!("/api/books/{id}"),
+        Some(token),
+        Some(body),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    book
+}
+
+#[tokio::test]
+async fn a_push_that_does_not_know_the_language_leaves_it() {
+    let app = test_app().await;
+    let master = register_master(&app).await;
+    let put = async |body| put_book(&app, &master, "lang-1", body).await["language"].clone();
+
+    assert_eq!(put(json!({ "title": "Solenoid" })).await, Value::Null);
+    let body = json!({ "title": "Solenoid", "language": "rum" });
+    assert_eq!(put(body).await, "ro", "kept as the two-letter code");
+    // An app from before 1.7 edits the title.
+    let body = json!({ "title": "Solenoid 2" });
+    assert_eq!(put(body).await, "ro");
+    let body = json!({ "title": "Solenoid 2", "language": "gibberish" });
+    assert_eq!(put(body).await, "ro");
+    // Taken away on purpose, which the other devices have to hear.
+    let body = json!({ "title": "Solenoid 2", "language": "" });
+    assert_eq!(put(body).await, "");
+
+    // The same through the batch, and in the list a device pulls.
+    let (_, _) = call(
+        &app,
+        "POST",
+        "/api/books:batch",
+        Some(&master),
+        Some(json!({ "books": [
+            { "id": "lang-1", "title": "Solenoid 2", "language": "ro" },
+            { "id": "lang-2", "title": "Dune" }
+        ] })),
+    )
+    .await;
+    let (_, list) = call(&app, "GET", "/api/books?cursor=", Some(&master), None).await;
+    let said: Vec<_> = list["books"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|b| (b["id"].as_str().unwrap(), b["language"].clone()))
+        .collect();
+    assert_eq!(said, [("lang-2", Value::Null), ("lang-1", json!("ro"))]);
+}
+
+#[tokio::test]
+async fn a_push_with_only_a_new_language_is_not_a_noop() {
+    let app = test_app().await;
+    let master = register_master(&app).await;
+    put_book(&app, &master, "b", json!({ "title": "Dune" })).await;
+    let book = put_book(
+        &app,
+        &master,
+        "b",
+        json!({ "title": "Dune", "language": "en" }),
+    )
+    .await;
+    assert_eq!(book["language"], "en");
+}
+
+#[tokio::test]
+async fn the_console_sets_a_language_by_name() {
+    let app = test_app().await;
+    let master = register_master(&app).await;
+    let book = create_book(&app, &master, "Dune").await;
+    let path = format!("/api/books/{book}");
+    let patch = async |language: &str| {
+        let body = json!({ "language": language });
+        call(&app, "PATCH", &path, Some(&master), Some(body)).await
+    };
+    assert_eq!(patch("Romanian").await.1["language"], "ro");
+    let (status, _) = patch("gibberish").await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (_, book) = call(
+        &app,
+        "PATCH",
+        &path,
+        Some(&master),
+        Some(json!({ "title": "Dune 2" })),
+    )
+    .await;
+    assert_eq!(book["language"], "ro");
+    assert_eq!(patch("").await.1["language"], "");
+}
+
+/// Uploads an EPUB and waits until the server has finished reading it.
+async fn upload_tiny_epub(app: &axum::Router, token: &str, book: &str) {
+    let upload = Request::builder()
+        .method("POST")
+        .uri(format!(
+            "/api/books/{book}/files?filename=Someone%20-%20Tiny%20(1999).epub"
+        ))
+        .header("authorization", format!("Bearer {token}"))
+        .header("content-type", "application/epub+zip")
+        .body(Body::from(make_epub_with_cover()))
+        .unwrap();
+    assert_eq!(
+        app.clone().oneshot(upload).await.unwrap().status(),
+        StatusCode::OK
+    );
+    for _ in 0..100 {
+        let (_, detail) = call(
+            app,
+            "GET",
+            &format!("/api/books/{book}/detail"),
+            Some(token),
+            None,
+        )
+        .await;
+        // The year is read off the file name, the last thing that is done.
+        if detail["published_year"] == 1999 {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    panic!("the upload was never finished");
+}
+
+#[tokio::test]
+async fn an_epub_says_the_language_unless_somebody_has() {
+    let app = test_app().await;
+    let master = register_master(&app).await;
+    for (id, before, after) in [
+        ("unsaid", json!({ "title": "Tiny" }), "ro"),
+        ("set", json!({ "title": "Tiny", "language": "en" }), "en"),
+        ("none", json!({ "title": "Tiny", "language": "" }), ""),
+    ] {
+        put_book(&app, &master, id, before).await;
+        upload_tiny_epub(&app, &master, id).await;
+        let path = format!("/api/books/{id}/detail");
+        let (_, book) = call(&app, "GET", &path, Some(&master), None).await;
+        assert_eq!(book["language"], after, "{id}");
+    }
+}
+
+// Files uploaded before the server knew languages. The rows are not stamped:
+// that would make every device drop an edit it has not sent yet.
+#[tokio::test]
+async fn languages_of_older_epubs_are_filled_in_quietly() {
+    let state = test_state().await;
+    let app = router(state.clone());
+    let master = register_master(&app).await;
+    for id in ["unsaid", "none"] {
+        put_book(&app, &master, id, json!({ "title": "Tiny" })).await;
+        upload_tiny_epub(&app, &master, id).await;
+    }
+    sqlx::query(
+        "UPDATE book SET updated_at = '2020-01-01 00:00:00', \
+         language = CASE id WHEN 'none' THEN '' END",
+    )
+    .execute(&state.db)
+    .await
+    .unwrap();
+
+    vellum_server::fill_languages_from_epubs(&state).await;
+    let rows: Vec<(String, Option<String>, String)> =
+        sqlx::query_as("SELECT id, language, updated_at FROM book ORDER BY id")
+            .fetch_all(&state.db)
+            .await
+            .unwrap();
+    let then = "2020-01-01 00:00:00".to_string();
+    assert_eq!(
+        rows,
+        [
+            ("none".into(), Some("".into()), then.clone()),
+            ("unsaid".into(), Some("ro".into()), then),
+        ]
+    );
 }
 
 #[tokio::test]

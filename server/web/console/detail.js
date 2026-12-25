@@ -1,7 +1,7 @@
 // The book detail dialog.
 
 import { S } from './state.js';
-import { esc, matchCover, toast } from './dom.js';
+import { esc, languageName, matchCover, toast } from './dom.js';
 import { api, downloadFile, hydrateImages } from './api.js';
 import { ask, closeModal } from './dialogs.js';
 import { loadAll } from './books.js';
@@ -46,6 +46,7 @@ export async function openDetail(id){
           <label>Title</label><input id="d-title" type="text" value="${esc(d.title)}">
           <label>Subtitle</label><input id="d-subtitle" type="text" value="${esc(d.subtitle||'')}">
           <label>Year</label><input id="d-year" type="text" value="${d.published_year??''}">
+          <label>Language</label><input id="d-language" type="text" value="${esc(languageName(d.language))}">
           <div class="muted" style="margin-top:8px">${
             [authors?('by '+esc(authors)):'', d.publisher?esc(d.publisher):'', d.isbn?('ISBN '+esc(d.isbn)):''].filter(Boolean).map(x=>'<div>'+x+'</div>').join('')
           }</div>
@@ -130,6 +131,7 @@ export function pendingDetailEdits(){
   const subtitle = el('d-subtitle').value.trim();
   const desc = el('d-desc').value;
   const year = el('d-year').value.trim();
+  const language = el('d-language').value.trim();
 
   const body = {};
   if (dirty(el('d-title'), title)) body.title = title;
@@ -139,6 +141,8 @@ export function pendingDetailEdits(){
     const n = parseInt(year, 10);
     if (year && !isNaN(n)) body.published_year = n;
   }
+  // As typed: the server knows the names and the codes. Empty takes it away.
+  if (dirty(el('d-language'), language)) body.language = language;
   return Object.keys(body).length ? body : null;
 }
 
@@ -191,6 +195,7 @@ export function pickDetailCandidate(i){
   set('d-title', m.title);
   set('d-subtitle', m.subtitle);
   set('d-year', m.first_publish_year);
+  set('d-language', languageName(m.language));
   set('d-desc', m.description);
 
   DETAIL.pending = {};

@@ -40,6 +40,9 @@ class LibraryBar extends StatelessWidget {
     required this.genres,
     required this.genre,
     required this.onGenre,
+    this.languages = const [],
+    this.language,
+    this.onLanguage,
     required this.hasAudio,
     required this.audioOnly,
     required this.onAudioOnly,
@@ -94,6 +97,11 @@ class LibraryBar extends StatelessWidget {
   final List<String> genres;
   final String? genre;
   final ValueChanged<String?> onGenre;
+
+  /// The languages there are to filter by, as codes; the filter needs two.
+  final List<String> languages;
+  final String? language;
+  final ValueChanged<String?>? onLanguage;
 
   /// Whether there is audio to filter to.
   final bool hasAudio;
@@ -406,24 +414,55 @@ class LibraryBar extends StatelessWidget {
         ],
       );
 
-  /// On a phone the audiobooks filter sits at the top of this one.
+  bool get _hasLanguages =>
+      onLanguage != null && (languages.length > 1 || language != null);
+
+  /// The languages, and on a phone the audiobooks filter, sit at the top of
+  /// this one.
   Widget _genreMenu(
     L10n l10n, {
     required bool compact,
     required bool withAudio,
   }) =>
       _BarMenu(
-        icon: genre == null ? Icons.filter_alt_outlined : Icons.filter_alt,
-        label: genre ?? l10n.barGenre,
-        tooltip: withAudio ? l10n.barGenreAndAudio : l10n.filterByGenre,
+        icon: genre == null && language == null
+            ? Icons.filter_alt_outlined
+            : Icons.filter_alt,
+        label: switch (language) {
+          final code? when genre == null => languageName(l10n, code),
+          _ => genre ?? l10n.barGenre,
+        },
+        tooltip: switch ((_hasLanguages, withAudio)) {
+          (true, true) => l10n.barGenreLanguageAudio,
+          (true, false) => l10n.barGenreAndLanguage,
+          (false, true) => l10n.barGenreAndAudio,
+          (false, false) => l10n.filterByGenre,
+        },
         compact: compact,
-        selected: genre != null || (withAudio && audioOnly),
+        selected: genre != null ||
+            language != null ||
+            (withAudio && audioOnly),
         items: [
           if (withAudio) ...[
             CheckboxMenuButton(
               value: audioOnly,
               onChanged: (v) => onAudioOnly(v ?? false),
               child: Text(l10n.shelfFilterAudiobooks),
+            ),
+            if (!_hasLanguages) const Divider(height: 8),
+          ],
+          if (_hasLanguages) ...[
+            SubmenuButton(
+              menuChildren: [
+                _choice<String>(l10n.languageAny, null, language, onLanguage!),
+                for (final code in languagesByName(
+                    l10n, [...languages, ?language]))
+                  _choice(languageName(l10n, code), code, language,
+                      onLanguage!),
+              ],
+              child: Text(l10n.barLanguage(language == null
+                  ? l10n.languageAny
+                  : languageName(l10n, language!))),
             ),
             const Divider(height: 8),
           ],

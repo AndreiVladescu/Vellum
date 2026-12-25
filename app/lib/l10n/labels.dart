@@ -7,6 +7,7 @@
 import '../data/reading_status.dart';
 import '../data/backup_schedule.dart';
 import '../data/backup_service.dart';
+import '../data/language.dart' show englishLanguageName;
 import '../data/library_doctor.dart';
 import '../dedupe/duplicate_finder.dart' show DuplicateReason;
 import '../import/free_catalogues.dart' show FreeCatalogue;
@@ -283,9 +284,16 @@ extension MergeConflictL10n on MergeConflict {
     'publisher' => l10n.duplicatesFieldPublisher,
     'publishedYear' => l10n.duplicatesFieldYear,
     'pageCount' => l10n.duplicatesFieldPages,
+    'language' => l10n.duplicatesFieldLanguage,
     'coverPath' => l10n.duplicatesFieldCover,
     _ => label,
   };
+
+  /// One side's value as the reader knows it: a language by name, not by code.
+  String? valueOf(L10n l10n, String? value) =>
+      field == 'language' && value != null && value.isNotEmpty
+          ? languageName(l10n, value)
+          : value;
 }
 
 extension FreeCatalogueL10n on FreeCatalogue {
@@ -507,34 +515,82 @@ extension WordSenseL10n on WordSense {
 extension TranslationLanguageL10n on TranslationLanguage {
   /// The language's name in the reader's language; [TranslationLanguage.name]
   /// stays English for the commands and logs that need a stable one.
-  String nameOf(L10n l10n) => switch (code) {
-    'auto' => l10n.translateLangAuto,
-    'en' => l10n.translateLangEn,
-    'ar' => l10n.translateLangAr,
-    'zh' => l10n.translateLangZh,
-    'cs' => l10n.translateLangCs,
-    'nl' => l10n.translateLangNl,
-    'fr' => l10n.translateLangFr,
-    'de' => l10n.translateLangDe,
-    'el' => l10n.translateLangEl,
-    'he' => l10n.translateLangHe,
-    'hi' => l10n.translateLangHi,
-    'hu' => l10n.translateLangHu,
-    'it' => l10n.translateLangIt,
-    'ja' => l10n.translateLangJa,
-    'ko' => l10n.translateLangKo,
-    'fa' => l10n.translateLangFa,
-    'pl' => l10n.translateLangPl,
-    'pt' => l10n.translateLangPt,
-    'ro' => l10n.translateLangRo,
-    'ru' => l10n.translateLangRu,
-    'es' => l10n.translateLangEs,
-    'sv' => l10n.translateLangSv,
-    'tr' => l10n.translateLangTr,
-    'uk' => l10n.translateLangUk,
-    _ => name,
-  };
+  String nameOf(L10n l10n) => code == 'auto'
+      ? l10n.translateLangAuto
+      : _languageNames(l10n)[code] ?? name;
 }
+
+Map<String, String> _languageNames(L10n l10n) => {
+      'ar': l10n.translateLangAr,
+      'be': l10n.languageNameBe,
+      'bg': l10n.languageNameBg,
+      'bs': l10n.languageNameBs,
+      'ca': l10n.languageNameCa,
+      'cs': l10n.translateLangCs,
+      'cy': l10n.languageNameCy,
+      'da': l10n.languageNameDa,
+      'de': l10n.translateLangDe,
+      'el': l10n.translateLangEl,
+      'en': l10n.translateLangEn,
+      'eo': l10n.languageNameEo,
+      'es': l10n.translateLangEs,
+      'et': l10n.languageNameEt,
+      'eu': l10n.languageNameEu,
+      'fa': l10n.translateLangFa,
+      'fi': l10n.languageNameFi,
+      'fr': l10n.translateLangFr,
+      'ga': l10n.languageNameGa,
+      'gl': l10n.languageNameGl,
+      'grc': l10n.languageNameGrc,
+      'he': l10n.translateLangHe,
+      'hi': l10n.translateLangHi,
+      'hr': l10n.languageNameHr,
+      'hu': l10n.translateLangHu,
+      'hy': l10n.languageNameHy,
+      'id': l10n.languageNameId,
+      'is': l10n.languageNameIs,
+      'it': l10n.translateLangIt,
+      'ja': l10n.translateLangJa,
+      'ka': l10n.languageNameKa,
+      'ko': l10n.translateLangKo,
+      'la': l10n.languageNameLa,
+      'lt': l10n.languageNameLt,
+      'lv': l10n.languageNameLv,
+      'mk': l10n.languageNameMk,
+      'nl': l10n.translateLangNl,
+      'no': l10n.languageNameNo,
+      'pl': l10n.translateLangPl,
+      'pt': l10n.translateLangPt,
+      'ro': l10n.translateLangRo,
+      'rom': l10n.languageNameRom,
+      'ru': l10n.translateLangRu,
+      'sk': l10n.languageNameSk,
+      'sl': l10n.languageNameSl,
+      'sq': l10n.languageNameSq,
+      'sr': l10n.languageNameSr,
+      'sv': l10n.translateLangSv,
+      'th': l10n.languageNameTh,
+      'tr': l10n.translateLangTr,
+      'uk': l10n.translateLangUk,
+      'vi': l10n.languageNameVi,
+      'yi': l10n.languageNameYi,
+      'zh': l10n.translateLangZh,
+    };
+
+/// The languages offered for a book, besides those the library already has.
+final commonLanguages = [for (final l in TranslationLanguage.all) l.code];
+
+/// The name of a book's language, from its code. One that has no translation
+/// goes by its English name, or by the code itself.
+String languageName(L10n l10n, String code) =>
+    _languageNames(l10n)[code] ?? englishLanguageName(code) ?? code;
+
+/// [codes] by name, each once, in the reader's alphabet.
+List<String> languagesByName(L10n l10n, Iterable<String> codes) =>
+    {...codes}.toList()
+      ..sort((a, b) => languageName(l10n, a)
+          .toLowerCase()
+          .compareTo(languageName(l10n, b).toLowerCase()));
 
 extension TranslationBackendL10n on TranslationBackend {
   /// [TranslationBackend.name] in the reader's language, for the backends that

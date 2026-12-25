@@ -58,6 +58,7 @@ void main() {
     'number_of_pages_median': 617,
     'isbn': ['9780441013593'],
     'cover_i': 42,
+    'language': ['eng'],
   };
 
   Future<CatalogueEnrich> enrich({
@@ -103,6 +104,7 @@ void main() {
     expect(after.publishedYear, 1965);
     expect(after.publisher, 'Ace');
     expect(after.pageCount, 617);
+    expect(after.language, 'en');
     expect(coveredBooks, ['b1'], reason: 'the point of the request');
     final authors = await repo.detailsFor('b1');
     expect(authors.authors, ['Frank Herbert']);
@@ -127,6 +129,26 @@ void main() {
     expect(after.publisher, 'My own edition');
     expect(after.publishedYear, 1999);
     expect(coveredBooks, isEmpty, reason: 'it already had a cover');
+  });
+
+  test('a language is filled in once, and not over somebody\'s answer',
+      () async {
+    Future<String?> filled(String id, String? language, List<String> found) async {
+      final row = await book(
+          id,
+          BooksCompanion.insert(
+              id: id, title: 'Dune', language: Value(language)));
+      await (await enrich(volume: {...dune, 'language': found})).fill(row);
+      return (await (db.select(db.books)..where((b) => b.id.equals(id)))
+              .getSingle())
+          .language;
+    }
+
+    expect(await filled('b1', 'ro', ['eng']), 'ro');
+    expect(await filled('b2', '', ['eng']), '',
+        reason: 'taken away on purpose');
+    expect(await filled('b3', null, ['eng', 'fre']), isNull,
+        reason: 'every language the work was ever printed in');
   });
 
   test('an ISBN is the key it looks up by', () async {
@@ -222,6 +244,7 @@ void main() {
         publisher: const Value('Ace'),
         publishedYear: const Value(1965),
         pageCount: const Value(617),
+        language: const Value('en'),
         coverPath: const Value('covers/b1.jpg'),
       ),
     );

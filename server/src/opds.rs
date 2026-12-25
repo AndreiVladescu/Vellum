@@ -681,7 +681,7 @@ fn feed_response(
     let xml = format!(
         r#"<?xml version="1.0" encoding="UTF-8"?>
 <feed xmlns="http://www.w3.org/2005/Atom" xmlns:opds="http://opds-spec.org/2010/catalog"
-      xmlns:opensearch="http://a9.com/-/spec/opensearch/1.1/">
+      xmlns:dc="http://purl.org/dc/terms/" xmlns:opensearch="http://a9.com/-/spec/opensearch/1.1/">
   <id>{base}{path}</id>
   <title>{title}</title>
   <updated>{now}</updated>
@@ -763,6 +763,12 @@ fn entry_xml(base: &str, book: &BookDto, authors: &[String], files: &[(String, S
         .as_deref()
         .map(|d| format!("    <summary>{}</summary>\n", escape(d)))
         .unwrap_or_default();
+    let language = book
+        .language
+        .as_deref()
+        .filter(|l| !l.is_empty())
+        .map(|l| format!("    <dc:language>{}</dc:language>\n", escape(l)))
+        .unwrap_or_default();
     let updated = rfc3339(&book.updated_at);
 
     format!(
@@ -771,7 +777,7 @@ fn entry_xml(base: &str, book: &BookDto, authors: &[String], files: &[(String, S
          \x20   <title>{title}</title>\n\
          {authors_xml}\
          \x20   <updated>{updated}</updated>\n\
-         {summary}{links}  </entry>\n",
+         {language}{summary}{links}  </entry>\n",
         id = escape(&book.id),
         title = escape(&book.title),
     )

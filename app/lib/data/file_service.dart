@@ -5,6 +5,7 @@ import 'package:path/path.dart' as p;
 import 'package:uuid/uuid.dart';
 
 import '../reader/epub_book.dart';
+import 'background_work.dart';
 import 'cover_service.dart';
 import 'file_hash.dart';
 import 'database.dart';
@@ -87,6 +88,7 @@ class FileService {
       // the UI isolate every one of them is a frozen frame.
       final digest = await sha256OfFileInBackground(dest.path);
       final size = await dest.length();
+      final language = ext == 'epub' ? await _epubLanguage(dest.path) : null;
       await db.transaction(() async {
         await db.into(db.bookFiles).insert(
               BookFilesCompanion.insert(
@@ -102,6 +104,7 @@ class FileService {
                 narrator: Value(audio?.narrator),
               ),
             );
+        if (language != null) await _setUnsaidLanguage(bookId, language);
         // A new file is synced data, so the book needs pushing
         // (setCoverFromEmbedded below also marks it, but a cover-having book
         // wouldn't). Inside the transaction: the row and the flag land together.
@@ -133,6 +136,39 @@ class FileService {
       }
     }
     return id;
+  }
+
+  static Future<String?> _epubLanguage(String path) =>
+      inBackground(() => EpubBook.languageIn(path));
+
+  /// Sets the language of a book nobody has said the language of.
+  Future<void> _setUnsaidLanguage(String bookId, String language) =>
+      db.customUpdate(
+        'UPDATE books SET language = ? WHERE id = ? AND language IS NULL',
+        variables: [Variable.withString(language), Variable.withString(bookId)],
+        updates: {db.books},
+      );
+
+  /// Gives the books that were here before languages were (or whose EPUB came
+  /// by sync) the language their EPUB names. Run at launch.
+  ///
+  /// Deliberately not stamped as an edit. The server reads the same file for
+  /// itself, a book shared read-only would fail to push, and moving the clock
+  /// would win over an edit made elsewhere.
+  Future<void> fillLanguagesFromEpubs() async {
+    final rows = await (db.select(db.bookFiles).join([
+      innerJoin(db.books, db.books.id.equalsExp(db.bookFiles.bookId)),
+    ])
+          ..where(db.bookFiles.format.equals('epub') &
+              db.bookFiles.present.equals(true) &
+              db.books.language.isNull())
+          ..orderBy([OrderingTerm.asc(db.bookFiles.addedAt)]))
+        .get();
+    for (final row in rows) {
+      final file = row.readTable(db.bookFiles);
+      final language = await _epubLanguage(fileOf(file).path);
+      if (language != null) await _setUnsaidLanguage(file.bookId, language);
+    }
   }
 
   /// The page count read from one of the book's attached PDFs, or null if it

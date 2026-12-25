@@ -68,6 +68,7 @@ const panel = (over = {}) => ({
   'd-title': field(over.title ?? 'Dune: Deluxe Anniversary Edition'),
   'd-subtitle': field(over.subtitle ?? ''),
   'd-year': field(over.year ?? '1965'),
+  'd-language': field(over.language ?? 'English'),
   'd-desc': field(over.desc ?? 'A desert planet.'),
 });
 
@@ -125,6 +126,15 @@ check('a year cleared to nothing sends no year rather than a NaN', () => {
   assert.strictEqual(s.pendingDetailEdits(), null, 'nothing usable to send');
 });
 
+check('a language is sent as typed, and taken away when emptied', () => {
+  const fields = panel();
+  fields['d-language'].value = ' ro ';
+  const s = load(fields);
+  assert.deepEqual(s.pendingDetailEdits(), { language: 'ro' });
+  fields['d-language'].value = '';
+  assert.deepEqual(s.pendingDetailEdits(), { language: '' });
+});
+
 check('a title emptied is reported, so the caller can refuse it', () => {
   const fields = panel();
   fields['d-title'].value = '';
@@ -160,7 +170,9 @@ async function main() {
       subtitle: 'The Chronicles',
       first_publish_year: 1965,
       description: 'A desert planet, at length.',
+      language: 'ro',
     }]);
+    assert.strictEqual(fields['d-language'].value, 'Romanian');
     assert.strictEqual(fields['d-title'].value, 'Dune', 'the title is overwritten too');
     assert.strictEqual(fields['d-subtitle'].value, 'The Chronicles');
     assert.strictEqual(fields['d-year'].value, 1965);

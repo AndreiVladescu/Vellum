@@ -19,6 +19,7 @@ File writeTinyEpub(
   String body = '<p>Hello.</p>',
   int chapters = 1,
   String opfPrefix = '',
+  List<String> languages = const [],
 }) {
   final archive = Archive();
   void add(String path, String content) {
@@ -39,6 +40,9 @@ File writeTinyEpub(
       'content.opf',
       '<?xml version="1.0"?>'
           '<${o}package $ns="http://www.idpf.org/2007/opf" version="2.0">'
+          '<${o}metadata xmlns:dc="http://purl.org/dc/elements/1.1/">'
+          '${[for (final l in languages) '<dc:language>$l</dc:language>'].join()}'
+          '</${o}metadata>'
           '<${o}manifest>'
           '<${o}item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/>'
           '<${o}item id="c1" href="$href" media-type="application/xhtml+xml"/>'

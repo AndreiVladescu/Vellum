@@ -315,6 +315,24 @@ void main() {
     expect(unrated.ratingUpdatedAt, isNull);
   });
 
+  test('upgrading leaves the language of every book unsaid', () async {
+    final verifier = verify.SchemaVerifier(versions.GeneratedHelper());
+    final schema = await verifier.schemaAt(46);
+    addTearDown(schema.close);
+    schema.rawDatabase.execute(
+      "INSERT INTO books (id, title, created_at, updated_at, needs_push, "
+      "reader_notes_needs_push, needs_progress_push) "
+      "VALUES ('b', 'Maitreyi', 0, 0, 0, 0, 0)",
+    );
+    final db = VellumDatabase(schema.newConnection());
+    addTearDown(db.close);
+    final book = await db.select(db.books).getSingle();
+    expect(book.title, 'Maitreyi');
+    expect(book.language, isNull,
+        reason: 'null, not empty: it may still be filled in');
+    expect(book.needsPush, isFalse);
+  });
+
   test('upgrading keeps every shelf one filled by hand', () async {
     final verifier = verify.SchemaVerifier(versions.GeneratedHelper());
     final schema = await verifier.schemaAt(43);

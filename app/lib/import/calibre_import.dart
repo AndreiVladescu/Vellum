@@ -4,6 +4,7 @@ import 'package:drift/drift.dart';
 import 'package:drift/native.dart';
 import 'package:path/path.dart' as p;
 
+import '../data/language.dart';
 import '../l10n/gen/app_localizations.dart';
 import 'catalog_entry.dart';
 
@@ -115,6 +116,13 @@ class CalibreImport {
       "SELECT book, val AS value FROM identifiers WHERE type = 'isbn'",
     );
 
+    // Its three-letter codes; a book in several languages gives the first.
+    final languages = await _multi(
+      db,
+      'SELECT bll.book AS book, l.lang_code AS value FROM books_languages_link '
+      'bll JOIN languages l ON l.id = bll.lang_code ORDER BY bll.item_order',
+    );
+
     // `data` is Calibre's format table: one row per (book, format), with the
     // file's stem in `name`. The path on disk is <root>/<books.path>/<name>.<ext>.
     final dataRows = await db.rows(
@@ -163,6 +171,7 @@ class CalibreImport {
         series: series[id],
         seriesIndex: series[id] == null ? null : _asDouble(row['series_index']),
         year: _yearOf(row['pubdate']),
+        language: firstLanguage(languages[id] ?? const []),
         genres: tags[id] ?? const [],
         filePath: firstFile,
         coverPath: coverPath,
@@ -182,6 +191,7 @@ class CalibreImport {
           seriesIndex:
               series[id] == null ? null : _asDouble(row['series_index']),
           year: _yearOf(row['pubdate']),
+          language: firstLanguage(languages[id] ?? const []),
           genres: tags[id] ?? const [],
           filePath:
               p.join(root.path, bookPath, '${extra.name}.${extra.format}'),

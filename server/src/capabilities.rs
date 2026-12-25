@@ -107,6 +107,10 @@ const FEATURES: &[&str] = &[
     // `?smart=1`. A server without it would drop the rules and keep an empty
     // shelf, so the app holds smart shelves back until it sees this.
     "smart_shelves",
+    // A book's language (migration 0050). The app does not need this to push
+    // one: a server without it ignores the field. It is how the app knows that
+    // the languages it already holds are worth sending, once.
+    "book_language",
 ];
 
 pub async fn get(State(state): State<AppState>) -> Json<Capabilities> {

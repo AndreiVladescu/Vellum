@@ -221,6 +221,31 @@ void main() {
     await close(tester);
   });
 
+  testWidgets('a language is picked by name', (tester) async {
+    await open(tester);
+    await tester.runAsync(() async {
+      await repo.db.customUpdate(
+          "UPDATE books SET language = CASE WHEN title < 'Book 03' "
+          "THEN 'ro' WHEN title < 'Book 04' THEN 'sw' END",
+          updates: {repo.db.books});
+    });
+    await choose(tester, 'Choose a shelf', 'New shelf');
+    await tester.enterText(find.byType(TextField).last, 'Romanian');
+    await tap(tester, find.text('Fill it by rules'));
+    await tap(tester, find.text('Choose rules'));
+    await addRule(tester, 'Language');
+    expect([
+      for (final row
+          in tester.widgetList<CheckboxListTile>(find.byType(CheckboxListTile)))
+        (row.title! as Text).data,
+    ], ['Romanian', 'Swahili', 'Not known']);
+    await tap(tester, find.widgetWithText(CheckboxListTile, 'Romanian'));
+    await tap(tester, find.text('Done'));
+    expect(find.text('Language is Romanian'), findsOneWidget);
+    expect(find.text('3 books match'), findsOneWidget);
+    await close(tester);
+  });
+
   testWidgets('leaving with changes asks first', (tester) async {
     await open(tester, smart: {'Newest': const SmartRules(limit: 10)});
     await choose(tester, 'Choose a shelf', 'Newest');

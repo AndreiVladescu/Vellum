@@ -21,6 +21,8 @@ void main() {
         SmartRule.choices(RuleKind.genre, ['Poetry'], negated: true),
         SmartRule.choices(RuleKind.author, ['Ana Blandiana']),
         SmartRule.choices(RuleKind.series, ['Dune']),
+        SmartRule.choices(
+            RuleKind.language, ['ro', RuleKind.languageNotKnown]),
         SmartRule.choices(RuleKind.format, ['paper', 'audio']),
         SmartRule.number(RuleKind.pages, RuleCompare.under, 300),
         SmartRule.number(RuleKind.year, RuleCompare.exactly, 1965),
@@ -159,6 +161,7 @@ void main() {
       final rules = SmartRules.fromFilters(
         status: ReadingStatus.unread,
         genre: 'Poetry',
+        language: 'ro',
         audioOnly: true,
         query: ' dune ',
         shelfId: 's1',
@@ -170,6 +173,7 @@ void main() {
         SmartRule.choices(RuleKind.shelf, ['s1']),
         SmartRule.choices(RuleKind.status, ['unread']),
         SmartRule.choices(RuleKind.genre, ['Poetry']),
+        SmartRule.choices(RuleKind.language, ['ro']),
         SmartRule.choices(RuleKind.format, ['audio']),
         SmartRule.text(RuleKind.search, 'dune'),
       ]);

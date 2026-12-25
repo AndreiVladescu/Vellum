@@ -22,6 +22,7 @@ void main() {
     expect(first.publisher, 'Ace Books');
     expect(first.isbn, '9780441007318');
     expect(first.pageCount, 304);
+    expect(first.language, 'en');
     expect(first.series, 'Hainish Cycle');
     expect(first.seriesIndex, 4);
     expect(first.genres, ['science fiction', 'classics'],
@@ -57,6 +58,9 @@ void main() {
       'page_count': '100',
       'pages': '100',
       'number of pages': '100',
+      'language': 'English',
+      'languages': 'English',
+      'lang': 'eng',
       'series': 'A Series',
       'series_index': '2',
       'volume': '2',

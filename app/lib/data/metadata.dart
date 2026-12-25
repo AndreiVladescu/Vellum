@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:http/http.dart' as http;
 
 import '../add_book/isbn.dart';
+import 'language.dart';
 import 'library_catalogues.dart';
 import 'title_match.dart';
 
@@ -25,6 +26,7 @@ class BookSearchResult {
     this.subjects = const [],
     this.publisher,
     this.pageCount,
+    this.language,
     this.isbns = const [],
     this.sources = const [],
     this.otherCovers = const [],
@@ -54,6 +56,10 @@ class BookSearchResult {
   final List<String> subjects;
   final String? publisher;
   final int? pageCount;
+
+  /// As [languageCode] writes it, when the catalogue says which language the
+  /// edition is in.
+  final String? language;
 
   /// Every ISBN on the record, to check an answer against the one asked for.
   final List<String> isbns;
@@ -101,6 +107,7 @@ class BookSearchResult {
         subjects: subjects,
         publisher: publisher,
         pageCount: pageCount,
+        language: language,
         isbns: [isbn13],
         sources: sources,
         otherCovers: otherCovers,
@@ -157,6 +164,7 @@ class BookSearchResult {
       subjects: strings(doc['subject']),
       publisher: strings(doc['publisher']).firstOrNull,
       pageCount: doc['number_of_pages_median'] as int?,
+      language: onlyLanguage(strings(doc['language'])),
       isbns: [for (final isbn in strings(doc['isbn'])) ?toIsbn13(isbn)],
       sources: const [OpenLibraryClient.name],
     );
@@ -177,7 +185,7 @@ class OpenLibraryClient {
     final uri = Uri.https('openlibrary.org', '/search.json', {
       'q': query,
       'fields': 'key,title,subtitle,author_name,first_publish_year,isbn,'
-          'cover_i,subject,publisher,number_of_pages_median',
+          'cover_i,subject,publisher,number_of_pages_median,language',
       'limit': '20',
     });
     final body = await catalogueGet(_http, uri);
@@ -582,6 +590,7 @@ BookSearchResult? combineLookups(List<BookSearchResult> found, String isbn13) {
     subjects: firstOf((r) => r.subjects.isEmpty ? null : r.subjects) ?? const [],
     publisher: firstOf((r) => r.publisher),
     pageCount: firstOf((r) => r.pageCount),
+    language: firstOf((r) => r.language),
     isbns: [isbn13],
     sources: {for (final r in agreeing) ...r.sources}.toList(),
     otherCovers: [for (final c in covers) if (c != own) c],

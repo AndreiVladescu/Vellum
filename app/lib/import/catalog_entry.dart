@@ -24,6 +24,7 @@ class CatalogEntry {
     this.seriesIndex,
     this.year,
     this.pageCount,
+    this.language,
     this.genres = const [],
     this.filePath,
     this.coverPath,
@@ -45,6 +46,9 @@ class CatalogEntry {
   final double? seriesIndex;
   final int? year;
   final int? pageCount;
+
+  /// As `languageCode` writes it.
+  final String? language;
   final List<String> genres;
 
   // ---- What *you* made of the book -----------------------------------------
@@ -105,6 +109,7 @@ class CatalogEntry {
         seriesIndex: seriesIndex,
         year: year,
         pageCount: pageCount,
+        language: language,
         genres: genres,
         filePath: filePath ?? this.filePath,
         coverPath: coverPath ?? this.coverPath,

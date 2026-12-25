@@ -1,7 +1,10 @@
+import 'package:drift/drift.dart' show Value;
 import 'package:material_ui/material_ui.dart';
 
 import '../data/database.dart';
+import '../data/language.dart';
 import '../data/library_repository.dart';
+import '../l10n/labels.dart';
 import '../widgets/page_insets.dart';
 import '../l10n/gen/app_localizations.dart';
 
@@ -47,6 +50,13 @@ class EditBookSheetState extends State<EditBookSheet> {
   );
   bool _gettingPages = false;
 
+  /// '' for not known, [_other] for the one typed in [_code].
+  late String _language = widget.book.language ?? '';
+  List<String> _languagesInUse = const [];
+  final _code = TextEditingController();
+  bool _codeWrong = false;
+  static const _other = 'other';
+
   Future<void> _getPagesFromFile() async {
     setState(() => _gettingPages = true);
     final count = await widget.repository.pageCountFromFile(widget.book.id);
@@ -68,6 +78,9 @@ class EditBookSheetState extends State<EditBookSheet> {
     widget.repository.detailsFor(widget.book.id).then((details) {
       if (mounted) _author.text = details.authors.join(', ');
     });
+    widget.repository.queries.languagesInUse().then((codes) {
+      if (mounted) setState(() => _languagesInUse = codes);
+    });
   }
 
   @override
@@ -78,12 +91,19 @@ class EditBookSheetState extends State<EditBookSheet> {
     _year.dispose();
     _pages.dispose();
     _description.dispose();
+    _code.dispose();
     super.dispose();
   }
 
   Future<void> _save() async {
     final title = _title.text.trim();
     if (title.isEmpty) return;
+    final language =
+        _language == _other ? languageCode(_code.text) : _language;
+    if (language == null) {
+      setState(() => _codeWrong = true);
+      return;
+    }
     await widget.repository.updateBookDetails(
       widget.book.id,
       title: title,
@@ -91,10 +111,57 @@ class EditBookSheetState extends State<EditBookSheet> {
       publishedYear: int.tryParse(_year.text.trim()),
       pageCount: int.tryParse(_pages.text.trim()),
       description: _description.text,
+      // Left alone unless it was changed here: "not known" is also what a
+      // book says that may still be filled in.
+      language: language == (widget.book.language ?? '')
+          ? const Value.absent()
+          : Value(language),
     );
     await widget.repository.setAuthors(widget.book.id, _author.text.split(','));
     if (mounted) Navigator.of(context).pop();
   }
+
+  /// The common languages and those the library has, by name; any other one by
+  /// its code.
+  List<Widget> _languageFields(L10n l10n) => [
+    DropdownButtonFormField<String>(
+      initialValue: _language,
+      isExpanded: true,
+      decoration: InputDecoration(labelText: l10n.bookLanguage),
+      items: [
+        DropdownMenuItem(value: '', child: Text(l10n.languageNotKnown)),
+        for (final code in languagesByName(l10n, [
+          ...commonLanguages,
+          ..._languagesInUse,
+          if (widget.book.language case final code? when code.isNotEmpty) code,
+        ]))
+          DropdownMenuItem(
+            value: code,
+            child: Text(languageName(l10n, code)),
+          ),
+        DropdownMenuItem(value: _other, child: Text(l10n.languageOther)),
+      ],
+      onChanged: (value) => setState(() => _language = value ?? ''),
+    ),
+    if (_language == _other) ...[
+      const SizedBox(height: 10),
+      TextField(
+        controller: _code,
+        autofocus: true,
+        autocorrect: false,
+        decoration: InputDecoration(
+          labelText: l10n.languageOtherField,
+          helperText: l10n.languageOtherHelp,
+          helperMaxLines: 3,
+          errorText: _codeWrong ? l10n.languageOtherWrong : null,
+          errorMaxLines: 3,
+        ),
+        onChanged: (_) {
+          if (_codeWrong) setState(() => _codeWrong = false);
+        },
+      ),
+    ],
+  ];
 
   @override
   Widget build(BuildContext context) {
@@ -163,6 +230,8 @@ class EditBookSheetState extends State<EditBookSheet> {
               ),
             ),
             const SizedBox(height: 4),
+            ..._languageFields(l10n),
+            const SizedBox(height: 10),
             TextField(
               controller: _description,
               minLines: 3,

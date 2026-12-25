@@ -102,6 +102,7 @@ class MergeService {
         loser.publishedYear?.toString());
     check('pageCount', 'Pages', keeper.pageCount?.toString(),
         loser.pageCount?.toString());
+    check('language', 'Language', keeper.language, loser.language);
     check('coverPath', 'Cover', keeper.coverPath, loser.coverPath);
     return conflicts;
   }
@@ -180,6 +181,7 @@ class MergeService {
               pickInt('publishedYear', keeper.publishedYear, loser.publishedYear)),
           pageCount:
               Value(pickInt('pageCount', keeper.pageCount, loser.pageCount)),
+          language: Value(pick('language', keeper.language, loser.language)),
           coverPath: Value(pick('coverPath', keeper.coverPath, loser.coverPath)),
         ),
       );

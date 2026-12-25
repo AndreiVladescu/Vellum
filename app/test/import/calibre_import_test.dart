@@ -16,6 +16,7 @@ Directory buildLibrary(
   Directory root, {
   bool withIdentifiers = true,
   bool withCover = true,
+  bool withLanguages = true,
 }) {
   final db = raw.sqlite3.open(p.join(root.path, 'metadata.db'));
   // Every statement below would otherwise be its own committed, fsynced
@@ -49,6 +50,17 @@ Directory buildLibrary(
       id INTEGER PRIMARY KEY, book INTEGER NOT NULL, format TEXT NOT NULL,
       uncompressed_size INTEGER, name TEXT NOT NULL);
   ''');
+  if (withLanguages) {
+    db.execute('''
+      CREATE TABLE languages (id INTEGER PRIMARY KEY, lang_code TEXT NOT NULL);
+      CREATE TABLE books_languages_link (
+        id INTEGER PRIMARY KEY, book INTEGER NOT NULL,
+        lang_code INTEGER NOT NULL, item_order INTEGER NOT NULL DEFAULT 0);
+      INSERT INTO languages (id, lang_code) VALUES (1, 'fra'), (2, 'eng');
+      INSERT INTO books_languages_link (book, lang_code, item_order)
+        VALUES (1, 1, 1), (1, 2, 0);
+    ''');
+  }
   if (withIdentifiers) {
     db.execute('''
       CREATE TABLE identifiers (
@@ -124,6 +136,7 @@ void main() {
     expect(dune.seriesIndex, 1.0);
     expect(dune.year, 1965);
     expect(dune.isbn, '9780441013593');
+    expect(dune.language, 'en', reason: 'the first of the two it lists');
     expect(dune.genres, ['Classics', 'Science Fiction']);
     expect(dune.description, 'A desert planet.\n\nSpice & politics.',
         reason: 'HTML comments become plain text');
@@ -185,6 +198,12 @@ void main() {
         await CalibreImport.read(buildLibrary(other, withIdentifiers: false));
     expect(entries, isNotEmpty);
     expect(entries.first.isbn, isNull);
+  });
+
+  test('a library with no languages table still reads', () async {
+    final entries =
+        await CalibreImport.read(buildLibrary(dir, withLanguages: false));
+    expect(entries.firstWhere((e) => e.title == 'Dune').language, isNull);
   });
 
   test('the user\'s metadata.db is never opened directly', () async {

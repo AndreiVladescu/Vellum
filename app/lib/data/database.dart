@@ -24,6 +24,13 @@ class Books extends Table {
   IntColumn get pageCount => integer().nullable()();
   TextColumn get coverPath => text().nullable()();
   TextColumn get spineStyle => text().nullable()(); // JSON: generated spine params
+
+  /// The language the book is in, as `languageCode` writes it (`ro`). Synced.
+  ///
+  /// Null is "nobody has said": the book's own file or a catalogue may still
+  /// fill it in, and it is not sent, so a device that doesn't know never erases
+  /// what another one does. `''` is "none, on purpose": it stays, and it is.
+  TextColumn get language => text().nullable()();
   // Series membership (plan 5 #17), synced. `seriesIndex` is REAL so a novella
   // can be 1.5 — an integer would force it to lie about where it sits.
   TextColumn get seriesId => text().nullable().references(Series, #id)();
@@ -905,7 +912,7 @@ class VellumDatabase extends _$VellumDatabase {
       : super(executor ?? _openConnection());
 
   @override
-  int get schemaVersion => 46;
+  int get schemaVersion => 47;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -1490,6 +1497,11 @@ class VellumDatabase extends _$VellumDatabase {
             if (!(await columnsOf('shelves')).contains('rules')) {
               await m.addColumn(shelves, shelves.rules);
             }
+          }
+          if (from < 47) {
+            // A book's language (server migration 0050). Null says "nobody has
+            // said"; EPUBs already here say it in the background afterwards.
+            await addBookColumn('language', books.language);
           }
         },
         beforeOpen: (details) async {

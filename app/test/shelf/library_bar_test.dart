@@ -129,6 +129,45 @@ void main() {
   }
 
   for (final (name, size) in [('one row', wide), ('two rows', phone)]) {
+    testWidgets('$name: books can be narrowed to a language', (tester) async {
+      await open(tester, size);
+      expect(find.byTooltip('Genre and language'), findsNothing,
+          reason: 'nothing to choose between');
+      await tester.runAsync(() async {
+        await repo.db.customUpdate(
+            "UPDATE books SET language = CASE id WHEN 'b4' THEN 'ro' "
+            "WHEN 'b5' THEN 'ro' WHEN 'b6' THEN 'grc' END",
+            updates: {repo.db.books});
+      });
+      await settle(tester);
+
+      Future<void> pick(String row, String language) async {
+        await tester.tap(find.byTooltip('Genre and language'));
+        await settle(tester);
+        await tester.tap(find.widgetWithText(SubmenuButton, row));
+        await settle(tester);
+        final choice = find.widgetWithText(MenuItemButton, language);
+        final rect = tester.getRect(choice);
+        expect(rect.left, greaterThanOrEqualTo(0));
+        expect(rect.right, lessThanOrEqualTo(size.width));
+        await tester.tap(choice);
+        await settle(tester);
+      }
+
+      await pick('Language: Any', 'Romanian');
+      expect(shown(tester), {'Book 04', 'Book 05'});
+      expect(find.widgetWithText(InputChip, 'Romanian'), findsOneWidget);
+
+      await pick('Language: Romanian', 'Ancient Greek');
+      expect(shown(tester), {'Book 06'});
+
+      await tester.tap(find.descendant(
+          of: find.byType(InputChip), matching: find.byIcon(Icons.clear)));
+      await settle(tester);
+      expect(shown(tester).length, greaterThan(3));
+      await close(tester);
+    });
+
     testWidgets('$name: every filter works and can be cleared', (tester) async {
       await open(tester, size);
       final onPhone = size == phone;

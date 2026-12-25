@@ -3,10 +3,11 @@ import 'dart:io';
 import 'dart:isolate';
 import 'dart:typed_data';
 
-import 'package:archive/archive.dart';
+import 'package:archive/archive_io.dart';
 import 'package:path/path.dart' as p;
 import 'package:xml/xml.dart';
 
+import '../data/language.dart';
 import '../l10n/gen/app_localizations.dart';
 import 'html_entities.dart';
 
@@ -209,6 +210,37 @@ class EpubBook {
     }
     return EpubBook(
         title: bookTitle, chapters: chapters, language: bookLanguage);
+  }
+
+  /// The language the EPUB says it is in, as [languageCode] writes it, or null.
+  /// Of several, the first. Reads the list of contents and the package file, not
+  /// the book, so it is quick on any size of file. Never throws.
+  static String? languageIn(String path) {
+    InputFileStream? input;
+    try {
+      final archive = ZipDecoder().decodeStream(input = InputFileStream(path));
+      final files = {
+        for (final f in archive.files)
+          if (f.isFile) p.posix.normalize(f.name): f,
+      };
+      XmlDocument? xml(String? name) {
+        final bytes = name == null ? null : files[p.posix.normalize(name)]?.content;
+        return bytes == null
+            ? null
+            : XmlDocument.parse(utf8.decode(bytes, allowMalformed: true));
+      }
+
+      final container = xml('META-INF/container.xml'); // i18n-ignore
+      final opf = container == null
+          ? null
+          : xml(_all(container, 'rootfile').firstOrNull?.getAttribute('full-path'));
+      if (opf == null) return null;
+      return firstLanguage(_all(opf, 'language').map((e) => e.innerText));
+    } catch (_) {
+      return null;
+    } finally {
+      input?.closeSync();
+    }
   }
 
   /// The EPUB's declared cover-image bytes, or null when it declares none.

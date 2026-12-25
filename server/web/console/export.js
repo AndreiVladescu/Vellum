@@ -29,7 +29,7 @@ export function exportJSON(){
   toast('Exported '+S.view.length+' book(s)'+exportCaveat());
 }
 export function exportCSV(){
-  const cols = ['title','subtitle','authors','published_year','publisher','isbn','page_count','file_count','has_cover','tags','created_at'];
+  const cols = ['title','subtitle','authors','published_year','publisher','isbn','page_count','language','file_count','has_cover','tags','created_at'];
   const lines = [cols.join(',')];
   for (const b of S.view){
     const rec = { ...b, authors:authorStr(b), has_cover: b.cover_path?'yes':'no',

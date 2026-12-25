@@ -271,6 +271,13 @@ async fn main() -> anyhow::Result<()> {
         });
     }
 
+    // The language of EPUBs stored before migration 0050. Spawned, like the
+    // digests above: nothing waits on it.
+    {
+        let state = state.clone();
+        tokio::spawn(async move { vellum_server::fill_languages_from_epubs(&state).await });
+    }
+
     // Loan reminders (migration 0037). Started unconditionally: the sweep
     // itself checks whether there is a mailer and whether the owner has
     // switched reminders on, so a server with neither spends one query an hour

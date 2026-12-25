@@ -109,6 +109,23 @@ void main() {
     expect(await repo.db.select(repo.db.localDeletions).get(), isEmpty);
   });
 
+  testWidgets('languages that differ are offered by name', (tester) async {
+    final repo = await seedPair(tester);
+    await tester.runAsync(() => repo.db.customStatement(
+        "UPDATE books SET language = "
+        "CASE WHEN id = 'second' THEN 'ro' ELSE 'en' END"));
+    await tester.pumpWidget(MaterialApp(
+        localizationsDelegates: appLocalizationsDelegates,
+        supportedLocales: L10n.supportedLocales,
+        home: DuplicatesPage(repository: repo)));
+    await settle(tester);
+    await tester.tap(find.byIcon(Icons.chevron_right));
+    await settle(tester);
+    expect(find.text('Language'), findsOneWidget);
+    expect(find.text('English'), findsOneWidget);
+    expect(find.text('Romanian'), findsOneWidget);
+  });
+
   testWidgets('merging keeps the chosen survivor and the chosen field values',
       (tester) async {
     final repo = await seedPair(tester);

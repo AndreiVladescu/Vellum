@@ -20,6 +20,7 @@ import 'package:xml/xml.dart';
 
 import '../add_book/isbn.dart';
 import '../reader/html_entities.dart';
+import 'language.dart';
 import 'metadata.dart';
 
 /// One place to look a book up.
@@ -147,6 +148,7 @@ class GoogleBooksClient extends BookCatalogue {
       subjects: dc.all('subject'),
       publisher: dc.first('publisher'),
       pageCount: pagesIn(dc.all('format')),
+      language: firstLanguage(dc.all('language')),
       sources: [name],
     );
   }
@@ -219,6 +221,7 @@ abstract class SruCatalogue extends BookCatalogue {
       isbn: preferredIsbn(dc.isbns),
       publisher: cleanPublisher(dc.all('publisher')),
       pageCount: pagesIn(dc.all('format')),
+      language: firstLanguage(dc.all('language')),
       sources: [name],
     );
   }
@@ -471,6 +474,7 @@ class PolishNationalLibrary extends BookCatalogue {
         null => null,
       },
       pageCount: pagesIn([?sub('300', 'a')]),
+      language: firstLanguage([?sub('041', 'a'), ?_text(r['language'])]),
       sources: [name],
     );
   }
@@ -517,6 +521,7 @@ class SwedishLibraries extends BookCatalogue {
       isbns: isbns,
       isbn: preferredIsbn(isbns),
       publisher: cleanPublisher(_texts(r['publisher']).take(1).toList()),
+      language: firstLanguage(_texts(r['language'])),
       sources: [name],
     );
   }
@@ -572,6 +577,8 @@ class NorwegianNationalLibrary extends BookCatalogue {
       publisher:
           origin is Map<String, dynamic> ? _text(origin['publisher']) : null,
       pageCount: m['pageCount'] is int ? m['pageCount'] as int : null,
+      language:
+          firstLanguage([for (final l in _maps(m['languages'])) ?_text(l['code'])]),
       sources: [name],
     );
   }

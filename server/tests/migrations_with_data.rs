@@ -672,6 +672,33 @@ async fn existing_epub_text_is_queued_again_and_pdf_text_is_not() {
     let _ = std::fs::remove_file(&path);
 }
 
+/// 0050 gives the books that are already there no language, which is "nobody
+/// has said" and not "none".
+#[tokio::test]
+async fn existing_books_have_no_language_yet() {
+    let path = std::env::temp_dir().join(format!("vellum_popmig_{}.db", uuid::Uuid::new_v4()));
+    let path = path.to_str().unwrap().to_string();
+    {
+        let pool = migrate_partially(&path, 49).await;
+        sqlx::query(
+            "INSERT INTO book (id, title, updated_at) VALUES ('b1', 'Dune', '2026-01-01 00:00:00')",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        pool.close().await;
+    }
+
+    let db = connect_db(&path).await.expect("must migrate");
+    let book: (Option<String>, String) =
+        sqlx::query_as("SELECT language, updated_at FROM book WHERE id = 'b1'")
+            .fetch_one(&db)
+            .await
+            .unwrap();
+    assert_eq!(book, (None, "2026-01-01 00:00:00".into()));
+    let _ = std::fs::remove_file(&path);
+}
+
 /// 0049 adds the rules column to shelves that already hold books: every one of
 /// them stays a shelf filled by hand, with its books on it.
 #[tokio::test]

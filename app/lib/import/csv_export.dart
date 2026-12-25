@@ -20,6 +20,7 @@ class CsvExport {
         'publisher',
         'isbn',
         'page_count',
+        'language',
         'series',
         'series_index',
         'tags',
@@ -108,6 +109,7 @@ class CsvExport {
       'publisher': text(book.publisher),
       'isbn': text(book.isbn),
       'page_count': '${book.pageCount ?? ''}',
+      'language': book.language ?? '',
       'series': text(series),
       'series_index': series == null || index == null
           ? ''

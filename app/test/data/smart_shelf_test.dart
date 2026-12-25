@@ -33,6 +33,7 @@ void main() {
     int? rating,
     int? pages,
     int? year,
+    String? language,
     DateTime? added,
     DateTime? finished,
     int readCount = 0,
@@ -59,6 +60,7 @@ void main() {
           rating: Value(rating),
           pageCount: Value(pages),
           publishedYear: Value(year),
+          language: Value(language),
           createdAt: Value(added ?? DateTime(2020)),
           finishedAt: Value(finished),
           readCount: Value(readCount),
@@ -251,6 +253,36 @@ void main() {
       expect(await t('*'), isEmpty);
     });
 
+    test('language, where nobody having said is an answer too', () async {
+      await book('ro', language: 'ro');
+      await book('en', language: 'en');
+      await book('never said');
+      await book('taken away', language: '');
+      Future<List<String>> n(List<String> codes, {bool not = false}) =>
+          one(SmartRule.choices(RuleKind.language, codes, negated: not));
+      expect(await n(['ro']), ['ro']);
+      expect(await n(['ro'], not: true), ['en', 'never said', 'taken away'],
+          reason: 'not known to be in Romanian');
+      expect(await n([RuleKind.languageNotKnown]), ['never said', 'taken away']);
+      expect(await n([RuleKind.languageNotKnown], not: true), ['en', 'ro']);
+      expect(await n(['en', RuleKind.languageNotKnown]),
+          ['en', 'never said', 'taken away']);
+    });
+
+    test('unread, in Romanian, under 300 pages', () async {
+      await book('yes', language: 'ro', pages: 200);
+      await book('long', language: 'ro', pages: 400);
+      await book('English', language: 'en', pages: 200);
+      await book('read', language: 'ro', pages: 200, status: 'finished');
+      expect(
+          await find(const SmartRules(rules: [
+            SmartRule.choices(RuleKind.status, ['unread']),
+            SmartRule.choices(RuleKind.language, ['ro']),
+            SmartRule.number(RuleKind.pages, RuleCompare.under, 300),
+          ])),
+          ['yes']);
+    });
+
     test('missing details', () async {
       await book('full',
           isbn: '9780441013593',
@@ -259,6 +291,7 @@ void main() {
           genres: ['G'],
           pages: 1,
           year: 1,
+          language: 'ro',
           rating: 1);
       await book('bare', isbn: '');
       for (final what in RuleKind.missing.fixedValues!) {

@@ -22,6 +22,7 @@ extension RuleKindL10n on RuleKind {
         RuleKind.genre => l10n.smartKindGenre,
         RuleKind.author => l10n.smartKindAuthor,
         RuleKind.series => l10n.smartKindSeries,
+        RuleKind.language => l10n.smartKindLanguage,
         RuleKind.format => l10n.smartKindFormat,
         RuleKind.pages => l10n.smartKindPages,
         RuleKind.year => l10n.smartKindYear,
@@ -41,6 +42,7 @@ extension RuleKindL10n on RuleKind {
         RuleKind.genre => Icons.filter_alt_outlined,
         RuleKind.author => Icons.person_outline,
         RuleKind.series => Icons.format_list_numbered,
+        RuleKind.language => Icons.language,
         RuleKind.format => Icons.menu_book_outlined,
         RuleKind.pages => Icons.description_outlined,
         RuleKind.year => Icons.calendar_today_outlined,
@@ -64,6 +66,9 @@ extension RuleKindL10n on RuleKind {
       switch (this) {
         RuleKind.status => ReadingStatus.parse(value).labelOf(l10n),
         RuleKind.shelf => shelfNames[value] ?? l10n.smartShelfGone,
+        RuleKind.language => value == RuleKind.languageNotKnown
+            ? l10n.languageNotKnown
+            : languageName(l10n, value),
         RuleKind.format => switch (value) {
             'paper' => l10n.smartFormatPaper,
             RuleKind.audioFormatValue => l10n.smartFormatAudio,
@@ -76,6 +81,7 @@ extension RuleKindL10n on RuleKind {
             'genre' => l10n.smartMissingGenre,
             'pages' => l10n.smartMissingPages,
             'year' => l10n.smartMissingYear,
+            'language' => l10n.smartMissingLanguage,
             _ => l10n.smartMissingRating,
           },
         _ => value,
@@ -133,6 +139,7 @@ extension SmartRuleL10n on SmartRule {
       RuleKind.genre => l10n.smartRuleGenre(not, list),
       RuleKind.author => l10n.smartRuleAuthor(not, list),
       RuleKind.series => l10n.smartRuleSeries(not, list),
+      RuleKind.language => l10n.smartRuleLanguage(not, list),
       RuleKind.format => l10n.smartRuleFormat(not, list),
       RuleKind.shelf => l10n.smartRuleShelf(not, list),
       RuleKind.missing => l10n.smartRuleMissing(not, list),

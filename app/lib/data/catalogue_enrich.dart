@@ -80,6 +80,10 @@ class CatalogueEnrich {
       pageCount: book.pageCount == null && found.pageCount != null
           ? Value(found.pageCount)
           : const Value.absent(),
+      // Null only: '' is a language taken away on purpose.
+      language: book.language == null && found.language != null
+          ? Value(found.language)
+          : const Value.absent(),
     );
     if (update != const BooksCompanion()) {
       await (db.update(db.books)..where((b) => b.id.equals(book.id)))

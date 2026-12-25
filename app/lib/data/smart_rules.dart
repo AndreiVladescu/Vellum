@@ -42,6 +42,9 @@ enum RuleKind {
   genre(RuleShape.choices),
   author(RuleShape.choices),
   series(RuleShape.choices),
+
+  /// By code, or [languageNotKnown].
+  language(RuleShape.choices),
   format(RuleShape.choices),
   pages(RuleShape.number, compares: [RuleCompare.under, RuleCompare.over]),
   year(RuleShape.number, compares: [
@@ -88,10 +91,15 @@ enum RuleKind {
             'genre',
             'pages',
             'year',
+            'language',
             'rating',
           ],
         _ => null,
       };
+
+  /// The value of a [language] rule for a book nobody has said it of. ISO 639's
+  /// own code for it, which no book is stored with.
+  static const languageNotKnown = 'und';
 
   /// The value of a [format] rule that means any of [audioFormats].
   static const audioFormatValue = 'audio';
@@ -360,6 +368,7 @@ class SmartRules {
   static SmartRules? fromFilters({
     ReadingStatus? status,
     String? genre,
+    String? language,
     bool audioOnly = false,
     String query = '',
     String? shelfId,
@@ -379,6 +388,7 @@ class SmartRules {
         if (shelfId != null) SmartRule.choices(RuleKind.shelf, [shelfId]),
         if (status != null) SmartRule.choices(RuleKind.status, [status.name]),
         if (genre != null) SmartRule.choices(RuleKind.genre, [genre]),
+        if (language != null) SmartRule.choices(RuleKind.language, [language]),
         if (audioOnly)
           const SmartRule.choices(
               RuleKind.format, [RuleKind.audioFormatValue]),

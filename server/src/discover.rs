@@ -156,8 +156,8 @@ pub async fn add_from_search(
 
     sqlx::query(
         "INSERT INTO book (id, title, subtitle, description, isbn, publisher, \
-            published_year, page_count, cover_path, owner_id) \
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            published_year, page_count, cover_path, language, owner_id) \
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(&id)
     .bind(result.title.trim())
@@ -168,6 +168,13 @@ pub async fn add_from_search(
     .bind(result.first_publish_year)
     .bind(result.page_count)
     .bind(&cover_path)
+    // Posted by the console, so it is read again like anything else.
+    .bind(
+        result
+            .language
+            .as_deref()
+            .and_then(crate::language::language_code),
+    )
     .bind(&user.id)
     .execute(&state.db)
     .await?;
@@ -248,7 +255,8 @@ pub async fn enrich(
         || book.publisher.is_none()
         || book.isbn.is_none()
         || book.page_count.is_none()
-        || book.subtitle.is_none())
+        || book.subtitle.is_none()
+        || book.language.is_none())
     {
         return Ok(Json(book));
     }
@@ -312,6 +320,7 @@ pub async fn enrich(
             published_year = COALESCE(published_year, ?), \
             page_count = COALESCE(page_count, ?), \
             cover_path = COALESCE(cover_path, ?), \
+            language = COALESCE(language, ?), \
             updated_at = datetime('now') \
          WHERE id = ?",
     )
@@ -322,6 +331,7 @@ pub async fn enrich(
     .bind(top.first_publish_year)
     .bind(top.page_count)
     .bind(&cover_path)
+    .bind(&top.language)
     .bind(&id)
     .execute(&state.db)
     .await?;

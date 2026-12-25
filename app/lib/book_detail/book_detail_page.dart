@@ -12,6 +12,7 @@ import '../data/database.dart';
 import '../data/library_repository.dart';
 import '../data/shelf_service.dart';
 import '../l10n/gen/app_localizations.dart';
+import '../l10n/labels.dart';
 import '../loans/borrow_requests.dart';
 import '../navigation_history.dart';
 import '../physical/find_copy.dart';
@@ -912,6 +913,8 @@ class _BookDetailBodyState extends State<_BookDetailBody> {
     if (book.publisher != null) (l10n.detailPublisherLabel, book.publisher!),
     if (book.pageCount != null)
       (l10n.detailPagesLabel, '${book.pageCount}'),
+    if (book.language case final code? when code.isNotEmpty)
+      (l10n.bookLanguage, languageName(l10n, code)),
     if (book.isbn != null) (l10n.detailIsbnLabel, book.isbn!),
     // Known only once a server has said so, so this is absent on a library
     // that has never synced — where the answer would be "you" for every book

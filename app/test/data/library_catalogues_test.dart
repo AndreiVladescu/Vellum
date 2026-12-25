@@ -29,7 +29,7 @@ void main() {
 <dc:format>book</dc:format><dc:identifier>ga2WDwAAQBAJ</dc:identifier>
 <dc:identifier>ISBN:9783552059634</dc:identifier>
 <dc:identifier>ISBN:3552059636</dc:identifier>
-<dc:publisher>Paul Zsolnay Verlag</dc:publisher><dc:subject>Fiction</dc:subject>
+<dc:language>de</dc:language><dc:publisher>Paul Zsolnay Verlag</dc:publisher><dc:subject>Fiction</dc:subject>
 <dc:title>Solenoid</dc:title><dc:title>Roman</dc:title></entry></feed>'''))
         .byIsbn('9783552059634');
 
@@ -40,6 +40,7 @@ void main() {
     expect(book.firstPublishYear, 2019);
     expect(book.pageCount, 1275);
     expect(book.publisher, 'Paul Zsolnay Verlag');
+    expect(book.language, 'de');
     expect(book.description, "Muad'Dib.");
     expect(book.isbns, ['9783552059634'], reason: 'one book, two spellings');
     expect('${book.coverUrl}', contains('ga2WDwAAQBAJ'));
@@ -61,7 +62,7 @@ void main() {
 <dc:creator>Mann, Thomas [Verfasser]</dc:creator>
 <dc:creator>Kehlmann, Daniel [Verfasser eines Nachworts]</dc:creator>
 <dc:publisher>Frankfurt am Main : Fischer Taschenbuch</dc:publisher>
-<dc:date>2025</dc:date>
+<dc:date>2025</dc:date><dc:language>ger</dc:language>
 <dc:identifier>978-3-596-29431-2 Broschur : EUR 18.00 (DE)</dc:identifier>
 <dc:identifier xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:type="dnb:IDN">1362379786</dc:identifier><dc:format>843 Seiten</dc:format>''')))
         .byIsbn('9783596294312');
@@ -71,6 +72,7 @@ void main() {
     expect(book.subtitle, 'Verfall einer Familie : Roman');
     expect(book.authors, ['Thomas Mann']);
     expect(book.publisher, 'Fischer Taschenbuch');
+    expect(book.language, 'de');
     expect(book.isbns, ['9783596294312']);
     expect(book.pageCount, 843);
   });
@@ -162,6 +164,7 @@ void main() {
           'marc': {
             'fields': [
               {'001': 'b0000002199908'},
+              field('041', {'a': 'pol'}),
               field('100', {'a': 'Kossak, Zofia', 'd': '(1889-1968)'}),
               field('245', {'a': 'Wspomnienia z Kornwalii 1947-1957 /'}),
               field('260', {'a': 'Kraków :', 'b': 'Wydawnictwo Literackie,'}),
@@ -175,6 +178,7 @@ void main() {
     expect(book.title, 'Wspomnienia z Kornwalii 1947-1957');
     expect(book.authors, ['Zofia Kossak']);
     expect(book.publisher, 'Wydawnictwo Literackie');
+    expect(book.language, 'pl');
     expect(book.pageCount, 255);
   });
 
@@ -188,6 +192,7 @@ void main() {
             'isbn': ['9113014080', '9789113014081'],
             'publisher': ['Stockholm : Norstedt', 'Smedjebacken : Scandbook'],
             'date': '2005',
+            'language': 'swe',
           },
         ],
       },
@@ -197,6 +202,7 @@ void main() {
         reason: 'read as UTF-8 even when the header does not say so');
     expect(book.authors, ['Stieg Larsson']);
     expect(book.publisher, 'Norstedt');
+    expect(book.language, 'sv');
   });
 
   test('the Norwegian library', () async {
@@ -212,6 +218,9 @@ void main() {
               },
               'originInfo': {'publisher': 'Cappelen Damm', 'issued': '2008'},
               'pageCount': 117,
+              'languages': [
+                {'code': 'nob'},
+              ],
             },
           },
         ],
@@ -220,6 +229,7 @@ void main() {
         .single;
     expect(book.authors, ['Erlend Loe']);
     expect(book.pageCount, 117);
+    expect(book.language, 'no');
     expect(book.isbns, ['9788202289331']);
   });
 

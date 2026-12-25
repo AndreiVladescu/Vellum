@@ -29,6 +29,7 @@ void main() {
     String? publisher,
     int? year,
     int? pages,
+    String? language,
     String? description,
     String? coverPath,
     double? progress,
@@ -41,6 +42,7 @@ void main() {
             publisher: Value(publisher),
             publishedYear: Value(year),
             pageCount: Value(pages),
+            language: Value(language),
             description: Value(description),
             coverPath: Value(coverPath),
             readingProgress: Value(progress),
@@ -180,6 +182,34 @@ void main() {
     expect(kept.title, 'Dune: A Novel');
     expect(kept.publishedYear, 1965);
     expect(kept.publisher, 'Gollancz');
+  });
+
+  test('a language is kept, filled in, or chosen', () async {
+    final repo = await _repo(dir);
+    final db = repo.db;
+    Future<String?> merged(String? keeper, String? loser,
+        [MergeChoice? choice]) async {
+      await db.delete(db.books).go();
+      await seedBook(db, 'keep', 'Dune', language: keeper);
+      await seedBook(db, 'dupe', 'Dune', language: loser);
+      final conflicts = await MergeService(repo).conflictsBetween(
+          (await repo.watchBook('keep').first)!,
+          (await repo.watchBook('dupe').first)!);
+      expect(conflicts.map((c) => c.field),
+          [if (choice != null) 'language']);
+      await MergeService(repo).merge(
+          keeperId: 'keep',
+          loserId: 'dupe',
+          choices: {'language': ?choice});
+      return (await repo.watchBook('keep').first)!.language;
+    }
+
+    expect(await merged('ro', null), 'ro');
+    expect(await merged(null, 'ro'), 'ro');
+    expect(await merged('', 'ro'), 'ro');
+    expect(await merged('ro', ''), 'ro');
+    expect(await merged('ro', 'en', MergeChoice.keeper), 'ro');
+    expect(await merged('ro', 'en', MergeChoice.loser), 'en');
   });
 
   test('shelf memberships move, and a shared shelf does not collide', () async {

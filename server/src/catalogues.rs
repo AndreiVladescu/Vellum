@@ -9,6 +9,7 @@ use reqwest::Url;
 use serde_json::Value;
 
 use crate::isbn::{to_isbn10, to_isbn13};
+use crate::language::{first_language, only_language};
 use crate::metadata::BookSearchResult;
 use crate::outbound::Asker;
 
@@ -34,7 +35,7 @@ pub async fn open_library_search(ask: Asker<'_>, query: String) -> Answer {
                 (
                     "fields",
                     "key,title,subtitle,author_name,first_publish_year,isbn,cover_i,\
-                     subject,publisher,number_of_pages_median",
+                     subject,publisher,number_of_pages_median,language",
                 ),
                 ("limit", "20"),
             ],
@@ -62,6 +63,7 @@ fn open_library_doc(doc: &Value) -> Option<BookSearchResult> {
         subjects: texts(&doc["subject"]),
         publisher: text(&doc["publisher"]),
         page_count: doc["number_of_pages_median"].as_i64(),
+        language: only_language(texts(&doc["language"])),
         sources: vec![OPEN_LIBRARY.into()],
         ..Default::default()
     })
@@ -149,6 +151,7 @@ fn google_volume(entry: roxmltree::Node) -> Option<BookSearchResult> {
         subjects: dc.all("subject").map(String::from).collect(),
         publisher: dc.first("publisher").map(String::from),
         page_count: pages_in(dc.all("format")),
+        language: first_language(dc.all("language")),
         sources: vec!["Google Books".into()],
         ..Default::default()
     })
@@ -376,6 +379,7 @@ impl Library {
             isbns,
             publisher: clean_publisher(&dc.all("publisher").collect::<Vec<_>>()),
             page_count: pages_in(dc.all("format")),
+            language: first_language(dc.all("language")),
             sources: vec![self.name().into()],
             ..Default::default()
         })
@@ -436,6 +440,7 @@ fn polish_record(r: &Value) -> Option<BookSearchResult> {
             .or_else(|| sub("264", "b"))
             .map(|p| trim_isbd(&p)),
         page_count: pages_in(sub("300", "a")),
+        language: first_language(sub("041", "a").into_iter().chain(text(&r["language"]))),
         ..Default::default()
     })
 }
@@ -462,6 +467,7 @@ fn swedish_record(r: &Value) -> Option<BookSearchResult> {
         first_publish_year: text(&r["date"]).as_deref().and_then(year_in),
         isbns: isbns_in(texts(&r["isbn"])),
         publisher: text(&r["publisher"]).and_then(|p| clean_publisher(&[&p])),
+        language: first_language(texts(&r["language"])),
         ..Default::default()
     })
 }
@@ -482,6 +488,7 @@ fn norwegian_record(item: &Value) -> Option<BookSearchResult> {
         isbns: isbns_in(numbers),
         publisher: text(&m["originInfo"]["publisher"]),
         page_count: m["pageCount"].as_i64(),
+        language: first_language(maps(&m["languages"]).filter_map(|l| text(&l["code"]))),
         ..Default::default()
     })
 }
@@ -1011,7 +1018,7 @@ mod tests {
 <link rel="http://schemas.google.com/books/2008/thumbnail" href="http://books.google.com/x"/>
 <dc:creator>Mircea Cărtărescu</dc:creator><dc:date>2019-09-23</dc:date>
 <dc:description>Genial &amp;amp; it&amp;#39;s long.</dc:description><dc:format>1275 pages</dc:format>
-<dc:format>book</dc:format><dc:identifier>ga2WDwAAQBAJ</dc:identifier>
+<dc:format>book</dc:format><dc:language>de</dc:language><dc:identifier>ga2WDwAAQBAJ</dc:identifier>
 <dc:identifier>ISBN:9783552059634</dc:identifier>
 <dc:identifier>ISBN:3552059636</dc:identifier>
 <dc:publisher>Paul Zsolnay Verlag</dc:publisher><dc:subject>Fiction</dc:subject>
@@ -1027,6 +1034,7 @@ mod tests {
         assert_eq!(book.authors, ["Mircea Cărtărescu"]);
         assert_eq!(book.first_publish_year, Some(2019));
         assert_eq!(book.page_count, Some(1275));
+        assert_eq!(book.language.as_deref(), Some("de"));
         assert_eq!(book.publisher.as_deref(), Some("Paul Zsolnay Verlag"));
         assert_eq!(book.isbns, ["9783552059634"], "one book, two spellings");
         assert_eq!(book.description.as_deref(), Some("Genial & it's long."));
@@ -1057,15 +1065,19 @@ mod tests {
             serde_json::json!({"docs": [
                 {"key": "/works/OL45883W", "title": "Dune", "author_name": ["Herbert, Frank"],
                  "first_publish_year": 1965, "isbn": ["0441013597", "nonsense"],
-                 "cover_i": 12345, "number_of_pages_median": 412},
+                 "cover_i": 12345, "number_of_pages_median": 412,
+                 "language": ["eng"]},
+                {"key": "/works/OL3W", "title": "Many", "language": ["eng", "rum"]},
                 {"key": "/works/OL2W", "title": ""}
             ]})
             .to_string(),
         );
         let found = open_library_search(asker(&web), "dune".into()).await;
-        let [book] = &found.unwrap()[..] else {
+        let [book, many] = &found.unwrap()[..] else {
             panic!("a record without a title is not a book")
         };
+        assert_eq!(book.language.as_deref(), Some("en"));
+        assert_eq!(many.language, None, "no telling which edition");
         assert_eq!(book.authors, ["Frank Herbert"]);
         assert_eq!(book.isbns, ["9780441013593"]);
         assert_eq!(book.cover_id, Some(12345));
@@ -1083,7 +1095,7 @@ mod tests {
 <dc:publisher>Frankfurt am Main : Fischer Taschenbuch</dc:publisher>
 <dc:date>2025</dc:date>
 <dc:identifier>978-3-596-29431-2 Broschur : EUR 18.00 (DE)</dc:identifier>
-<dc:identifier xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:type="dnb:IDN">1362379786</dc:identifier><dc:format>843 Seiten</dc:format>"#),
+<dc:identifier xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:type="dnb:IDN">1362379786</dc:identifier><dc:language>ger</dc:language><dc:format>843 Seiten</dc:format>"#),
             "9783596294312",
         )
         .await;
@@ -1096,6 +1108,7 @@ mod tests {
         assert_eq!(book.publisher.as_deref(), Some("Fischer Taschenbuch"));
         assert_eq!(book.isbns, ["9783596294312"]);
         assert_eq!(book.page_count, Some(843));
+        assert_eq!(book.language.as_deref(), Some("de"));
     }
 
     #[tokio::test]
@@ -1187,6 +1200,7 @@ mod tests {
                 "title": "Wspomnienia z Kornwalii 1947-1957 / Wspomnienia z Kornwalii",
                 "marc": {"fields": [
                     {"001": "b0000002199908"},
+                    {"041": {"subfields": [{"a": "pol"}, {"h": "fre"}]}},
                     {"100": {"subfields": [{"a": "Kossak, Zofia"}, {"d": "(1889-1968)"}]}},
                     {"245": {"subfields": [{"a": "Wspomnienia z Kornwalii 1947-1957 /"}]}},
                     {"260": {"subfields": [{"a": "Kraków :"}, {"b": "Wydawnictwo Literackie,"}]}},
@@ -1201,6 +1215,7 @@ mod tests {
         assert_eq!(book.authors, ["Zofia Kossak"]);
         assert_eq!(book.publisher.as_deref(), Some("Wydawnictwo Literackie"));
         assert_eq!(book.page_count, Some(255));
+        assert_eq!(book.language.as_deref(), Some("pl"));
     }
 
     #[tokio::test]
@@ -1212,7 +1227,8 @@ mod tests {
                 "creator": "Larsson, Stieg, 1954-2004",
                 "isbn": ["9113014080", "9789113014081"],
                 "publisher": ["Stockholm : Norstedt", "Smedjebacken : Scandbook"],
-                "date": "2005"
+                "date": "2005",
+                "language": "swe"
             }]}})
             .to_string(),
             "9789113014081",
@@ -1222,6 +1238,7 @@ mod tests {
         assert_eq!(book.authors, ["Stieg Larsson"]);
         assert_eq!(book.publisher.as_deref(), Some("Norstedt"));
         assert_eq!(book.isbns, ["9789113014081"]);
+        assert_eq!(book.language.as_deref(), Some("sv"));
     }
 
     #[tokio::test]
@@ -1233,7 +1250,8 @@ mod tests {
                 "creators": ["Loe, Erlend", "Hiorthøy, Kim"],
                 "identifiers": {"isbn13": ["9788202289331"]},
                 "originInfo": {"publisher": "Cappelen Damm", "issued": "2008"},
-                "pageCount": 117
+                "pageCount": 117,
+                "languages": [{"code": "nob"}]
             }}]}})
             .to_string(),
             "9788202289331",
@@ -1241,6 +1259,7 @@ mod tests {
         .await;
         assert_eq!(book.authors, ["Erlend Loe"]);
         assert_eq!(book.page_count, Some(117));
+        assert_eq!(book.language.as_deref(), Some("no"));
         assert_eq!(book.isbns, ["9788202289331"]);
     }
 

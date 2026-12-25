@@ -12,6 +12,7 @@ import '../data/file_hash.dart';
 import '../data/library_repository.dart';
 import '../data/reading_status.dart';
 import '../data/shelf_service.dart';
+import '../data/sync_clock.dart';
 import '../shelf/spine_style.dart';
 import 'server_client.dart';
 import 'sync_scope.dart';
@@ -128,6 +129,11 @@ enum SyncPhase { downloadingCovers, downloadingFiles, pushingBooks }
 
 /// Progress signal: [done] of [total] items processed in the named [phase].
 typedef SyncProgress = void Function(int done, int total, SyncPhase phase);
+
+/// On the end of a cursor: languages have been exchanged with that server
+/// ([SyncService._meetLanguages]). Kept there so that whatever drops the cursor
+/// (signing in again, restoring a backup) also makes it happen again.
+const _languagesMet = '+languages';
 
 /// Two-way sync between the local library and a Vellum server. Owns no state of
 /// its own beyond a re-entrancy guard; it operates on the [repository]'s
@@ -274,6 +280,10 @@ class SyncService {
   }) async {
     final db = _db;
     final issues = <SyncIssue>[];
+    final languagesMet = cursor?.endsWith(_languagesMet) ?? false;
+    if (languagesMet) {
+      cursor = cursor!.substring(0, cursor.length - _languagesMet.length);
+    }
     final requests = _PullRequests(client, bringBack ? null : cursor)
       ..sendAll(scope, profile: profile != null);
     // Asked for even with books switched off: the answer carries the server's
@@ -329,6 +339,7 @@ class SyncService {
     final localRows = await db.select(db.books).get();
     final localUpdatedAt = {for (final row in localRows) row.id: row.updatedAt};
     final localCoverEtag = {for (final row in localRows) row.id: row.coverEtag};
+    final localLanguage = {for (final row in localRows) row.id: row.language};
     // Books with edits made here that haven't reached the server yet. If one of
     // those is overwritten below, the edit is gone — see the note there.
     final locallyEdited = {
@@ -402,6 +413,10 @@ class SyncService {
                 addedBy: b.ownerName == null
                     ? const Value.absent()
                     : Value(b.ownerName),
+                // Nobody having told the server is no reason to forget it here.
+                language: b.language == null
+                    ? const Value.absent()
+                    : Value(b.language),
                 // Adopt the server's timestamp so this row isn't re-pulled every
                 // time, but a later server edit (newer) still wins. Absent when
                 // the server sent none, so the local default (now) applies.
@@ -465,6 +480,22 @@ class SyncService {
             ..where((x) => x.id.isIn([for (final b in applied) b.id])))
           .write(const BooksCompanion(needsPush: Value(false)));
     }
+    // Unless the edit just replaced also gave a language the server has none
+    // of: that part was kept, so it is still to be sent.
+    for (final b in applied) {
+      if (b.knowsLanguages &&
+          b.language == null &&
+          localLanguage[b.id] != null &&
+          locallyEdited.containsKey(b.id)) {
+        await stampSyncClock(db, SyncedRow.book, b.id);
+      }
+    }
+    final languagesMetNow = languagesMet ||
+        (scope.books &&
+            await _meetLanguages(
+              client,
+              hadAll: bringBack || (cursor ?? '').isEmpty ? books : null,
+            ));
 
     final presentIds = {
       for (final row
@@ -715,7 +746,7 @@ class SyncService {
       // The window was the whole library, whatever cursor is stored.
       if (bringBack) onCursor?.call('');
     } else if (serverNow != null) {
-      onCursor?.call(serverNow);
+      onCursor?.call(languagesMetNow ? '$serverNow$_languagesMet' : serverNow);
     }
     return SyncReport(
       pulled:
@@ -1291,6 +1322,7 @@ class SyncService {
             // mean "nothing to say" and leave a stale series in place.
             series: await repository.seriesService.nameOf(b.id) ?? '',
             seriesIndex: b.seriesIndex,
+            language: b.language,
           );
         }
         final cover = repository.coverFileOf(b);
@@ -2657,6 +2689,64 @@ class SyncService {
         (_caps?.hasFeature('up_next') ?? false);
   }
 
+  /// Exchanges languages with a server that has them (migration 0050), once.
+  ///
+  /// An app from before languages dropped the ones it was sent, and a server
+  /// from before them the ones it was given, and neither book changed since. So
+  /// the first pull after both know them looks through the whole list. The
+  /// books are not stamped where only this device learns something.
+  ///
+  /// [hadAll] is that list when the pull already fetched it. False when the
+  /// server has no languages, or could not be asked: the next pull tries again.
+  Future<bool> _meetLanguages(
+    VellumServerClient client, {
+    List<ServerBook>? hadAll,
+  }) async {
+    final List<ServerBook> all;
+    try {
+      if (hadAll == null) {
+        // Fills the memo, or answers false when the server can't be asked.
+        await _supportsBookStatus(client);
+        if (_capsBaseUrl != client.baseUrl ||
+            !(_caps?.hasFeature('book_language') ?? false)) {
+          return false;
+        }
+      }
+      all = hadAll ?? (await client.listBooks()).books;
+    } catch (_) {
+      return false;
+    }
+    if (!all.any((b) => b.knowsLanguages)) return false;
+
+    final here = {
+      for (final row in await (_db.select(_db.books)
+            ..where((b) => b.syncExcluded.equals(false)))
+          .get())
+        row.id: row.language,
+    };
+    // The server reads an EPUB's language for itself, and sending it would only
+    // fail for a book that is shared read-only.
+    final withEpub = {
+      for (final row in await (_db.select(_db.bookFiles)
+            ..where((f) => f.format.equals('epub')))
+          .get())
+        row.bookId,
+    };
+    for (final b in all) {
+      if (!here.containsKey(b.id)) continue;
+      final mine = here[b.id];
+      if (mine == null && b.language != null) {
+        await (_db.update(_db.books)..where((x) => x.id.equals(b.id)))
+            .write(BooksCompanion(language: Value(b.language)));
+      } else if (mine != null &&
+          b.language == null &&
+          !withEpub.contains(b.id)) {
+        await stampSyncClock(_db, SyncedRow.book, b.id);
+      }
+    }
+    return true;
+  }
+
   /// Whether [client]'s server advertises the batch push endpoint (plan 5 #7).
   /// Memoized per base URL, including the negative: a server old enough to
   /// predate the handshake answers 404, and re-paying that probe on every push
@@ -2704,6 +2794,7 @@ class SyncService {
             title: b.title,
             series: await repository.seriesService.nameOf(b.id) ?? '',
             seriesIndex: b.seriesIndex,
+            language: b.language,
             subtitle: b.subtitle,
             description: b.description,
             isbn: b.isbn,

@@ -278,6 +278,7 @@ class LibraryRepository {
     int? publishedYear,
     String? description,
     String? isbn,
+    String? language,
   }) => writes.createCustomBook(
     title: title,
     author: author,
@@ -285,6 +286,7 @@ class LibraryRepository {
     publishedYear: publishedYear,
     description: description,
     isbn: isbn,
+    language: language,
   );
   Future<void> updateBookDetails(
     String id, {
@@ -293,6 +295,7 @@ class LibraryRepository {
     int? publishedYear,
     int? pageCount,
     String? description,
+    Value<String> language = const Value.absent(),
   }) => writes.updateBookDetails(
     id,
     title: title,
@@ -300,6 +303,7 @@ class LibraryRepository {
     publishedYear: publishedYear,
     pageCount: pageCount,
     description: description,
+    language: language,
   );
   Future<void> setAuthors(String bookId, List<String> names,
           {bool markDirty = true}) =>

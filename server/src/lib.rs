@@ -34,6 +34,7 @@ mod ids;
 mod import_check;
 mod isbn;
 mod koreader;
+mod language;
 mod layouts;
 mod links;
 mod loans;
@@ -79,6 +80,10 @@ pub use blobs::backfill_content_addressed;
 pub async fn index_koreader_digests(state: &AppState) -> u64 {
     koreader::index_missing(state, -1).await
 }
+
+/// Re-exported for `main.rs`: read the language of EPUBs stored before
+/// migration 0050.
+pub use blobs::fill_languages_from_epubs;
 
 /// KOReader's partial MD5, so tests can compute a file's document id the way
 /// the e-reader does.
