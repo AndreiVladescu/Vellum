@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'dart:ui' show PlatformDispatcher;
 
 import 'package:material_ui/material_ui.dart';
@@ -7,6 +8,7 @@ import 'page_metric.dart';
 
 import 'translate/on_device.dart';
 import 'translate/translation_backend.dart';
+import 'user_fonts.dart';
 
 /// Page background and text colour while reading (plan 5 #23).
 ///
@@ -41,8 +43,8 @@ enum ReaderTheme {
   bool get isDark => background.computeLuminance() < 0.3;
 }
 
-/// Type family for EPUB body text. Bundled families only — a reader that offers
-/// fonts it can't render is worse than one that offers three that always work.
+/// The families every device has, for EPUB body text. Others can be added by
+/// the reader (see [UserFonts]).
 enum ReaderFont {
   serif('serif'),
   sans('sans-serif'),
@@ -87,12 +89,39 @@ enum EpubLayout { scrolled, paged }
 /// These control the *book's* type, never the app's — the UI keeps following the
 /// system text scale.
 class ReaderSettings extends ChangeNotifier {
-  ReaderSettings._(this._prefs);
+  ReaderSettings._(this._prefs, this.fonts);
 
-  static Future<ReaderSettings> load() async {
-    final settings = ReaderSettings._(await SharedPreferences.getInstance());
+  /// [dataDir] is where added fonts live; without it there are none, which
+  /// is enough for a reader that sets no type of its own.
+  static Future<ReaderSettings> load({Directory? dataDir}) async {
+    final settings = ReaderSettings._(
+      await SharedPreferences.getInstance(),
+      dataDir == null ? null : UserFonts(dataDir),
+    );
     await settings._adoptNightMode();
+    await settings._loadCustomFont();
     return settings;
+  }
+
+  /// The fonts added to this device.
+  final UserFonts? fonts;
+
+  /// The engine's name for the chosen added font, once loaded.
+  String? _customFamily;
+
+  /// The added font that was chosen but could not be used when these
+  /// settings were loaded, so the reader can say so.
+  String? get unusableFont => _unusableFont;
+  String? _unusableFont;
+
+  Future<void> _loadCustomFont() async {
+    final name = _prefs.getString(_customFontKey);
+    if (name == null || fonts == null) return;
+    _customFamily = await fonts!.load(name);
+    if (_customFamily != null) return;
+    _unusableFont = name;
+    // Back to the default, and said once.
+    await _prefs.remove(_customFontKey);
   }
 
   /// Moves anyone who had chosen the Dark *page colour* onto night mode.
@@ -111,6 +140,7 @@ class ReaderSettings extends ChangeNotifier {
 
   static const _themeKey = 'reader.theme';
   static const _fontKey = 'reader.font';
+  static const _customFontKey = 'reader.customFont';
   static const _fontSizeKey = 'reader.fontSize';
   static const _lineHeightKey = 'reader.lineHeight';
   static const _measureKey = 'reader.measure';
@@ -152,6 +182,31 @@ class ReaderSettings extends ChangeNotifier {
 
   Future<void> setFont(ReaderFont value) async {
     await _prefs.setString(_fontKey, value.name);
+    await _prefs.remove(_customFontKey);
+    _customFamily = null;
+    notifyListeners();
+  }
+
+  /// The added font in use, by its own name, or null for a generic family.
+  String? get customFont =>
+      _customFamily == null ? null : _prefs.getString(_customFontKey);
+
+  /// False, changing nothing, when the font cannot be used.
+  Future<bool> setCustomFont(String name) async {
+    final family = await fonts?.load(name);
+    if (family == null) return false;
+    await _prefs.setString(_customFontKey, name);
+    _customFamily = family;
+    notifyListeners();
+    return true;
+  }
+
+  Future<void> removeCustomFont(String name) async {
+    await fonts?.remove(name);
+    if (_prefs.getString(_customFontKey) == name) {
+      await _prefs.remove(_customFontKey);
+      _customFamily = null;
+    }
     notifyListeners();
   }
 
@@ -388,7 +443,7 @@ class ReaderSettings extends ChangeNotifier {
 
   /// Body text style for the EPUB reader, from the current settings and theme.
   TextStyle bodyTextStyle() => TextStyle(
-        fontFamily: font.family,
+        fontFamily: _customFamily ?? font.family,
         fontSize: fontSize,
         height: lineHeight,
         color: effectiveTheme.foreground,

@@ -14,6 +14,7 @@ import '../data/database.dart';
 import 'reader_system_ui.dart';
 import '../data/library_repository.dart';
 import '../shortcuts.dart';
+import '../snack_bars.dart';
 import '../stats/reading_sitting.dart';
 import 'ai/ai_settings.dart';
 import 'ai/ask_ai_sheet.dart';
@@ -444,8 +445,14 @@ class _EpubReaderPageState extends State<EpubReaderPage>
     });
     _scroll.addListener(_onScroll);
     _selectionNotifier.addListener(_onSelectionChanged);
-    ReaderSettings.load().then((settings) {
+    ReaderSettings.load(dataDir: widget.repository.dataDir).then((settings) {
       if (!mounted) return;
+      final unusable = settings.unusableFont;
+      if (unusable != null) {
+        ScaffoldMessenger.of(context).showSnackBar(appSnackBar(
+          content: Text(L10n.of(context).readerFontsUnusable(unusable)),
+        ));
+      }
       setState(() {
         _settings = settings;
         _layout = settings.epubLayout;

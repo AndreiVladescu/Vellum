@@ -308,6 +308,40 @@ void main() {
     });
   });
 
+  group('reading fonts', () {
+    Future<(File, File)> roundTrip({required bool fontInArchive}) async {
+      final source = await _repo(dir, 'source.sqlite');
+      final added = File(p.join(dir.path, 'fonts', 'mine.ttf'));
+      if (fontInArchive) {
+        added.parent.createSync();
+        added.writeAsBytesSync([1, 2, 3]);
+      }
+      final zip = File(p.join(dir.path, 'backup.zip'));
+      await BackupService(source).exportTo(zip);
+      await source.db.close();
+
+      final destDir = Directory(p.join(dir.path, 'dest'))..createSync();
+      final local = File(p.join(destDir.path, 'fonts', 'local.ttf'))
+        ..createSync(recursive: true);
+      final dest = await _repo(destDir, 'vellum.sqlite');
+      final service = BackupService(dest,
+          databaseFile: File(p.join(destDir.path, 'vellum.sqlite')));
+      expect(await service.restoreFrom(zip), isTrue);
+      return (File(p.join(destDir.path, 'fonts', 'mine.ttf')), local);
+    }
+
+    test('travel in a backup', () async {
+      final (restored, local) = await roundTrip(fontInArchive: true);
+      expect(restored.readAsBytesSync(), [1, 2, 3]);
+      expect(local.existsSync(), isFalse);
+    });
+
+    test('are kept when the backup has none', () async {
+      final (_, local) = await roundTrip(fontInArchive: false);
+      expect(local.existsSync(), isTrue);
+    });
+  });
+
   test('export/restore round-trips books and blobs', () async {
     // Source library: one custom book plus a fake cover blob.
     final source = await _repo(dir, 'source.sqlite');

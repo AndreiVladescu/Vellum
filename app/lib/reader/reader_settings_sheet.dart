@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'dictionary/dictionary_tile.dart';
 import 'page_metric.dart';
 import 'reader_settings.dart';
+import 'user_fonts_section.dart';
 import '../widgets/page_insets.dart';
 import 'translate/on_device.dart';
 import 'tts/read_aloud.dart';
@@ -126,14 +127,7 @@ class ReaderSettingsSheet extends StatelessWidget {
                     ),
                   ),
                   _Label(l10n.readerSettingsTypeface),
-                  SegmentedButton<ReaderFont>(
-                    segments: [
-                      for (final font in ReaderFont.values)
-                        ButtonSegment(value: font, label: Text(font.labelOf(l10n))),
-                    ],
-                    selected: {settings.font},
-                    onSelectionChanged: (s) => settings.setFont(s.first),
-                  ),
+                  TypefaceSection(settings: settings),
                   const SizedBox(height: 8),
                   _Slider(
                     label: l10n.readerSettingsTextSize,

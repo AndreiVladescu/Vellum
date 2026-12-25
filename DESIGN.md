@@ -1507,6 +1507,18 @@ books are read apart from the annotations and compared, so a page turn does not
 rebuild the list. Opening a mark is a look, not reading: both readers leave the
 saved place alone until you move on from there.
 
+## Added reading fonts
+
+`.ttf`/`.otf` files the reader adds are copied to `<data dir>/fonts`, grouped by
+the family their `name` table gives, and handed to the engine with `FontLoader`
+(`reader/user_fonts.dart`). A font that is missing or damaged when a book opens
+is dropped for the default, with a message; opening never depends on it. Web
+fonts are refused.
+
+They are device-local and never synced. Backups include them, as they do other
+app-local files (room photos, the profile photo). A restore of an archive with
+no fonts folder keeps the ones on the device, since older archives never had it.
+
 ## Build order & status
 
 1. ✅ Flutter desktop app: add a book (online search **or** a hand-made custom

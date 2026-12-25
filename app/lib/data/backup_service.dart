@@ -165,6 +165,15 @@ class BackupService {
     await _exportZip(dest, includeAudio: includeAudio);
   }
 
+  /// The folders of the data dir that a restore replaces.
+  static const _blobDirs = [
+    'covers',
+    'files',
+    'photos',
+    'backdrops',
+    'profile',
+  ];
+
   /// `('m4b', 'm4a', 'mp3')`, for SQL.
   static final _audioFormatList =
       '(${audioFormats.map((f) => "'$f'").join(', ')})';
@@ -195,7 +204,8 @@ class BackupService {
       // 'backdrops' since plan 5 #29 — a room photo is app-local (it never
       // rides the published layout document), so a backup is the only copy of
       // it that leaves the device.
-      for (final sub in ['covers', 'files', 'photos', 'backdrops', 'profile']) {
+      // 'fonts' are the reading fonts added on this device, app-local too.
+      for (final sub in [..._blobDirs, 'fonts']) {
         final dir = Directory(p.join(dataDir.path, sub));
         if (!await dir.exists()) continue;
         await for (final entry in dir.list()) {
@@ -522,7 +532,11 @@ class BackupService {
 
       // Replace the blob directories with the archive's (absent in the
       // archive = empty in the restored library).
-      for (final sub in ['covers', 'files', 'photos', 'backdrops', 'profile']) {
+      // An archive without fonts, as all older ones are, keeps the ones here:
+      // unlike the rest they are no part of the library it replaces.
+      final hasFonts =
+          await Directory(p.join(staging.path, 'fonts')).exists();
+      for (final sub in [..._blobDirs, if (hasFonts) 'fonts']) {
         final live = Directory(p.join(dataDir.path, sub));
         if (await live.exists()) await live.delete(recursive: true);
         final staged = Directory(p.join(staging.path, sub));

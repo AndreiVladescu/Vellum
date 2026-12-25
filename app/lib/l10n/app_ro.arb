@@ -2075,5 +2075,17 @@
   "highlightsEmpty": "Încă nu ai evidențieri sau notițe. Selectează text în timp ce citești.",
   "highlightsNoMatch": "Nimic nu se potrivește. Schimbă căutarea sau filtrele.",
   "highlightsNoFile": "Fișierul {format} al acestei cărți nu este pe dispozitiv.",
-  "highlightsTooMuchToCopy": "Prea mult de copiat odată. Exportă în schimb."
+  "highlightsTooMuchToCopy": "Prea mult de copiat odată. Exportă în schimb.",
+
+  "readerFontsAdd": "Adaugă un font",
+  "readerFontsTypeGroup": "Fonturi",
+  "readerFontsRemove": "Elimină",
+  "readerFontsRemoveTitle": "Elimini {name}?",
+  "readerFontsRemoveBody": "Fontul este eliminat din Vellum pe acest dispozitiv. Fișierul tău rămâne unde este.",
+  "readerFontsPreview": "Ștefan aduce în coș pâine și țelină. ă â î ș ț",
+  "readerFontsWebFont": "{file}: fonturile web (.woff, .woff2) nu funcționează aici. Folosește fișierul .ttf sau .otf al fontului.",
+  "readerFontsNotAFont": "{file}: nu este un font .ttf sau .otf, ori fișierul este stricat.",
+  "readerFontsTooLarge": "{file}: are peste 30 MB, așa că nu a fost adăugat.",
+  "readerFontsUnreadable": "{file}: nu a putut fi citit.",
+  "readerFontsUnusable": "Fontul {name} nu a putut fi folosit. Citești cu cel implicit."
 }
