@@ -17,6 +17,7 @@ analyzer:
     - macos/**
     - linux/**
     # - lib/reader/translate/proprietary/**
+    # - lib/add_book/cover/proprietary/**
 include: package:flutter_lints/flutter.yaml
 
 # The proprietary flavour's code, excluded in the free flavour — which is what

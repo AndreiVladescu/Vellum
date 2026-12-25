@@ -84,7 +84,7 @@ jobs:
       # No new hardcoded user-facing strings in the files already migrated.
       - run: ./tool/check_l10n.sh
       # Either flavour is a valid thing to commit; a half-switched one is not.
-      # `check` asserts the four things tool/flavour.sh toggles agree with each
+      # `check` asserts the things tool/flavour.sh toggles agree with each
       # other, which fails here legibly instead of as an unresolved import in a
       # build log. See docs/FDROID.md.
       - run: tool/flavour.sh check

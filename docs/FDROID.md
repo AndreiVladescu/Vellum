@@ -23,7 +23,7 @@ Vellum builds two ways from one source tree, switched by `app/tool/flavour.sh`:
 cd app
 tool/flavour.sh status   # which one is this tree set to?
 tool/flavour.sh free     # no proprietary dependencies
-tool/flavour.sh full     # adds Google ML Kit for on-device translation
+tool/flavour.sh full     # adds Google ML Kit: translation on the device, reading covers
 ```
 
 **`full` is the committed state today** (see the note at the top), so a fresh
@@ -34,8 +34,10 @@ or the other, since either is a legitimate thing to commit.
 | | free | full |
 |---|---|---|
 | On-device translation | — (LibreTranslate, or a translator installed on the machine) | Google ML Kit |
-| Proprietary dependencies | none | `google_mlkit_translation`, `google_mlkit_language_id` |
-| arm64 APK | **37.9 MB** | 59.9 MB |
+| Reading a photographed cover, Android | — | Google ML Kit |
+| Reading a photographed cover, desktop | `tesseract`, if installed | the same |
+| Proprietary dependencies | none | `google_mlkit_translation`, `google_mlkit_language_id`, `google_mlkit_text_recognition` |
+| arm64 APK (December 2026) | **47.3 MB** | 78.0 MB |
 
 ### Why it has to be a build flavour
 
@@ -53,19 +55,44 @@ with an optional proprietary bit use.
 
 ### What the switch touches
 
-Four things, all in the repository and all visible in a diff — nothing is
+A few things, all in the repository and all visible in a diff — nothing is
 generated and nothing is deleted:
 
 | | |
 |---|---|
-| `pubspec.yaml` | the two `google_mlkit_*` lines |
-| `lib/reader/translate/on_device.dart` | one `export` line, choosing the stub or the real one |
-| `analysis_options.yaml` | whether the analyser reads `translate/proprietary/` |
+| `pubspec.yaml` | the three `google_mlkit_*` lines |
+| `lib/reader/translate/on_device.dart` | one `export` line, choosing the stub or the real translator |
+| `lib/add_book/cover/cover_ocr.dart` | the same line for the text recogniser |
+| `analysis_options.yaml` | whether the analyser reads the two `proprietary/` folders |
 | `test/reader/proprietary/` | whether that half's one test is collected |
 
-The ML Kit code itself lives in `app/lib/reader/translate/proprietary/` in
-**both** flavours. The free build simply never references it, so it is never
-compiled.
+The ML Kit code itself lives in `app/lib/reader/translate/proprietary/` and
+`app/lib/add_book/cover/proprietary/` in **both** flavours. The free build
+simply never references it, so it is never compiled.
+
+The three packages share `google_mlkit_commons`, so their versions move
+together: in `pubspec.yaml` and at the top of `tool/flavour.sh`.
+
+### Reading a cover
+
+`lib/add_book/cover/` turns a photograph of a book into a title, an author and
+an ISBN. On Android that needs ML Kit's Latin text recogniser, whose model is
+inside the APK: nothing is downloaded and no picture leaves the phone. It
+adds 12.5 MB to the arm64 APK (65.5 to 78.0 MB), most of it
+`libmlkit_google_ocr_pipeline.so`.
+
+On Linux, macOS and Windows both flavours run the
+[`tesseract`](https://github.com/tesseract-ocr/tesseract) program (Apache-2.0)
+if it is installed, as a separate process; nothing of it ships with Vellum. A
+language is used when its data is installed too, for example
+`sudo apt install tesseract-ocr tesseract-ocr-ron`.
+
+`proguard-rules.pro` has four `-dontwarn` lines for it. The plugin names the
+Chinese, Devanagari, Japanese and Korean recognisers, which are not
+dependencies, and R8 refuses to build without being told so. The rule after
+them keeps the constructors ML Kit calls by reflection, for all three packages;
+without it they fail, in release builds only. None of it does anything in the
+free flavour.
 
 ### And a second gate in the full build
 
@@ -73,7 +100,8 @@ Shipping a proprietary library and running it are two decisions, and the
 switch under `Translate on this device` in the reader's settings is the second
 one. It **defaults to on** where the build has ML Kit — a phone that has
 already paid the 17 MB should not also have to be told to use it — and turning
-it off makes the full build behave exactly like the free one.
+it off makes the full build translate exactly like the free one. Reading a
+cover has no switch: it only runs on a picture somebody hands it.
 
 ---
 
