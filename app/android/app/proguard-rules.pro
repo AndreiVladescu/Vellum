@@ -22,3 +22,12 @@
 # sqlite3 native bindings used by drift.
 -keep class org.sqlite.** { *; }
 -dontwarn org.sqlite.**
+
+# ML Kit finds its parts (language id, translation) by class
+# name from the manifest and calls their empty constructor. Its own rules keep
+# the classes, but since AGP 9 keeping a class no longer keeps its constructor.
+# Without this every ML Kit call fails with a NullPointerException, and only in
+# a release build: check one of those after touching any of it.
+-keepclassmembers class * implements com.google.firebase.components.ComponentRegistrar {
+    <init>();
+}
