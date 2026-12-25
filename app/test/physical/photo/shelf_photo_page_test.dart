@@ -269,7 +269,15 @@ void main() {
     await tap(tester, find.text('Remove'));
     expect(find.text('Lent out (1)'), findsNothing);
     // One step of the room it was opened from.
+    Future<int> placed() async => (await db(
+            tester, () => repo.db.select(repo.db.bookPlacements).get()))
+        .length;
+    expect(await placed(), 0);
     await db(tester, () => repo.layout.undo(room));
+    expect(await placed(), 1);
+    await db(tester, () => repo.layout.redo(room));
+    expect(await placed(), 0);
+    // The copy and its loan were never touched, there or back.
     expect(await db(tester, () => repo.physical.borrowers()), hasLength(1));
     await tester.runAsync(() async => repo.layout.closeHistory(room));
     await close(tester);

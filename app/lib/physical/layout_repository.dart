@@ -800,6 +800,15 @@ class LayoutRepository {
     await _dirtyByPlacement(id);
   }
 
+  /// Forgets where a copy stands. The copy stays in the library, with its loans
+  /// and photos.
+  Future<void> forgetPlace(BookPlacement placement) async {
+    await markDirty(placement.environmentId);
+    await (db.delete(db.bookPlacements)
+          ..where((p) => p.id.equals(placement.id)))
+        .go();
+  }
+
   /// Removes a placement and the copy it created.
   Future<void> removePlacement(BookPlacement placement) async {
     await markDirty(placement.environmentId);

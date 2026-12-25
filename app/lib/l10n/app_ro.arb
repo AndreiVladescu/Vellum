@@ -1601,6 +1601,7 @@
   "stocktakeTitle": "Inventar · {scope}",
   "stocktakeRemoveTitle": "Elimini „{title}” de pe hartă?",
   "stocktakeRemoveBody": "Cartea rămâne în bibliotecă – se uită doar poziția ei în această cameră.",
+  "stocktakeRemoveLentBody": "Exemplarul e împrumutat lui {borrower}. Împrumutul rămâne; se uită doar poziția cărții în această cameră.",
   "stocktakeRemove": "Elimină",
   "stocktakeFinish": "Încheie",
   "stocktakeBackToList": "Înapoi la listă",

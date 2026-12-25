@@ -9243,6 +9243,14 @@
     "description": "Body of the confirmation dialog for forgetting a book's position."
   },
 
+  "stocktakeRemoveLentBody": "This copy is lent to {borrower}. The loan stays; only the book’s position in this room is forgotten.",
+  "@stocktakeRemoveLentBody": {
+    "description": "Body of the same dialog when the copy is lent out.",
+    "placeholders": {
+      "borrower": {"type": "String"}
+    }
+  },
+
   "stocktakeRemove": "Remove",
   "@stocktakeRemove": {
     "description": "Confirm button of the dialog that forgets a book's position."

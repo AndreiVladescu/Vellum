@@ -7,10 +7,10 @@ import '../l10n/gen/app_localizations.dart';
 import 'photo/photo_parts.dart' show pickOneBook;
 import 'stocktake.dart';
 
-/// Removes a placement the shelf says isn't there, after asking. The one
-/// destructive action offered, and only per row — a stocktake that bulk-deleted
-/// "missing" books would be a very effective way to lose a map. With a copy that
-/// is lent out its loan goes too, so the question names who has it.
+/// Forgets the place of a book the shelf says isn't there, after asking. Only
+/// per row: a stocktake that did it to every "missing" book would be a very
+/// effective way to lose a map. The copy stays in the library, with its loans
+/// and photos: not seeing a book is no reason to forget who has it.
 ///
 /// True when it was removed.
 Future<bool> removeFromMap(
@@ -24,12 +24,10 @@ Future<bool> removeFromMap(
   final confirmed = await showDialog<bool>(
     context: context,
     builder: (dialogContext) => AlertDialog(
-      title: Text(loan == null
-          ? l10n.stocktakeRemoveTitle(entry.book.title)
-          : l10n.roomRemoveLentTitle(entry.book.title)),
+      title: Text(l10n.stocktakeRemoveTitle(entry.book.title)),
       content: Text(loan == null
           ? l10n.stocktakeRemoveBody
-          : l10n.roomRemoveLentBody(loan.borrower)),
+          : l10n.stocktakeRemoveLentBody(loan.borrower)),
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(dialogContext, false),
@@ -46,9 +44,9 @@ Future<bool> removeFromMap(
   final layout = repository.layout;
   final room = entry.placement.environmentId;
   await layout.recordStep(room, () async {
-    await layout.removePlacement(entry.placement);
+    await layout.forgetPlace(entry.placement);
     await layout.settleRoom(room);
-  });
+  }, bringing: {entry.placement.copyId});
   return true;
 }
 

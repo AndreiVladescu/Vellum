@@ -91,7 +91,14 @@ void main() {
     expect(await copies(), 2);
     await tap(tester, find.text('Remove from map'));
     await tap(tester, find.text('Remove'));
-    expect(await copies(), 1);
+    // The place is forgotten; the copy and its loan are not.
+    expect(await copies(), 2);
+    expect(await tester.runAsync(() => repo.physical.borrowers()),
+        hasLength(1));
+    expect(
+        await tester.runAsync(
+            () => repo.db.select(repo.db.bookPlacements).get()),
+        hasLength(1));
     expect(find.text('Everything matches'), findsOneWidget);
     await close(tester);
   });
